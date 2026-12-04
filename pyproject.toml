@@ -233,3 +233,9 @@ name = "Nothing imports the old Node project or a crawling library"
 type = "forbidden"
 source_modules = ["robots_intel"]
 forbidden_modules = ["scrapy", "bs4", "lxml", "selenium", "requests_html", "mechanize", "pyppeteer"]
+
+[tool.bandit]
+# The source tree only. Tests deliberately contain refused addresses, fake
+# credentials and assert statements, all of which bandit reports and none of
+# which is a finding.
+exclude_dirs = ["tests", ".venv", "var", "benchmarks"]

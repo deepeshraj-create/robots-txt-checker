@@ -1,0 +1,113 @@
+name: CI
+
+# Gate 4 asks for a green run on a clean checkout. "Clean" is the point: every
+# job installs from the committed uv.lock with --frozen, so a dependency that
+# only resolves on a developer's machine fails here.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"
+  # No live network in CI, ever. The retrieval markers are deselected by
+  # default; this makes an accidental live call fail rather than succeed.
+  ROBOTS_INTEL__ENVIRONMENT: ci
+  PYTHONUTF8: "1"
+
+jobs:
+  quality:
+    name: Lint, types and layering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - name: Install from the lockfile
+        run: uv sync --all-extras --frozen
+      - name: ruff check
+        run: uv run ruff check --output-format=github .
+      - name: ruff format --check
+        run: uv run ruff format --check .
+      - name: mypy --strict
+        run: uv run mypy --strict src scripts tests migrations
+      - name: Layering contracts
+        run: uv run lint-imports
+      - name: The committed OpenAPI document is current
+        run: uv run python scripts/export_openapi.py --check
+
+  no-crawl:
+    name: Scope harness
+    runs-on: ubuntu-latest
+    # Its own job so the result is legible at a glance in the checks list. This
+    # is the suite that proves the system is not a crawler; it must never be
+    # buried in a general test run.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-extras --frozen
+      - name: tests/nocrawl
+        run: uv run pytest -m nocrawl -v
+
+  tests:
+    name: Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows is the development host and Linux is where this will run, so
+        # both are first-class. A path separator or a file-locking difference
+        # must fail in CI, not on somebody's machine.
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-extras --frozen
+      - name: Migrations apply to an empty database
+        run: uv run alembic upgrade head
+        env:
+          ROBOTS_INTEL__DATABASE__URL: sqlite+aiosqlite:///./var/ci.db
+      - name: pytest
+        run: uv run pytest -q --cov --cov-report=term-missing
+      - name: The API answers on a clean checkout
+        run: uv run python scripts/smoke_check.py --database-url sqlite+aiosqlite:///./var/ci.db --require-ready
+
+  security:
+    name: Dependency and source audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-extras --frozen
+      - name: pip-audit over the lockfile
+        # Exported rather than run against the environment: pip-audit tries to
+        # look this project up on PyPI, where it does not exist, and fails.
+        run: |
+          uv export --format requirements-txt --all-extras --no-emit-project --no-hashes -o requirements.audit.txt
+          uv run pip-audit --strict -r requirements.audit.txt
+      - name: bandit
+        run: uv run bandit -q -c pyproject.toml -r src

@@ -403,7 +403,7 @@ class WarningCode(StrEnum):
     FULL_WIDTH_COLON = "full_width_colon"
     ZERO_WIDTH_CHARACTER = "zero_width_character"
     USER_AGENT_EMPTY = "user_agent_empty"
-    USER_AGENT_NOT_A_TOKEN = "user_agent_not_a_token"  # noqa: S105 - a warning code, not a credential
+    USER_AGENT_NOT_A_TOKEN = "user_agent_not_a_token"  # noqa: S105 # nosec B105 - a code, not a credential
     RULE_BEFORE_ANY_USER_AGENT = "rule_before_any_user_agent"
     PATH_MISSING_LEADING_SLASH = "path_missing_leading_slash"
     FULL_URL_IN_PATH_FIELD = "full_url_in_path_field"

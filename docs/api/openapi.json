@@ -1,0 +1,4078 @@
+{
+  "components": {
+    "schemas": {
+      "AdapterName": {
+        "description": "The retrieval adapters, in escalation order.",
+        "enum": [
+          "http",
+          "curl_cffi",
+          "playwright",
+          "camoufox"
+        ],
+        "title": "AdapterName",
+        "type": "string"
+      },
+      "AdapterStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "$ref": "#/components/schemas/AdapterName"
+          },
+          "browser_present": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Browser Present"
+          },
+          "healthy": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Healthy"
+          },
+          "install_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Install Hint"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "latency_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latency Ms"
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "usable": {
+            "title": "Usable",
+            "type": "boolean"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "adapter",
+          "installed",
+          "usable"
+        ],
+        "title": "AdapterStatusOut",
+        "type": "object"
+      },
+      "AnalysisOut": {
+        "additionalProperties": false,
+        "properties": {
+          "bots": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/BotPolicyOut"
+            },
+            "title": "Bots",
+            "type": "array"
+          },
+          "cloudflare_managed_lines": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Cloudflare Managed Lines",
+            "type": "array"
+          },
+          "content_validity": {
+            "$ref": "#/components/schemas/ContentValidity"
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderDiagnosisOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "directives": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/DirectiveOut"
+            },
+            "title": "Directives",
+            "type": "array"
+          },
+          "encoding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EncodingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GroupOut"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "headline": {
+            "default": "",
+            "title": "Headline",
+            "type": "string"
+          },
+          "limits_note": {
+            "default": "robots.txt is the site owner's published crawling policy. It does not reveal any bot-protection service's own bot-detection decisions.",
+            "title": "Limits Note",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "origin_id": {
+            "title": "Origin Id",
+            "type": "string"
+          },
+          "parser_version": {
+            "title": "Parser Version",
+            "type": "string"
+          },
+          "policy_status": {
+            "$ref": "#/components/schemas/EffectivePolicyStatus"
+          },
+          "schema_version": {
+            "default": "1.0.0",
+            "title": "Schema Version",
+            "type": "string"
+          },
+          "sitemaps": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SitemapOut"
+            },
+            "title": "Sitemaps",
+            "type": "array"
+          },
+          "summary_points": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Summary Points",
+            "type": "array"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/WarningOut"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin_id",
+          "origin",
+          "parser_version",
+          "policy_status",
+          "content_validity"
+        ],
+        "title": "AnalysisOut",
+        "type": "object"
+      },
+      "AttemptOut": {
+        "additionalProperties": false,
+        "description": "One adapter attempt. Cookie values are never present in ``headers``.",
+        "properties": {
+          "aborted_requests": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Aborted Requests",
+            "type": "array"
+          },
+          "adapter": {
+            "$ref": "#/components/schemas/AdapterName"
+          },
+          "adapter_version": {
+            "title": "Adapter Version",
+            "type": "string"
+          },
+          "attempt_id": {
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "error_class": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Class"
+          },
+          "final_url": {
+            "title": "Final Url",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "profile": {
+            "title": "Profile",
+            "type": "string"
+          },
+          "raw_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Sha256"
+          },
+          "raw_truncated": {
+            "default": false,
+            "title": "Raw Truncated",
+            "type": "boolean"
+          },
+          "redirect_chain": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RedirectHopOut"
+            },
+            "title": "Redirect Chain",
+            "type": "array"
+          },
+          "requested_url": {
+            "title": "Requested Url",
+            "type": "string"
+          },
+          "resolved_ips": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Resolved Ips",
+            "type": "array"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RetrievalStatus"
+          },
+          "total_ms": {
+            "title": "Total Ms",
+            "type": "number"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "sequence",
+          "adapter",
+          "adapter_version",
+          "profile",
+          "requested_url",
+          "final_url",
+          "status",
+          "started_at",
+          "finished_at",
+          "total_ms"
+        ],
+        "title": "AttemptOut",
+        "type": "object"
+      },
+      "BotPolicyOut": {
+        "additionalProperties": false,
+        "description": "A verdict is only meaningful next to ``policy_status``.\n\n``ALLOWED`` under ``full_allow`` (a 404) means something very different from\n``ALLOWED`` under ``rules_apply``, so the two always travel together.",
+        "properties": {
+          "crawl_delay_honoured": {
+            "default": false,
+            "title": "Crawl Delay Honoured",
+            "type": "boolean"
+          },
+          "effective_crawl_delay": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective Crawl Delay"
+          },
+          "explanation": {
+            "default": "",
+            "title": "Explanation",
+            "type": "string"
+          },
+          "group_lines": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Lines",
+            "type": "array"
+          },
+          "group_source": {
+            "enum": [
+              "named",
+              "wildcard",
+              "none"
+            ],
+            "title": "Group Source",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "named_in_file": {
+            "title": "Named In File",
+            "type": "boolean"
+          },
+          "operator": {
+            "title": "Operator",
+            "type": "string"
+          },
+          "policy_status": {
+            "$ref": "#/components/schemas/EffectivePolicyStatus"
+          },
+          "profile_disagreements": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Profile Disagreements",
+            "type": "array"
+          },
+          "profile_used": {
+            "default": "rfc9309",
+            "title": "Profile Used",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          },
+          "verdict": {
+            "$ref": "#/components/schemas/BotVerdict"
+          },
+          "verified": {
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token",
+          "name",
+          "operator",
+          "purpose",
+          "verified",
+          "verdict",
+          "policy_status",
+          "named_in_file",
+          "group_source"
+        ],
+        "title": "BotPolicyOut",
+        "type": "object"
+      },
+      "BotVerdict": {
+        "description": "What a bot may do, across the probe paths it was tested against.",
+        "enum": [
+          "allowed",
+          "partially_blocked",
+          "fully_blocked",
+          "unknown"
+        ],
+        "title": "BotVerdict",
+        "type": "string"
+      },
+      "ChallengeClass": {
+        "description": "The kind of interstitial or refusal page served instead of robots.txt.\n\nClassified and reported. Never solved, waited out, clicked or worked around.",
+        "enum": [
+          "managed_challenge",
+          "js_challenge",
+          "turnstile",
+          "interactive_captcha",
+          "block_page",
+          "rate_limit_page",
+          "none"
+        ],
+        "title": "ChallengeClass",
+        "type": "string"
+      },
+      "ContentValidity": {
+        "description": "What the retrieved bytes actually were.",
+        "enum": [
+          "valid_robots",
+          "empty",
+          "html_soft_404",
+          "wrong_content_type_but_parseable",
+          "binary",
+          "not_robots"
+        ],
+        "title": "ContentValidity",
+        "type": "string"
+      },
+      "CreateRunIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "options": {
+            "$ref": "#/components/schemas/RunOptionsIn",
+            "default": {
+              "adapters": [
+                "http"
+              ],
+              "discover_hosts": false,
+              "ignore_cache": false,
+              "include_history": false,
+              "include_http_variant": false,
+              "include_www_variant": false,
+              "parser_profile": "rfc9309",
+              "probe_paths": [
+                "/"
+              ]
+            }
+          },
+          "urls": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50000,
+            "minItems": 1,
+            "title": "Urls",
+            "type": "array"
+          }
+        },
+        "required": [
+          "urls"
+        ],
+        "title": "CreateRunIn",
+        "type": "object"
+      },
+      "DirectiveOut": {
+        "additionalProperties": false,
+        "description": "Every line of the file, including blanks, comments and invalid syntax.",
+        "properties": {
+          "classification": {
+            "title": "Classification",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "raw": {
+            "title": "Raw",
+            "type": "string"
+          },
+          "standing": {
+            "title": "Standing",
+            "type": "string"
+          },
+          "suggested_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Key"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "raw",
+          "classification",
+          "standing"
+        ],
+        "title": "DirectiveOut",
+        "type": "object"
+      },
+      "DiscoveryStatus": {
+        "enum": [
+          "not_requested",
+          "no_evidence",
+          "found",
+          "source_unavailable",
+          "rate_limited"
+        ],
+        "title": "DiscoveryStatus",
+        "type": "string"
+      },
+      "EffectivePolicyStatus": {
+        "description": "What a compliant crawler must assume, per RFC 9309 section 2.3.1.",
+        "enum": [
+          "rules_apply",
+          "full_allow",
+          "full_disallow",
+          "unknown"
+        ],
+        "title": "EffectivePolicyStatus",
+        "type": "string"
+      },
+      "EncodingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "byte_length": {
+            "title": "Byte Length",
+            "type": "integer"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "declared_charset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Charset"
+          },
+          "encoding": {
+            "title": "Encoding",
+            "type": "string"
+          },
+          "eol_style": {
+            "title": "Eol Style",
+            "type": "string"
+          },
+          "had_bom": {
+            "title": "Had Bom",
+            "type": "boolean"
+          },
+          "lossy": {
+            "title": "Lossy",
+            "type": "boolean"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "encoding",
+          "confidence",
+          "had_bom",
+          "lossy",
+          "eol_style",
+          "byte_length",
+          "truncated"
+        ],
+        "title": "EncodingOut",
+        "type": "object"
+      },
+      "ExportOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "download_url": {
+            "title": "Download Url",
+            "type": "string"
+          },
+          "export_id": {
+            "title": "Export Id",
+            "type": "string"
+          },
+          "report_format": {
+            "title": "Report Format",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          }
+        },
+        "required": [
+          "export_id",
+          "run_id",
+          "report_format",
+          "created_at",
+          "download_url"
+        ],
+        "title": "ExportOut",
+        "type": "object"
+      },
+      "ExportRequestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "include_diagnostics": {
+            "default": true,
+            "title": "Include Diagnostics",
+            "type": "boolean"
+          },
+          "include_history": {
+            "default": false,
+            "title": "Include History",
+            "type": "boolean"
+          },
+          "report_format": {
+            "enum": [
+              "json",
+              "csv",
+              "xlsx",
+              "txt"
+            ],
+            "title": "Report Format",
+            "type": "string"
+          }
+        },
+        "required": [
+          "report_format"
+        ],
+        "title": "ExportRequestIn",
+        "type": "object"
+      },
+      "FindingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "title": "Basis",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "module": {
+            "title": "Module",
+            "type": "string"
+          },
+          "remediation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remediation"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "module",
+          "code",
+          "severity",
+          "confidence",
+          "basis",
+          "summary",
+          "evidence"
+        ],
+        "title": "FindingOut",
+        "type": "object"
+      },
+      "GroupOut": {
+        "additionalProperties": false,
+        "properties": {
+          "crawl_delay": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Crawl Delay"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "merged_from": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Merged From",
+            "type": "array"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/RuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "start_line": {
+            "title": "Start Line",
+            "type": "integer"
+          },
+          "tokens": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "index",
+          "start_line",
+          "tokens",
+          "rules"
+        ],
+        "title": "GroupOut",
+        "type": "object"
+      },
+      "HistoricalStatus": {
+        "enum": [
+          "not_requested",
+          "no_snapshots",
+          "snapshots_found",
+          "source_unavailable"
+        ],
+        "title": "HistoricalStatus",
+        "type": "string"
+      },
+      "HistoryDiffOut": {
+        "additionalProperties": false,
+        "properties": {
+          "added_rules": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Added Rules",
+            "type": "array"
+          },
+          "changed_bots": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed Bots",
+            "type": "array"
+          },
+          "from_timestamp": {
+            "format": "date-time",
+            "title": "From Timestamp",
+            "type": "string"
+          },
+          "removed_rules": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Removed Rules",
+            "type": "array"
+          },
+          "to_timestamp": {
+            "format": "date-time",
+            "title": "To Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from_timestamp",
+          "to_timestamp"
+        ],
+        "title": "HistoryDiffOut",
+        "type": "object"
+      },
+      "HistorySnapshotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "archive_url": {
+            "title": "Archive Url",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "raw_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Sha256"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "timestamp": {
+            "format": "date-time",
+            "title": "Timestamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "timestamp",
+          "archive_url",
+          "status",
+          "digest"
+        ],
+        "title": "HistorySnapshotOut",
+        "type": "object"
+      },
+      "InputValidationOut": {
+        "additionalProperties": false,
+        "description": "What a submitted list would become, without starting a run.",
+        "properties": {
+          "accepted_origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepted Origins",
+            "type": "array"
+          },
+          "duplicate_count": {
+            "title": "Duplicate Count",
+            "type": "integer"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedInputOut"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "accepted_origins",
+          "duplicate_count",
+          "rejected"
+        ],
+        "title": "InputValidationOut",
+        "type": "object"
+      },
+      "OriginOut": {
+        "additionalProperties": false,
+        "properties": {
+          "content_validity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentValidity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discovery_status": {
+            "$ref": "#/components/schemas/DiscoveryStatus",
+            "default": "not_requested"
+          },
+          "display_host": {
+            "title": "Display Host",
+            "type": "string"
+          },
+          "historical_status": {
+            "$ref": "#/components/schemas/HistoricalStatus",
+            "default": "not_requested"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "origin_id": {
+            "title": "Origin Id",
+            "type": "string"
+          },
+          "policy_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectivePolicyStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProviderName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retrieval_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetrievalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "robots_url": {
+            "title": "Robots Url",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "origin_id",
+          "origin",
+          "robots_url",
+          "display_host",
+          "source"
+        ],
+        "title": "OriginOut",
+        "type": "object"
+      },
+      "OriginPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OriginOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "OriginPage",
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "description": "RFC 9457 problem+json. Every error response uses this shape.",
+        "properties": {
+          "code": {
+            "description": "Stable machine-readable error code from the domain hierarchy.",
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "instance": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instance"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "status",
+          "code"
+        ],
+        "title": "Problem",
+        "type": "object"
+      },
+      "ProviderDiagnosisOut": {
+        "additionalProperties": false,
+        "description": "Diagnosis, not a bypass. Reports evidence and classification only.",
+        "properties": {
+          "challenge_class": {
+            "$ref": "#/components/schemas/ChallengeClass",
+            "default": "none"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "string"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "explanation": {
+            "default": "",
+            "title": "Explanation",
+            "type": "string"
+          },
+          "findings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/FindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "ip_range_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Range Version"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/ProviderName"
+          },
+          "root_cause": {
+            "$ref": "#/components/schemas/RootCause",
+            "default": "unknown"
+          },
+          "root_cause_score": {
+            "default": 0.0,
+            "title": "Root Cause Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "confidence"
+        ],
+        "title": "ProviderDiagnosisOut",
+        "type": "object"
+      },
+      "ProviderName": {
+        "description": "A CDN, WAF or bot-management provider detected in front of an origin.",
+        "enum": [
+          "cloudflare",
+          "akamai",
+          "fastly",
+          "imperva",
+          "aws_cloudfront",
+          "sucuri",
+          "datadome",
+          "perimeterx",
+          "other",
+          "none"
+        ],
+        "title": "ProviderName",
+        "type": "string"
+      },
+      "ReadyzOut": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "boolean"
+          },
+          "job_worker": {
+            "title": "Job Worker",
+            "type": "boolean"
+          },
+          "migrations_at_head": {
+            "title": "Migrations At Head",
+            "type": "boolean"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ready",
+          "database",
+          "migrations_at_head",
+          "job_worker"
+        ],
+        "title": "ReadyzOut",
+        "type": "object"
+      },
+      "RedirectHopOut": {
+        "additionalProperties": false,
+        "properties": {
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "number"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "resolved_ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Ip"
+          },
+          "status": {
+            "title": "Status",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "url",
+          "status",
+          "elapsed_ms"
+        ],
+        "title": "RedirectHopOut",
+        "type": "object"
+      },
+      "RejectedInputOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "original": {
+            "title": "Original",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "original",
+          "source",
+          "code",
+          "reason"
+        ],
+        "title": "RejectedInputOut",
+        "type": "object"
+      },
+      "RetrievalStatus": {
+        "description": "What happened on the wire for one retrieval attempt.",
+        "enum": [
+          "success",
+          "redirected_success",
+          "not_found",
+          "client_error",
+          "rate_limited",
+          "server_error",
+          "timeout",
+          "dns_failure",
+          "tls_failure",
+          "connection_failure",
+          "blocked_by_policy",
+          "challenge_detected",
+          "access_denied",
+          "invalid_content",
+          "too_many_redirects",
+          "oversize"
+        ],
+        "title": "RetrievalStatus",
+        "type": "string"
+      },
+      "RootCause": {
+        "description": "Why a retrieval failed. ``UNKNOWN`` when no cause clearly wins.",
+        "enum": [
+          "robots_not_published",
+          "challenge",
+          "access_denied_by_waf",
+          "rate_limited",
+          "dns_problem",
+          "tls_problem",
+          "network_problem",
+          "origin_error",
+          "redirect_problem",
+          "content_not_robots",
+          "blocked_by_our_policy",
+          "unknown"
+        ],
+        "title": "RootCause",
+        "type": "string"
+      },
+      "RuleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "applies_to": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Applies To",
+            "type": "array"
+          },
+          "beaten_by_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beaten By Line"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "meaning": {
+            "title": "Meaning",
+            "type": "string"
+          },
+          "normalized_pattern": {
+            "title": "Normalized Pattern",
+            "type": "string"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          },
+          "redundant": {
+            "default": false,
+            "title": "Redundant",
+            "type": "boolean"
+          },
+          "shadowed": {
+            "default": false,
+            "title": "Shadowed",
+            "type": "boolean"
+          },
+          "specificity": {
+            "title": "Specificity",
+            "type": "integer"
+          },
+          "unreachable": {
+            "default": false,
+            "title": "Unreachable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "line",
+          "allow",
+          "pattern",
+          "normalized_pattern",
+          "specificity",
+          "meaning"
+        ],
+        "title": "RuleOut",
+        "type": "object"
+      },
+      "RunOptionsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "adapters": {
+            "default": [
+              "http"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/AdapterName"
+            },
+            "title": "Adapters",
+            "type": "array"
+          },
+          "discover_hosts": {
+            "default": false,
+            "title": "Discover Hosts",
+            "type": "boolean"
+          },
+          "ignore_cache": {
+            "default": false,
+            "title": "Ignore Cache",
+            "type": "boolean"
+          },
+          "include_history": {
+            "default": false,
+            "title": "Include History",
+            "type": "boolean"
+          },
+          "include_http_variant": {
+            "default": false,
+            "title": "Include Http Variant",
+            "type": "boolean"
+          },
+          "include_www_variant": {
+            "default": false,
+            "title": "Include Www Variant",
+            "type": "boolean"
+          },
+          "parser_profile": {
+            "default": "rfc9309",
+            "enum": [
+              "rfc9309",
+              "google",
+              "bing",
+              "yandex",
+              "legacy_1994"
+            ],
+            "title": "Parser Profile",
+            "type": "string"
+          },
+          "probe_paths": {
+            "default": [
+              "/"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "title": "Probe Paths",
+            "type": "array"
+          }
+        },
+        "title": "RunOptionsIn",
+        "type": "object"
+      },
+      "RunOut": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_count": {
+            "title": "Completed Count",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin_count": {
+            "title": "Origin Count",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RejectedInputOut"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunState"
+          }
+        },
+        "required": [
+          "run_id",
+          "state",
+          "created_at",
+          "origin_count",
+          "completed_count",
+          "failed_count"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
+      "RunPage": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RunPage",
+        "type": "object"
+      },
+      "RunState": {
+        "enum": [
+          "pending",
+          "running",
+          "completed",
+          "completed_with_failures",
+          "cancelled",
+          "failed"
+        ],
+        "title": "RunState",
+        "type": "string"
+      },
+      "Severity": {
+        "enum": [
+          "info",
+          "warning",
+          "error"
+        ],
+        "title": "Severity",
+        "type": "string"
+      },
+      "SitemapOut": {
+        "additionalProperties": false,
+        "description": "Declarations are parsed and reported. They are never fetched.",
+        "properties": {
+          "cross_host": {
+            "title": "Cross Host",
+            "type": "boolean"
+          },
+          "is_absolute": {
+            "title": "Is Absolute",
+            "type": "boolean"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "url",
+          "is_absolute",
+          "cross_host"
+        ],
+        "title": "SitemapOut",
+        "type": "object"
+      },
+      "WarningCode": {
+        "description": "Machine-readable anomaly codes.\n\nEvery warning carries one of these alongside its human-readable explanation,\nso reports can be filtered and regressions asserted on a stable key rather\nthan on wording. Seeded from the legacy warning catalogue\n(``docs/AUDIT.md`` section 6.5) plus the anomalies the brief adds.",
+        "enum": [
+          "not_a_name_value_line",
+          "missing_colon",
+          "full_width_colon",
+          "zero_width_character",
+          "user_agent_empty",
+          "user_agent_not_a_token",
+          "rule_before_any_user_agent",
+          "path_missing_leading_slash",
+          "full_url_in_path_field",
+          "misspelled_directive",
+          "sitemap_not_absolute_url",
+          "sitemap_cross_host",
+          "crawl_delay_not_numeric",
+          "crawl_delay_outside_group",
+          "crawl_delay_duplicate",
+          "duplicate_group_merged",
+          "conflicting_allow_disallow",
+          "shadowed_rule",
+          "redundant_rule",
+          "unreachable_rule",
+          "empty_disallow",
+          "blanket_disallow_with_sitemaps",
+          "duplicate_host_directive",
+          "unsupported_directive",
+          "unknown_directive",
+          "invalid_utf8",
+          "encoding_lossy",
+          "encoding_mismatch",
+          "oversize_truncated",
+          "content_after_limit",
+          "html_served_as_robots",
+          "excessive_comments",
+          "non_ascii_unencoded_path",
+          "cloudflare_managed_section",
+          "profile_disagreement"
+        ],
+        "title": "WarningCode",
+        "type": "string"
+      },
+      "WarningOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/WarningCode"
+          },
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "lines": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "title": "WarningOut",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "This service requests **only** `scheme://host[:port]/robots.txt`, validated redirect targets of such a URL, and approved archive endpoints. It never requests homepages, product pages, login pages, sitemap XML or any other site content: `Sitemap:` declarations are parsed and never fetched. It contains no crawling code.\n\nIt does not circumvent anything. There is no CAPTCHA solving, challenge bypass, proxy rotation, cookie replay or fingerprint randomisation; one fixed documented client profile is used with an honest identifying User-Agent, and a challenge or an explicit refusal ends work on that origin.\n\nAn unreadable robots.txt is reported as `unknown`, never as permission to crawl.",
+    "summary": "Retrieves and analyses robots.txt only, and diagnoses why a retrieval failed.",
+    "title": "Robots.txt Intelligence Platform",
+    "version": "0.1.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/adapters": {
+      "get": {
+        "description": "Availability always; health only when asked, and only against the local fixture server.",
+        "operationId": "list_adapters_api_v1_adapters_get",
+        "parameters": [
+          {
+            "description": "Run each adapter's local self-test.",
+            "in": "query",
+            "name": "check_health",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Run each adapter's local self-test.",
+              "title": "Check Health",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdapterStatusOut"
+                  },
+                  "title": "Response List Adapters Api V1 Adapters Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Adapter status",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/inputs/upload": {
+      "post": {
+        "description": "Size, row-count, extension and MIME are all checked; macros are refused.",
+        "operationId": "upload_input_api_v1_inputs_upload_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputValidationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Upload TXT, CSV, XLSX, YAML or JSON",
+        "tags": [
+          "inputs"
+        ]
+      }
+    },
+    "/api/v1/inputs/validate": {
+      "post": {
+        "description": "Show what the list would become, without starting a run.",
+        "operationId": "validate_inputs_api_v1_inputs_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InputValidationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Dry-run an input list",
+        "tags": [
+          "inputs"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}": {
+      "get": {
+        "operationId": "get_origin_api_v1_origins__origin_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Get one origin",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/analysis": {
+      "get": {
+        "operationId": "get_analysis_api_v1_origins__origin_id__analysis_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Override the parser profile.",
+            "in": "query",
+            "name": "profile",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Override the parser profile.",
+              "title": "Profile"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Full robots.txt analysis",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/attempts": {
+      "get": {
+        "description": "The full ladder in order, so the escalation path is auditable.",
+        "operationId": "list_attempts_api_v1_origins__origin_id__attempts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AttemptOut"
+                  },
+                  "title": "Response List Attempts Api V1 Origins  Origin Id  Attempts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Every retrieval attempt",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/bots": {
+      "get": {
+        "operationId": "get_bot_policies_api_v1_origins__origin_id__bots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BotPolicyOut"
+                  },
+                  "title": "Response Get Bot Policies Api V1 Origins  Origin Id  Bots Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Per-bot verdicts",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/history": {
+      "get": {
+        "description": "Opt-in. A historical copy never overrides the live result.",
+        "operationId": "list_snapshots_api_v1_origins__origin_id__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/HistorySnapshotOut"
+                  },
+                  "title": "Response List Snapshots Api V1 Origins  Origin Id  History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Archived copies",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/history/diff": {
+      "get": {
+        "operationId": "diff_snapshots_api_v1_origins__origin_id__history_diff_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_sha256",
+            "required": true,
+            "schema": {
+              "title": "From Sha256",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_sha256",
+            "required": true,
+            "schema": {
+              "title": "To Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryDiffOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Diff two snapshots",
+        "tags": [
+          "history"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/raw": {
+      "get": {
+        "description": "Served as ``text/plain; charset=utf-8`` with ``nosniff``.\n\nThe bytes are immutable and content-addressed, so the SHA-256 in the\nattempt record identifies exactly what is returned.",
+        "operationId": "get_raw_document_api_v1_origins__origin_id__raw_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Download the stored robots.txt exactly as received",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/reanalyse": {
+      "post": {
+        "description": "Reparse the stored document with the current parser. No network access.",
+        "operationId": "reanalyse_api_v1_origins__origin_id__reanalyse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Reparse from stored bytes",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/origins/{origin_id}/warnings": {
+      "get": {
+        "operationId": "get_warnings_api_v1_origins__origin_id__warnings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WarningOut"
+                  },
+                  "title": "Response Get Warnings Api V1 Origins  Origin Id  Warnings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Anomalies found",
+        "tags": [
+          "origins"
+        ]
+      }
+    },
+    "/api/v1/runs": {
+      "get": {
+        "operationId": "list_runs_api_v1_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "List runs, newest first",
+        "tags": [
+          "runs"
+        ]
+      },
+      "post": {
+        "description": "Normalise the inputs, create the run and enqueue one job per origin.\n\nInvalid inputs are reported in ``rejected`` and never abort the batch.",
+        "operationId": "create_run_api_v1_runs_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRunIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Start an analysis run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_api_v1_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Get one run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/cancel": {
+      "post": {
+        "description": "Stop claiming new jobs and let in-flight work drain.",
+        "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Cancel a run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/exports": {
+      "get": {
+        "operationId": "list_exports_api_v1_runs__run_id__exports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ExportOut"
+                  },
+                  "title": "Response List Exports Api V1 Runs  Run Id  Exports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "List a run's exports",
+        "tags": [
+          "exports"
+        ]
+      },
+      "post": {
+        "description": "Build a JSON, CSV, XLSX or TXT report. Large reports stream.",
+        "operationId": "create_export_api_v1_runs__run_id__exports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Create Export",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/origins": {
+      "get": {
+        "operationId": "list_run_origins_api_v1_runs__run_id__origins_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "policy_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Policy Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "provider",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Provider"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bot_verdict",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bot Verdict"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OriginPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Origins in a run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/resume": {
+      "post": {
+        "description": "Pick up whatever is unfinished. Jobs are idempotent, so nothing is redone.",
+        "operationId": "resume_run_api_v1_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Resume an interrupted run",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/healthz": {
+      "get": {
+        "description": "Liveness only: the process is up. No dependency is touched.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Healthz Healthz Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Liveness",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/metrics": {
+      "get": {
+        "description": "Prometheus text format: per-adapter attempts, successes, latency, failures.",
+        "operationId": "metrics_metrics_get",
+        "responses": {
+          "200": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Prometheus metrics",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/readyz": {
+      "get": {
+        "description": "Database reachable, migrations at head, job worker alive.",
+        "operationId": "readyz_readyz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyzOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed schema validation."
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Declared but not yet implemented."
+          }
+        },
+        "summary": "Readiness",
+        "tags": [
+          "system"
+        ]
+      }
+    }
+  }
+}

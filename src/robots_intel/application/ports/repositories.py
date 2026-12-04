@@ -1,0 +1,181 @@
+"""Persistence ports.
+
+Typed repositories behind ``Protocol``s, so the application layer never imports
+SQLAlchemy. A ``UnitOfWork`` owns the transaction boundary: a use case opens one,
+writes through the repositories it exposes, and commits once.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from types import TracebackType
+from typing import Protocol, Self, runtime_checkable
+
+from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
+from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
+from robots_intel.domain.robots.models import ParseResult
+from robots_intel.domain.status import EffectivePolicyStatus, RetrievalStatus, RunState
+from robots_intel.domain.urls.models import InputProvenance, RejectedInput
+
+__all__ = [
+    "AnalysisRepository",
+    "AttemptRecord",
+    "AttemptRepository",
+    "OriginRecord",
+    "OriginRepository",
+    "Page",
+    "RawDocumentRepository",
+    "RunRecord",
+    "RunRepository",
+    "UnitOfWork",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class Page[T]:
+    """One page of results, with an opaque cursor.
+
+    Cursor paging, not offsets: a run's rows keep arriving while an operator
+    reads, and offsets skip or repeat under inserts.
+    """
+
+    items: tuple[T, ...]
+    next_cursor: str | None
+    total: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RunRecord:
+    run_id: str
+    state: RunState
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    origin_count: int
+    completed_count: int
+    failed_count: int
+    options: str
+    """The run's options, serialised, so a run can be explained or repeated."""
+
+
+@dataclass(frozen=True, slots=True)
+class OriginRecord:
+    origin_id: str
+    run_id: str
+    origin: Origin
+    provenance: InputProvenance
+    retrieval_status: RetrievalStatus | None
+    policy_status: EffectivePolicyStatus | None
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptRecord:
+    attempt_id: str
+    origin_id: str
+    resource: RobotsResourceRef
+    execution: AdapterExecution
+    sequence: int
+    """Position in the adapter ladder, so the escalation path is auditable."""
+
+
+@runtime_checkable
+class RunRepository(Protocol):
+    async def create(self, run: RunRecord) -> None: ...
+
+    async def get(self, run_id: str) -> RunRecord | None: ...
+
+    async def list(self, *, cursor: str | None = None, limit: int = 50) -> Page[RunRecord]: ...
+
+    async def set_state(self, run_id: str, state: RunState, *, at: datetime) -> None: ...
+
+    async def record_rejected_inputs(self, run_id: str, rejected: Sequence[RejectedInput]) -> None:
+        """Rejected inputs are stored with the run, never dropped."""
+        ...
+
+
+@runtime_checkable
+class OriginRepository(Protocol):
+    async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None: ...
+
+    async def get(self, origin_id: str) -> OriginRecord | None: ...
+
+    async def find_by_key(self, run_id: str, origin_key: str) -> OriginRecord | None: ...
+
+    async def list_for_run(
+        self, run_id: str, *, cursor: str | None = None, limit: int = 50
+    ) -> Page[OriginRecord]: ...
+
+    async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None: ...
+
+    async def add_resources(self, origin_id: str, resources: Sequence[RobotsResourceRef]) -> None: ...
+
+
+@runtime_checkable
+class AttemptRepository(Protocol):
+    async def add(self, attempt: AttemptRecord) -> None: ...
+
+    async def list_for_origin(self, origin_id: str) -> tuple[AttemptRecord, ...]: ...
+
+    async def latest_successful(self, origin_id: str) -> AttemptRecord | None: ...
+
+    async def find_fresh(self, origin_key: str, *, not_older_than: datetime) -> AttemptRecord | None:
+        """The cache lookup: a usable earlier result within its freshness window."""
+        ...
+
+
+@runtime_checkable
+class RawDocumentRepository(Protocol):
+    """Content-addressed store of raw bytes. Immutable once written."""
+
+    async def put(self, body: RawBody) -> str:
+        """Store the bytes and return their SHA-256. Idempotent."""
+        ...
+
+    async def get(self, sha256: str) -> RawBody | None: ...
+
+    async def stream(self, sha256: str) -> AsyncIterator[bytes]:
+        """Stream the bytes, so a large document never has to be held in memory."""
+        ...
+
+
+@runtime_checkable
+class AnalysisRepository(Protocol):
+    async def put_parse_result(self, raw_sha256: str, result: ParseResult) -> None:
+        """Keyed by ``(raw_sha256, parser_version)``, so a reparse is a new row."""
+        ...
+
+    async def get_parse_result(self, raw_sha256: str, parser_version: str) -> ParseResult | None: ...
+
+    async def documents_needing_reparse(self, parser_version: str, *, limit: int = 500) -> tuple[str, ...]:
+        """Raw documents with no parse result for this parser version.
+
+        This is what makes a parser fix re-appliable to stored history without
+        refetching anything.
+        """
+        ...
+
+
+@runtime_checkable
+class UnitOfWork(Protocol):
+    """One transaction. Repositories are reached through it, never constructed."""
+
+    runs: RunRepository
+    origins: OriginRepository
+    attempts: AttemptRepository
+    raw_documents: RawDocumentRepository
+    analyses: AnalysisRepository
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    async def commit(self) -> None: ...
+
+    async def rollback(self) -> None: ...

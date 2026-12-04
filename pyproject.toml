@@ -1,0 +1,235 @@
+[project]
+name = "robots-intel"
+version = "0.1.0"
+description = "Robots.txt Intelligence Platform: retrieves and analyses robots.txt only, and diagnoses why a retrieval failed. It does not crawl."
+readme = "README.md"
+requires-python = "==3.12.*"
+license = { text = "UNLICENSED" }
+
+# Floors are declared here; the exact versions are pinned by the committed uv.lock,
+# which is what CI and every install resolve against.
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.5",
+    "sqlalchemy[asyncio]>=2.0.35",
+    "alembic>=1.13",
+    "aiosqlite>=0.20",
+    "httpx[http2]>=0.27",
+    "structlog>=24.4",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.9",
+    "openpyxl>=3.1",
+    "charset-normalizer>=3.3",
+    "pyyaml>=6.0",
+    "dnspython>=2.6",
+    "prometheus-client>=0.21",
+]
+
+[project.optional-dependencies]
+# Retrieval adapters beyond plain HTTP. Each is optional so a minimal install still works;
+# every adapter reports availability() and health() instead of failing at import time.
+curl = ["curl-cffi>=0.7"]
+playwright = ["playwright>=1.47"]
+camoufox = ["camoufox[geoip]>=0.4"]
+postgres = ["asyncpg>=0.29"]
+
+[project.scripts]
+robots-intel = "robots_intel.interfaces.cli.main:main"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.11",
+    "ruff>=0.6",
+    "import-linter>=2.0",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "pytest-cov>=5.0",
+    "hypothesis>=6.112",
+    "schemathesis>=3.36",
+    "pip-audit>=2.7",
+    "bandit>=1.7",
+    "vulture>=2.11",
+    "pre-commit>=3.8",
+    "types-pyyaml>=6.0",
+    "protego>=0.3",            # differential testing of the parser/matcher only
+    "httpx2>=2.18",           # starlette.testclient requires it; httpx alone is deprecated there
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/robots_intel"]
+
+# --------------------------------------------------------------------------- #
+# ruff
+# --------------------------------------------------------------------------- #
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",      # pycodestyle
+    "F",           # pyflakes
+    "I",           # isort
+    "N",           # pep8-naming
+    "UP",          # pyupgrade
+    "B",           # bugbear
+    "A",           # builtins shadowing
+    "C4",          # comprehensions
+    "DTZ",         # naive datetimes
+    "T20",         # print
+    "PT",          # pytest style
+    "RET",         # returns
+    "SIM",         # simplify
+    "ARG",         # unused arguments
+    "PTH",         # use pathlib
+    "ERA",         # commented-out code
+    "PL",          # pylint subset
+    "TRY",         # exception antipatterns
+    "RUF",
+    "S",           # bandit-style security rules
+    "ASYNC",
+]
+ignore = [
+    "PLR0913",     # many arguments: ports legitimately take several
+    "TRY003",      # long messages in raises: our errors carry operator-facing text
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "ARG001", "ARG002"]
+"scripts/**" = ["T20"]            # scripts print their report to stdout by design
+# backup_project.py is a one-shot stdlib-only tool whose output is already verified
+# (Gate 1). classify_file is a flat exclusion-rule table, and write_manifest and main
+# are linear document/pipeline builders: long and flat, not branching logic. Splitting
+# them would churn a function whose byte-for-byte output is the Stage 1 evidence.
+"scripts/backup_project.py" = ["T20", "PLR0911", "PLR0912", "PLR0915"]
+"benchmarks/**" = ["T20"]
+"src/robots_intel/interfaces/cli/**" = ["T20"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+# --------------------------------------------------------------------------- #
+# mypy
+# --------------------------------------------------------------------------- #
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+warn_no_return = true
+disallow_any_unimported = true
+disallow_any_generics = true
+no_implicit_reexport = true
+show_error_codes = true
+pretty = true
+files = ["src", "tests", "scripts"]
+
+[[tool.mypy.overrides]]
+module = ["curl_cffi.*", "camoufox.*", "protego.*"]
+ignore_missing_imports = true
+
+# --------------------------------------------------------------------------- #
+# pytest
+# --------------------------------------------------------------------------- #
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "live: hits real public sites. Opt-in only, never in CI. Results must be labelled live and dated.",
+    "browser: needs a Playwright browser installed.",
+    "camoufox: needs Camoufox installed.",
+    "nocrawl: proves only permitted resources are requested.",
+    "slow: takes more than a few seconds.",
+]
+filterwarnings = ["error"]
+
+# --------------------------------------------------------------------------- #
+# coverage
+# --------------------------------------------------------------------------- #
+[tool.coverage.run]
+branch = true
+source = ["src/robots_intel"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@overload",
+    "\\.\\.\\.",
+]
+
+# --------------------------------------------------------------------------- #
+# import-linter: the hexagonal contracts. Dependencies point inward only.
+# --------------------------------------------------------------------------- #
+[tool.importlinter]
+root_package = "robots_intel"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers point inward only"
+type = "layers"
+layers = [
+    "robots_intel.interfaces",
+    "robots_intel.infrastructure",
+    "robots_intel.application",
+    "robots_intel.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Domain is pure: no I/O, no frameworks, no adapters"
+type = "forbidden"
+source_modules = ["robots_intel.domain"]
+forbidden_modules = [
+    "robots_intel.application",
+    "robots_intel.infrastructure",
+    "robots_intel.interfaces",
+    "robots_intel.config",
+    "httpx",
+    "fastapi",
+    "sqlalchemy",
+    "alembic",
+    "jinja2",
+    "curl_cffi",
+    "playwright",
+    "camoufox",
+    "openpyxl",
+    "socket",
+    "ssl",
+    "asyncio",
+    "pathlib",
+    "urllib",
+    "subprocess",
+]
+
+[[tool.importlinter.contracts]]
+name = "Application depends on ports, never on a concrete adapter"
+type = "forbidden"
+source_modules = ["robots_intel.application"]
+forbidden_modules = [
+    "robots_intel.infrastructure",
+    "robots_intel.interfaces",
+    "httpx",
+    "fastapi",
+    "sqlalchemy",
+    "curl_cffi",
+    "playwright",
+    "camoufox",
+]
+
+[[tool.importlinter.contracts]]
+name = "Nothing imports the old Node project or a crawling library"
+type = "forbidden"
+source_modules = ["robots_intel"]
+forbidden_modules = ["scrapy", "bs4", "lxml", "selenium", "requests_html", "mechanize", "pyppeteer"]

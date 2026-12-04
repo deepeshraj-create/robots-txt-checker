@@ -29,8 +29,8 @@ Usage
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
-
 import json
 import math
 import os
@@ -42,8 +42,9 @@ import sys
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import TypedDict
 
 # --------------------------------------------------------------------------- #
 # Include / exclude rules
@@ -108,11 +109,12 @@ SENSITIVE_SUFFIXES: dict[str, str] = {
 
 #: Relative POSIX paths that override SENSITIVE_SUFFIXES. These are deliberate,
 #: self-signed test fixtures committed by the legacy project for TLS tests.
+_FIXTURE_DIR = "cloudflare-master-agent/test/fixtures"
 FIXTURE_ALLOWLIST: dict[str, str] = {
-    "cloudflare-master-agent/test/fixtures/selfsigned-test.crt":
-        "self-signed TLS *test fixture*, not a credential",
-    "cloudflare-master-agent/test/fixtures/selfsigned-test.key":
-        "self-signed TLS *test fixture* private key for the fixture cert above, not a credential",
+    f"{_FIXTURE_DIR}/selfsigned-test.crt": "self-signed TLS *test fixture*, not a credential",
+    f"{_FIXTURE_DIR}/selfsigned-test.key": (
+        "self-signed TLS *test fixture* private key for the fixture cert above, not a credential"
+    ),
 }
 
 #: ``.env`` variants kept as-is (templates, no real values expected; still scanned).
@@ -213,10 +215,31 @@ WORDY_TOKEN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$")
 
 #: Substrings that mark a matched value as an obvious placeholder.
 PLACEHOLDER_MARKERS = (
-    "example", "your", "placeholder", "changeme", "change-me", "replace",
-    "xxxx", "redacted", "dummy", "sample", "insert", "todo", "fixme",
-    "process.env", "os.environ", "localhost", "127.0.0.1", "undefined",
-    "null", "none", "empty", "<", ">", "${", "{{",
+    "example",
+    "your",
+    "placeholder",
+    "changeme",
+    "change-me",
+    "replace",
+    "xxxx",
+    "redacted",
+    "dummy",
+    "sample",
+    "insert",
+    "todo",
+    "fixme",
+    "process.env",
+    "os.environ",
+    "localhost",
+    "127.0.0.1",
+    "undefined",
+    "null",
+    "none",
+    "empty",
+    "<",
+    ">",
+    "${",
+    "{{",
 )
 
 #: Values that look like code identifiers rather than credentials.
@@ -225,10 +248,38 @@ IDENTIFIER_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_
 #: Extensions we treat as text for scanning purposes. Everything else is
 #: sniffed for NUL bytes instead.
 BINARY_SUFFIXES = {
-    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".pdf",
-    ".docx", ".xlsx", ".pptx", ".woff", ".woff2", ".ttf", ".otf", ".eot",
-    ".mp4", ".mp3", ".wav", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",
-    ".exe", ".dll", ".so", ".dylib", ".node", ".wasm", ".pyc",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".ico",
+    ".bmp",
+    ".pdf",
+    ".docx",
+    ".xlsx",
+    ".pptx",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".otf",
+    ".eot",
+    ".mp4",
+    ".mp3",
+    ".wav",
+    ".gz",
+    ".tgz",
+    ".bz2",
+    ".xz",
+    ".7z",
+    ".rar",
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib",
+    ".node",
+    ".wasm",
+    ".pyc",
 }
 
 
@@ -241,6 +292,13 @@ def shannon_entropy(value: str) -> float:
     return -sum((c / length) * math.log2(c / length) for c in counts.values())
 
 
+MIN_SECRET_LENGTH = 16
+"""Anything shorter is not a credential format worth the false positives."""
+
+MIN_SECRET_ENTROPY = 3.2
+"""Shannon bits per character. Prose and identifiers fall well below this."""
+
+
 def looks_like_placeholder(value: str) -> bool:
     low = value.lower()
     return any(marker in low for marker in PLACEHOLDER_MARKERS)
@@ -249,7 +307,7 @@ def looks_like_placeholder(value: str) -> bool:
 def is_credible_secret(value: str) -> bool:
     """Heuristic gate for the low-confidence patterns."""
     value = value.strip().strip("'\"")
-    if len(value) < 16:
+    if len(value) < MIN_SECRET_LENGTH:
         return False
     if looks_like_placeholder(value):
         return False
@@ -261,9 +319,7 @@ def is_credible_secret(value: str) -> bool:
         # Hyphenated / underscored word tokens: product tokens, bot names,
         # fixture values. Real credential formats have their own patterns.
         return False
-    if shannon_entropy(value) < 3.2:
-        return False
-    return True
+    return shannon_entropy(value) >= MIN_SECRET_ENTROPY
 
 
 # --------------------------------------------------------------------------- #
@@ -283,7 +339,9 @@ class Finding:
     redacted: bool = False
 
     def describe(self) -> str:
-        where = f"{self.relpath} (archive member: {self.inside_archive})" if self.inside_archive else self.relpath
+        where = self.relpath
+        if self.inside_archive:
+            where = f"{self.relpath} (archive member: {self.inside_archive})"
         state = "REDACTED" if self.redacted else "reported only"
         return f"{where} :: {self.pattern} x{self.count} [{state}]"
 
@@ -320,7 +378,7 @@ def longpath(path: Path) -> str:
         return text
     if text.startswith("\\\\?\\"):
         return text
-    absolute = os.path.abspath(text)
+    absolute = str(Path(text).absolute())
     if absolute.startswith("\\\\"):
         return "\\\\?\\UNC" + absolute[1:]
     return "\\\\?\\" + absolute
@@ -328,7 +386,7 @@ def longpath(path: Path) -> str:
 
 def sha256_file(path: Path, chunk: int = 1024 * 1024) -> str:
     digest = hashlib.sha256()
-    with open(longpath(path), "rb") as handle:
+    with Path(longpath(path)).open("rb") as handle:
         while block := handle.read(chunk):
             digest.update(block)
     return digest.hexdigest()
@@ -375,7 +433,7 @@ def build_inventory(source: Path) -> Inventory:
         try:
             rel_dir = current.relative_to(Path(longpath(source)))
         except ValueError:
-            rel_dir = Path(".")
+            rel_dir = Path()
         rel_dir_posix = PurePosixPath(*rel_dir.parts) if rel_dir.parts else PurePosixPath(".")
         at_root = rel_dir.parts == ()
 
@@ -396,18 +454,18 @@ def build_inventory(source: Path) -> Inventory:
         dirnames[:] = keep
 
         for name in sorted(filenames):
-            rel = PurePosixPath(name) if at_root else rel_dir_posix / name
-            rel = PurePosixPath(str(rel).replace("\\", "/"))
+            raw_rel = PurePosixPath(name) if at_root else rel_dir_posix / name
+            file_rel = PurePosixPath(str(raw_rel).replace("\\", "/"))
             full = current / name
             try:
-                size = os.path.getsize(longpath(full))
+                size = Path(longpath(full)).stat().st_size
             except OSError:
                 size = 0
-            reason = classify_file(rel, name)
+            reason = classify_file(file_rel, name)
             if reason is not None:
-                inventory.exclusions.append(Exclusion(relpath=str(rel), reason=reason, size=size))
+                inventory.exclusions.append(Exclusion(relpath=str(file_rel), reason=reason, size=size))
                 continue
-            inventory.files.append((str(rel), size))
+            inventory.files.append((str(file_rel), size))
 
     inventory.files.sort()
     inventory.exclusions.sort(key=lambda item: item.relpath)
@@ -432,8 +490,8 @@ def copy_tree(source: Path, target: Path, inventory: Inventory) -> None:
     for rel, _size in inventory.files:
         src = source / rel
         dst = target / rel
-        os.makedirs(longpath(dst.parent), exist_ok=True)
-        with open(longpath(src), "rb") as reader, open(longpath(dst), "wb") as writer:
+        Path(longpath(dst.parent)).mkdir(parents=True, exist_ok=True)
+        with Path(longpath(src)).open("rb") as reader, Path(longpath(dst)).open("wb") as writer:
             shutil.copyfileobj(reader, writer, length=1024 * 1024)
         shutil.copystat(longpath(src), longpath(dst), follow_symlinks=False)
 
@@ -458,15 +516,16 @@ def sanitise_env_files(source: Path, target: Path, inventory: Inventory) -> list
         if not src.exists():
             continue
         keys: list[str] = []
-        with open(longpath(src), "r", encoding="utf-8", errors="replace") as handle:
+        with Path(longpath(src)).open(encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 match = ENV_LINE_RE.match(line)
                 if match:
                     keys.append(match.group(1))
         rel_parent = PurePosixPath(exclusion.relpath).parent
-        out_rel = (rel_parent / f"{name}.example.sanitized") if str(rel_parent) != "." else PurePosixPath(f"{name}.example.sanitized")
+        template_name = f"{name}.example.sanitized"
+        out_rel = rel_parent / template_name if str(rel_parent) != "." else PurePosixPath(template_name)
         out_path = target / out_rel
-        os.makedirs(longpath(out_path.parent), exist_ok=True)
+        Path(longpath(out_path.parent)).mkdir(parents=True, exist_ok=True)
         lines = [
             f"# Sanitised template generated by backup_project.py from {exclusion.relpath}.",
             "# Key names preserved; every value replaced with a placeholder.",
@@ -474,7 +533,7 @@ def sanitise_env_files(source: Path, target: Path, inventory: Inventory) -> list
             "",
         ]
         lines.extend(f"{key}=<set-me>" for key in keys)
-        with open(longpath(out_path), "w", encoding="utf-8", newline="\n") as handle:
+        with Path(longpath(out_path)).open("w", encoding="utf-8", newline="\n") as handle:
             handle.write("\n".join(lines) + "\n")
         written.append(str(out_rel))
     return written
@@ -489,7 +548,7 @@ def looks_binary(path: Path) -> bool:
     if path.suffix.lower() in BINARY_SUFFIXES:
         return True
     try:
-        with open(longpath(path), "rb") as handle:
+        with Path(longpath(path)).open("rb") as handle:
             return b"\0" in handle.read(8192)
     except OSError:
         return True
@@ -513,7 +572,11 @@ def redact_text(
         hits = 0
         rewrite = allow_redaction and pattern.severity == "redact"
 
-        def replace(match: re.Match[str]) -> str:
+        def replace(
+            match: re.Match[str],
+            pattern: SecretPattern = pattern,
+            rewrite: bool = rewrite,
+        ) -> str:
             nonlocal hits
             value = match.group(pattern.group) if pattern.group else match.group(0)
             if value is None:
@@ -546,12 +609,12 @@ def redact_text(
 
 def scan_and_redact_file(path: Path, relpath: str) -> list[Finding]:
     try:
-        size = os.path.getsize(longpath(path))
+        size = Path(longpath(path)).stat().st_size
     except OSError:
         return []
     if size == 0 or size > MAX_SCAN_BYTES or looks_binary(path):
         return []
-    with open(longpath(path), "rb") as handle:
+    with Path(longpath(path)).open("rb") as handle:
         raw = handle.read()
     text = raw.decode("utf-8", "surrogateescape")
     # Allow-listed fixtures keep their exact bytes: a redacted test key would
@@ -562,7 +625,7 @@ def scan_and_redact_file(path: Path, relpath: str) -> list[Finding]:
         for finding in findings:
             finding.severity = "allowlisted"
     if any(finding.redacted for finding in findings):
-        with open(longpath(path), "wb") as handle:
+        with Path(longpath(path)).open("wb") as handle:
             handle.write(new_text.encode("utf-8", "surrogateescape"))
     return findings
 
@@ -612,9 +675,7 @@ def scan_zip(path: Path, relpath: str) -> list[Finding]:
                         finding.severity = "allowlisted"
                 findings.extend(member_findings)
     except zipfile.BadZipFile:
-        return [
-            Finding(relpath=relpath, pattern="unreadable zip (not scanned)", count=1, severity="report")
-        ]
+        return [Finding(relpath=relpath, pattern="unreadable zip (not scanned)", count=1, severity="report")]
     return findings
 
 
@@ -648,12 +709,28 @@ def hash_tree(root: Path) -> dict[str, str]:
     return dict(sorted(digests.items()))
 
 
+class Fidelity(TypedDict):
+    """The result of the copy-fidelity comparison.
+
+    ``unexpected_modified``, ``missing`` and ``unexpected_extra`` must all be
+    empty: anything in them is a faithfulness bug and blocks the gate.
+    """
+
+    identical: int
+    source_total: int
+    modified: list[str]
+    missing: list[str]
+    generated: list[str]
+    unexpected_extra: list[str]
+    unexpected_modified: list[str]
+
+
 def copy_fidelity(
     source_prints: dict[str, tuple[int, str]],
     copy_digests: dict[str, str],
     generated: list[str],
     redacted: set[str],
-) -> dict[str, object]:
+) -> Fidelity:
     """Prove the copy is a faithful snapshot.
 
     Every copied file must be byte-identical to its source, except the files a
@@ -677,19 +754,21 @@ def copy_fidelity(
     extra = sorted(set(copy_digests) - set(source_prints) - generated_set)
     unexpected = sorted(set(modified) - redacted)
 
-    return {
-        "identical": len(identical),
-        "source_total": len(source_prints),
-        "modified": sorted(modified),
-        "missing": sorted(missing),
-        "generated": sorted(generated_set),
-        "unexpected_extra": extra,
-        "unexpected_modified": unexpected,
-    }
+    return Fidelity(
+        identical=len(identical),
+        source_total=len(source_prints),
+        modified=sorted(modified),
+        missing=sorted(missing),
+        generated=sorted(generated_set),
+        unexpected_extra=extra,
+        unexpected_modified=unexpected,
+    )
 
 
 def build_zip(copy_root: Path, zip_path: Path, digests: dict[str, str]) -> None:
-    with zipfile.ZipFile(longpath(zip_path), "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as archive:
+    with zipfile.ZipFile(
+        longpath(zip_path), "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True
+    ) as archive:
         for rel in digests:
             archive.write(longpath(copy_root / rel), arcname=rel)
 
@@ -721,7 +800,7 @@ def verify_zip(zip_path: Path, digests: dict[str, str]) -> list[str]:
 
 
 def write_checksums(path: Path, digests: dict[str, str]) -> None:
-    with open(longpath(path), "w", encoding="utf-8", newline="\n") as handle:
+    with Path(longpath(path)).open("w", encoding="utf-8", newline="\n") as handle:
         for rel, digest in digests.items():
             handle.write(f"{digest}  {rel}\n")
 
@@ -732,7 +811,7 @@ def make_read_only(root: Path) -> int:
         for name in filenames:
             full = Path(dirpath) / name
             try:
-                os.chmod(longpath(full), stat.S_IREAD)
+                Path(longpath(full)).chmod(stat.S_IREAD)
                 count += 1
             except OSError:
                 pass
@@ -747,8 +826,8 @@ def make_read_only(root: Path) -> int:
 def git_info(source: Path) -> dict[str, str]:
     def run(*args: str) -> str | None:
         try:
-            result = subprocess.run(
-                ["git", *args],
+            result = subprocess.run(  # noqa: S603 - fixed argv, no shell, no user input
+                ["git", *args],  # noqa: S607 - git is resolved from PATH by design
                 cwd=str(source),
                 capture_output=True,
                 text=True,
@@ -782,7 +861,7 @@ def project_versions(source: Path, inventory: Inventory) -> list[str]:
         if "/" in rel and PurePosixPath(rel).parent.name in {"node_modules"}:
             continue
         try:
-            with open(longpath(source / rel), "r", encoding="utf-8", errors="replace") as handle:
+            with Path(longpath(source / rel)).open(encoding="utf-8", errors="replace") as handle:
                 data = json.load(handle)
         except (OSError, json.JSONDecodeError):
             continue
@@ -809,7 +888,7 @@ def write_manifest(
     archive_problems: list[str],
     git: dict[str, str],
     versions: list[str],
-    fidelity: dict[str, object],
+    fidelity: Fidelity,
     source_untouched: bool,
     source_drift: list[str],
     readonly_count: int,
@@ -822,7 +901,7 @@ def write_manifest(
 
     add("# Pre-rebuild backup manifest")
     add("")
-    add(f"- **Created (UTC):** {datetime.now(timezone.utc).isoformat(timespec='seconds')}")
+    add(f"- **Created (UTC):** {datetime.now(tz=UTC).isoformat(timespec='seconds')}")
     add(f"- **Backup id:** `pre_rebuild_{timestamp}`")
     add(f"- **Original location:** `{source}`")
     add(f"- **Copied tree:** `{copy_root}`")
@@ -845,7 +924,10 @@ def write_manifest(
             add(f"- {problem}")
     else:
         add("- `ZipFile.testzip()` reported no CRC errors.")
-        add(f"- ZIP member list matches the copied tree exactly ({len(digests):,} files, 0 missing, 0 unexpected).")
+        add(
+            f"- ZIP member list matches the copied tree exactly "
+            f"({len(digests):,} files, 0 missing, 0 unexpected)."
+        )
         add("- Per-member SHA-256 compared against the copied tree: **0 mismatches**.")
     policy_problems = [item for item in problems if item not in archive_problems]
     if policy_problems:
@@ -855,27 +937,36 @@ def write_manifest(
         for problem in policy_problems:
             add(f"- {problem}")
     add("")
-    add(f"- Original project unmodified: **{'yes' if source_untouched else 'NO'}** "
-        "(size + SHA-256 of every included source file compared before and after the run).")
+    add(
+        f"- Original project unmodified: **{'yes' if source_untouched else 'NO'}** "
+        "(size + SHA-256 of every included source file compared before and after the run)."
+    )
     if source_drift:
         for item in source_drift:
             add(f"  - drift: {item}")
     add("")
     add("### Copy fidelity")
     add("")
-    add(f"- Byte-identical to the source: **{fidelity['identical']:,} of {fidelity['source_total']:,}** copied files.")
-    modified = list(fidelity["modified"])  # type: ignore[arg-type]
-    generated = list(fidelity["generated"])  # type: ignore[arg-type]
+    add(
+        f"- Byte-identical to the source: **{fidelity['identical']:,} of "
+        f"{fidelity['source_total']:,}** copied files."
+    )
+    modified = fidelity["modified"]
+    generated = fidelity["generated"]
     if modified:
         add(f"- Deliberately rewritten by a redaction ({len(modified)}):")
         for item in modified:
             add(f"  - `{item}`")
     else:
         add("- Files rewritten by a redaction: **0**.")
-    add(f"- Files generated by this script (no source counterpart): {len(generated)}"
-        + (": " + ", ".join(f"`{item}`" for item in generated) if generated else ""))
-    add("- Unexplained differences: "
-        f"**{len(list(fidelity['unexpected_modified'])) + len(list(fidelity['missing'])) + len(list(fidelity['unexpected_extra']))}**.")  # type: ignore[arg-type]
+    add(
+        f"- Files generated by this script (no source counterpart): {len(generated)}"
+        + (": " + ", ".join(f"`{name}`" for name in generated) if generated else "")
+    )
+    unexplained = (
+        len(fidelity["unexpected_modified"]) + len(fidelity["missing"]) + len(fidelity["unexpected_extra"])
+    )
+    add(f"- Unexplained differences: **{unexplained}**.")
     add("")
 
     add("## Source project state")
@@ -893,9 +984,11 @@ def write_manifest(
                 add(line)
             add("```")
     else:
-        add("- No commit hash, branch or uncommitted-changes summary is available: "
+        add(
+            "- No commit hash, branch or uncommitted-changes summary is available: "
             "the original project is not under version control. Nothing was committed or "
-            "stashed on the user's behalf.")
+            "stashed on the user's behalf."
+        )
     add("")
     if versions:
         add("- **Project versions found:**")
@@ -907,19 +1000,27 @@ def write_manifest(
     add("")
     redact_patterns = [p.name for p in SECRET_PATTERNS if p.severity == "redact"]
     report_patterns = [p.name for p in SECRET_PATTERNS if p.severity == "report"]
-    add("Scope: every text file in the copied tree, plus the text members of the "
+    add(
+        "Scope: every text file in the copied tree, plus the text members of the "
         "archived ZIPs carried over from `dist/`. Values are never logged, stored or "
-        "reproduced anywhere — only file paths and pattern names.")
+        "reproduced anywhere — only file paths and pattern names."
+    )
     add("")
-    add(f"- **Redacting patterns** (a hit rewrites the file, replacing the value with "
-        f"`{REDACTION}`): {', '.join(f'`{name}`' for name in redact_patterns)}")
-    add(f"- **Advisory patterns** (a hit is reported for human review and the file is left "
+    add(
+        f"- **Redacting patterns** (a hit rewrites the file, replacing the value with "
+        f"`{REDACTION}`): {', '.join(f'`{name}`' for name in redact_patterns)}"
+    )
+    add(
+        f"- **Advisory patterns** (a hit is reported for human review and the file is left "
         f"byte-identical, because these match benign content far more often than credentials — "
         f"a field literally named `token` in a domain model, a cookie set by a bot-detection "
-        f"probe, a deliberately fake test fixture): {', '.join(f'`{name}`' for name in report_patterns)}")
-    add("- Archived ZIPs are **never rewritten**: `dist/cloudflare-master-agent-v3-with-crawler-BACKUP.zip` "
+        f"probe, a deliberately fake test fixture): {', '.join(f'`{name}`' for name in report_patterns)}"
+    )
+    add(
+        "- Archived ZIPs are **never rewritten**: `dist/cloudflare-master-agent-v3-with-crawler-BACKUP.zip` "
         "cannot be regenerated, so a redacting hit inside an archive fails the gate for a human "
-        "decision instead of silently altering the artifact.")
+        "decision instead of silently altering the artifact."
+    )
     add("")
 
     redacted = [item for item in findings if item.redacted]
@@ -929,25 +1030,31 @@ def write_manifest(
     add("")
     if redacted:
         for finding in redacted:
-            add(f"- `{finding.relpath}`"
+            add(
+                f"- `{finding.relpath}`"
                 + (f" → archive member `{finding.inside_archive}`" if finding.inside_archive else "")
-                + f" — {finding.pattern} ({finding.count} occurrence(s))")
+                + f" — {finding.pattern} ({finding.count} occurrence(s))"
+            )
     else:
         add("- No high-confidence credential format was found anywhere in the copied tree.")
     add("")
     add(f"**Advisory, left intact: {len(advisory)}.**")
     add("")
-    add("Each row below must be reviewed by a human and the verdict recorded in "
+    add(
+        "Each row below must be reviewed by a human and the verdict recorded in "
         "`robots-intelligence-platform/docs/adr/0002-backup-secret-scan-policy.md`. "
-        "This script does not assert that they are benign.")
+        "This script does not assert that they are benign."
+    )
     add("")
     if advisory:
         add("| Path | Archive member | Pattern | Hits |")
         add("|---|---|---|---:|")
         for finding in advisory:
-            add(f"| `{finding.relpath}` | "
+            add(
+                f"| `{finding.relpath}` | "
                 + (f"`{finding.inside_archive}`" if finding.inside_archive else "—")
-                + f" | {finding.pattern} | {finding.count} |")
+                + f" | {finding.pattern} | {finding.count} |"
+            )
     else:
         add("- None.")
     add("")
@@ -955,8 +1062,10 @@ def write_manifest(
     add("## Sanitised environment templates")
     add("")
     if env_templates:
-        add("Written into the backup in place of the excluded live `.env` files "
-            "(key names preserved, every value replaced with `<set-me>`):")
+        add(
+            "Written into the backup in place of the excluded live `.env` files "
+            "(key names preserved, every value replaced with `<set-me>`):"
+        )
         add("")
         for item in env_templates:
             add(f"- `{item}`")
@@ -988,8 +1097,8 @@ def write_manifest(
     add("")
     add("| Path | Reason |")
     add("|---|---|")
-    for item in dir_exclusions:
-        add(f"| `{item.relpath}` | {item.reason} |")
+    for excluded_dir in dir_exclusions:
+        add(f"| `{excluded_dir.relpath}` | {excluded_dir.reason} |")
     add("")
 
     add("## Excluded files")
@@ -997,8 +1106,8 @@ def write_manifest(
     if file_exclusions:
         add("| Path | Bytes | Reason |")
         add("|---|---:|---|")
-        for item in file_exclusions:
-            add(f"| `{item.relpath}` | {item.size:,} | {item.reason} |")
+        for excluded_file in file_exclusions:
+            add(f"| `{excluded_file.relpath}` | {excluded_file.size:,} | {excluded_file.reason} |")
     else:
         add("- None.")
     add("")
@@ -1006,11 +1115,13 @@ def write_manifest(
     add("## Immutability")
     add("")
     add("- Every file under the backup directory has the read-only attribute set.")
-    add("- This backup must never be modified again. Re-run `scripts/backup_project.py` "
-        "to produce a new, independently timestamped snapshot instead.")
+    add(
+        "- This backup must never be modified again. Re-run `scripts/backup_project.py` "
+        "to produce a new, independently timestamped snapshot instead."
+    )
     add("")
 
-    with open(longpath(path), "w", encoding="utf-8", newline="\n") as handle:
+    with Path(longpath(path)).open("w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(lines))
 
 
@@ -1019,13 +1130,16 @@ def write_manifest(
 # --------------------------------------------------------------------------- #
 
 
+BYTES_PER_UNIT = 1024
+
+
 def human(size: int) -> str:
     units = ["B", "KiB", "MiB", "GiB"]
     value = float(size)
     for unit in units:
-        if value < 1024 or unit == units[-1]:
+        if value < BYTES_PER_UNIT or unit == units[-1]:
             return f"{value:,.1f} {unit}"
-        value /= 1024
+        value /= BYTES_PER_UNIT
     return f"{size} B"
 
 
@@ -1053,9 +1167,11 @@ def main(argv: list[str] | None = None) -> int:
     print("inventorying...")
     inventory = build_inventory(source)
     print(f"  include : {len(inventory.files):,} files, {human(inventory.total_bytes)}")
-    print(f"  exclude : {len(inventory.exclusions):,} rules matched "
-          f"({sum(1 for item in inventory.exclusions if item.is_dir)} dirs, "
-          f"{sum(1 for item in inventory.exclusions if not item.is_dir)} files)")
+    print(
+        f"  exclude : {len(inventory.exclusions):,} rules matched "
+        f"({sum(1 for item in inventory.exclusions if item.is_dir)} dirs, "
+        f"{sum(1 for item in inventory.exclusions if not item.is_dir)} files)"
+    )
 
     if args.dry_run:
         print("\n--- excluded directories ---")
@@ -1079,7 +1195,7 @@ def main(argv: list[str] | None = None) -> int:
         print("\ndry run: nothing written.")
         return 0
 
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(tz=UTC).astimezone().strftime("%Y%m%d_%H%M%S")
     copy_root = dest / f"pre_rebuild_{timestamp}"
     zip_name = args.zip_name or f"Cloudflare_Master_Agent_Pre_Rebuild_{timestamp}.zip"
     zip_path = dest / zip_name
@@ -1093,21 +1209,24 @@ def main(argv: list[str] | None = None) -> int:
     print("fingerprinting source (for the untouched-original proof)...")
     before = fingerprint_source(source, inventory)
 
-    os.makedirs(longpath(dest), exist_ok=True)
+    Path(longpath(dest)).mkdir(parents=True, exist_ok=True)
     print(f"copying -> {copy_root}")
     copy_tree(source, copy_root, inventory)
 
     print("writing sanitised env templates...")
     env_templates = sanitise_env_files(source, copy_root, inventory)
-    for item in env_templates:
-        print(f"  {item}")
+    for template in env_templates:
+        print(f"  {template}")
 
     print("scanning the copy for secrets...")
     findings = scan_copy(copy_root)
     redacted_findings = [item for item in findings if item.redacted]
     advisory_findings = [item for item in findings if not item.redacted]
     if findings:
-        print(f"  {len(redacted_findings)} redacted, {len(advisory_findings)} advisory (reported, not rewritten):")
+        print(
+            f"  {len(redacted_findings)} redacted, "
+            f"{len(advisory_findings)} advisory (reported, not rewritten):"
+        )
         for finding in findings:
             print(f"    {finding.describe()}")
     else:
@@ -1120,23 +1239,23 @@ def main(argv: list[str] | None = None) -> int:
     print("checking copy fidelity against the source...")
     fidelity = copy_fidelity(before, digests, env_templates, {item.relpath for item in redacted_findings})
     print(f"  byte-identical: {fidelity['identical']:,}/{fidelity['source_total']:,}")
-    print(f"  redacted       : {len(fidelity['modified'])}")  # type: ignore[arg-type]
-    print(f"  generated      : {len(fidelity['generated'])}")  # type: ignore[arg-type]
+    print(f"  redacted       : {len(fidelity['modified'])}")
+    print(f"  generated      : {len(fidelity['generated'])}")
 
     print(f"building {zip_path.name}...")
     build_zip(copy_root, zip_path, digests)
-    zip_size = os.path.getsize(longpath(zip_path))
+    zip_size = Path(longpath(zip_path)).stat().st_size
 
     print("verifying the archive (integrity test + per-member SHA-256)...")
     archive_problems = verify_zip(zip_path, digests)
     problems = list(archive_problems)
     zip_sha = sha256_file(zip_path)
 
-    for rel in fidelity["unexpected_modified"]:  # type: ignore[union-attr]
+    for rel in fidelity["unexpected_modified"]:
         problems.append(f"copy differs from source without a redaction: {rel}")
-    for rel in fidelity["missing"]:  # type: ignore[union-attr]
+    for rel in fidelity["missing"]:
         problems.append(f"source file missing from the copy: {rel}")
-    for rel in fidelity["unexpected_extra"]:  # type: ignore[union-attr]
+    for rel in fidelity["unexpected_extra"]:
         problems.append(f"file in the copy with no source counterpart: {rel}")
     for finding in findings:
         if finding.inside_archive and finding.severity == "redact":
@@ -1166,7 +1285,7 @@ def main(argv: list[str] | None = None) -> int:
         readonly_count = make_read_only(copy_root)
         for extra in (zip_path, checksums_path):
             try:
-                os.chmod(longpath(extra), stat.S_IREAD)
+                Path(longpath(extra)).chmod(stat.S_IREAD)
                 readonly_count += 1
             except OSError:
                 pass
@@ -1195,10 +1314,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not problems and not args.no_readonly:
         # The manifest is written last, so it misses the read-only sweep above.
-        try:
-            os.chmod(longpath(manifest_path), stat.S_IREAD)
-        except OSError:
-            pass
+        with contextlib.suppress(OSError):
+            Path(longpath(manifest_path)).chmod(stat.S_IREAD)
 
     print("\n" + "=" * 72)
     print("GATE 1 SUMMARY")
@@ -1208,12 +1325,18 @@ def main(argv: list[str] | None = None) -> int:
     print(f"zip sha256       : {zip_sha}")
     print(f"files in backup  : {len(digests):,}")
     print(f"integrity test   : {'PASS' if not archive_problems else f'FAIL ({len(archive_problems)})'}")
-    print(f"checksum compare : {'0 mismatches' if not archive_problems else f'{len(archive_problems)} problem(s)'}")
+    compare = "0 mismatches" if not archive_problems else f"{len(archive_problems)} problem(s)"
+    print(f"checksum compare : {compare}")
     print(f"policy problems  : {len(problems) - len(archive_problems)}")
     print(f"secrets redacted : {len(redacted_findings)}")
     print(f"advisory findings: {len(advisory_findings)} (reported for review, files left intact)")
-    print(f"copy fidelity    : {fidelity['identical']:,}/{fidelity['source_total']:,} byte-identical to source, "
-          f"{len(list(fidelity['unexpected_modified'])) + len(list(fidelity['missing'])) + len(list(fidelity['unexpected_extra']))} unexplained")  # type: ignore[arg-type]
+    unexplained = (
+        len(fidelity["unexpected_modified"]) + len(fidelity["missing"]) + len(fidelity["unexpected_extra"])
+    )
+    print(
+        f"copy fidelity    : {fidelity['identical']:,}/{fidelity['source_total']:,} "
+        f"byte-identical to source, {unexplained} unexplained"
+    )
     print(f"source untouched : {'yes' if source_untouched else 'NO — ' + ', '.join(drift[:5])}")
     print(f"manifest         : {manifest_path}")
     print(f"checksums        : {checksums_path}")

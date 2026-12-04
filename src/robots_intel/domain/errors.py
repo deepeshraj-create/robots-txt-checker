@@ -1,0 +1,171 @@
+"""The domain error hierarchy.
+
+Every error carries a stable machine-readable ``code`` and an operator-facing
+message. The API maps them to RFC 9457 problem+json documents; the CLI prints
+the message; reports record the code. Adding a code is a schema change.
+
+Nothing here is raised for an ordinary negative result. A 404, a challenge or a
+refusal is *data* — a ``RetrievalStatus`` with evidence — not an exception. These
+errors are for inputs we reject, invariants we broke, and policy we enforce.
+"""
+
+from __future__ import annotations
+
+__all__ = [
+    "AdapterUnavailableError",
+    "ConfigurationError",
+    "DomainError",
+    "InputRejectedError",
+    "OutOfScopeUrlError",
+    "ParserProfileError",
+    "PolicyViolationError",
+    "RetrievalPolicyError",
+    "SsrfBlockedError",
+    "TooManyRedirectsError",
+    "UnsafeUploadError",
+    "UrlNormalizationError",
+]
+
+
+class DomainError(Exception):
+    """Base class. ``code`` is stable; the message is for a human."""
+
+    code: str = "domain_error"
+
+    def __init__(self, message: str, *, detail: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.detail = detail
+
+    def __str__(self) -> str:
+        return f"{self.message} ({self.detail})" if self.detail else self.message
+
+
+# --------------------------------------------------------------------------- #
+# Input
+# --------------------------------------------------------------------------- #
+
+
+class InputRejectedError(DomainError):
+    """An input could not be turned into an origin.
+
+    One rejected input never aborts a batch: the use case collects these and
+    reports them alongside the origins it did accept.
+    """
+
+    code = "input_rejected"
+
+
+class UrlNormalizationError(InputRejectedError):
+    code = "url_normalization_failed"
+
+
+class UnsafeUploadError(InputRejectedError):
+    """An upload exceeded a limit or carried something we refuse to open.
+
+    Size, row count, extension/MIME mismatch, or a spreadsheet with macros.
+    """
+
+    code = "unsafe_upload"
+
+
+# --------------------------------------------------------------------------- #
+# Policy. These are the guards that keep the system in scope.
+# --------------------------------------------------------------------------- #
+
+
+class PolicyViolationError(DomainError):
+    """Base class for a refusal by *us*, never by the origin."""
+
+    code = "policy_violation"
+
+
+class OutOfScopeUrlError(PolicyViolationError):
+    """The URL is not a robots.txt we are allowed to request.
+
+    Raised by ``RetrievalPolicy`` for anything whose path is not exactly
+    ``/robots.txt`` (archive endpoints excepted), for a non-http(s) scheme, and
+    for a URL carrying userinfo or a query string. Applied to the initial
+    request and to every redirect hop.
+    """
+
+    code = "out_of_scope_url"
+
+    def __init__(self, url: str, *, reason: str) -> None:
+        super().__init__(
+            f"Refused to request {url}: {reason}. This system requests only /robots.txt.",
+            detail=reason,
+        )
+        self.url = url
+        self.reason = reason
+
+
+class SsrfBlockedError(PolicyViolationError):
+    """The host resolved to an address we refuse to connect to.
+
+    Private, loopback, link-local, CGNAT, multicast, reserved, IPv6 ULA and
+    cloud-metadata ranges, including IPv4-mapped IPv6 and decimal or octal
+    literal forms. Re-checked at every redirect hop, which is what defeats DNS
+    rebinding.
+    """
+
+    code = "ssrf_blocked"
+
+    def __init__(self, host: str, address: str, *, reason: str) -> None:
+        super().__init__(
+            f"Refused to connect to {host} ({address}): {reason}.",
+            detail=reason,
+        )
+        self.host = host
+        self.address = address
+        self.reason = reason
+
+
+class TooManyRedirectsError(PolicyViolationError):
+    code = "too_many_redirects"
+
+    def __init__(self, url: str, hops: int, limit: int) -> None:
+        super().__init__(f"{url} exceeded the redirect limit after {hops} hops (limit {limit}).")
+        self.url = url
+        self.hops = hops
+        self.limit = limit
+
+
+class RetrievalPolicyError(PolicyViolationError):
+    """An adapter was asked to do something the policy forbids.
+
+    A programming error rather than a data problem: for example asking an
+    adapter to escalate after a refusal, or to fetch a sub-resource.
+    """
+
+    code = "retrieval_policy_error"
+
+
+# --------------------------------------------------------------------------- #
+# Configuration and capability
+# --------------------------------------------------------------------------- #
+
+
+class ConfigurationError(DomainError):
+    """The configuration cannot be used. Raised at startup, never mid-run."""
+
+    code = "configuration_error"
+
+
+class AdapterUnavailableError(DomainError):
+    """An adapter was requested but is not installed or not healthy.
+
+    Not a failure of the run: the orchestrator records it and moves to the next
+    adapter in the ladder, or stops if there is none.
+    """
+
+    code = "adapter_unavailable"
+
+    def __init__(self, adapter: str, *, reason: str) -> None:
+        super().__init__(f"Adapter {adapter!r} is unavailable: {reason}.", detail=reason)
+        self.adapter = adapter
+        self.reason = reason
+
+
+class ParserProfileError(DomainError):
+    code = "unknown_parser_profile"

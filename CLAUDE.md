@@ -1,0 +1,162 @@
+# CLAUDE.md — Robots.txt Intelligence Platform
+
+Read `docs/PROGRESS.md` first. It is the source of truth for what is done, what
+is in flight and which command verified each completed task. Update it at the
+end of every task.
+
+## What this system is
+
+It retrieves and analyses **robots.txt only**, and diagnoses *why* a retrieval
+failed. It is not a crawler, and it must never become one.
+
+Two deliverables in one codebase:
+
+1. a robots.txt intelligence engine — lossless parser, RFC 9309 matcher, bot
+   catalogue, anomaly detection, history;
+2. a Cloudflare Master Agent that classifies and explains access failures
+   (provider, challenge class, root cause) with evidence.
+
+The legacy Node.js tree (`../cloudflare-master-agent`, `../robots_checker_web`)
+is **read-only reference material**. Never edit, move, reformat or delete
+anything in it. `docs/AUDIT.md` is the audit of it; `docs/REUSED_COMPONENTS.md`
+records what is reimplemented, referenced or dropped. No legacy module is reused
+as code.
+
+## Hard scope rules (non-negotiable, enforced by tests)
+
+The system may request:
+
+- the root `/robots.txt` of an origin — `scheme://host[:port]/robots.txt`;
+- redirect targets reached while fetching that URL (max 5 hops, SSRF-checked at
+  **every** hop);
+- archival records of that exact URL from the archive's own servers (Wayback
+  CDX/replay, Common Crawl index).
+
+It must **never** request homepages, product pages, login pages, internal links,
+sitemap XML, directory listings or any other site content. `Sitemap:`
+declarations are parsed and reported; they are never downloaded. There is no
+crawl, extraction or link-following code anywhere in this tree.
+
+Every adapter passes through the single `RetrievalPolicy` guard. Browser
+adapters route **every** request through interception and `abort()` anything
+that is not the target robots.txt — favicons, subresources and preconnects
+included. `tests/nocrawl/` asserts this per adapter and for the orchestrator,
+against a fixture server that serves bait homepages, product pages, login pages
+and sitemaps.
+
+## No circumvention
+
+No CAPTCHA solving, no challenge bypass, no proxy rotation, no residential
+proxies, no cookie replay to pass a challenge, no fingerprint randomisation or
+spoofing. `curl_cffi` and Camoufox run a **single fixed documented profile**,
+never rotated per request, with an honest identifying User-Agent — the config
+validator refuses to boot on a browser-like UA (`src/robots_intel/config.py`,
+ADR 0003).
+
+When a challenge or an explicit refusal is detected, the orchestrator **stops**
+for that origin and records the classification. It does not escalate to get
+around a refusal. This system will look *less* successful than the legacy one on
+protected origins. That is correct behaviour, not a regression.
+
+Politeness: ≤ 1 request/second per host by default, `Retry-After` honoured, one
+rate limiter owned by the orchestrator (the legacy system had two — AUDIT R-13).
+
+An unreadable robots.txt is reported as `unknown`. It is never reported as
+permission to crawl.
+
+## No secrets
+
+Never put real `.env` values, API keys, tokens, cookies or credentials into this
+tree, its logs, tests, fixtures or reports. Use sanitised templates. Cookie
+*values* are redacted from stored evidence; only cookie *names* may appear, and
+`Finding` raises if a `cookie_name` basis carries a `=`.
+
+## Architecture
+
+Hexagonal, dependencies inward only:
+
+```
+domain  ←  application  ←  infrastructure
+                       ←  interfaces
+```
+
+- `domain/` — pure. No I/O, no framework, no `httpx`/`sqlalchemy`/`asyncio`/
+  `socket`/`pathlib`. Dataclasses, enums and pure functions only.
+- `application/` — use cases plus **ports** as `typing.Protocol`. Depends on
+  `domain` and its own ports, never on an adapter.
+- `infrastructure/` — adapters implementing those ports (retrieval, persistence,
+  discovery, history, reporting, observability).
+- `interfaces/` — FastAPI (`api/`), CLI (`cli/`), Jinja2+HTMX dashboard
+  (`dashboard/`).
+- `config.py` — the **only** module that reads environment variables.
+
+The rule is machine-checked by four `import-linter` contracts in
+`pyproject.toml`; `uv run lint-imports` fails the build on a violation. Read
+`docs/ARCHITECTURE.md` before adding a module.
+
+Status is **multi-axis** and never collapsed into one field:
+`RetrievalStatus`, `EffectivePolicyStatus`, `ContentValidity`,
+`DiscoveryStatus`, `HistoricalStatus`, `ProviderDetection`, `ChallengeClass`,
+`BotVerdict`. A `BotVerdict` is only meaningful next to its
+`EffectivePolicyStatus`, so the two always travel together.
+
+Raw evidence is immutable and content-addressed: SHA-256 keyed, capped at
+512 KiB with a `truncated` flag. Re-analysis reparses stored bytes, keyed by
+parser version, without refetching.
+
+## Commands
+
+All commands run from the repository root. PowerShell forms are given because
+the host is Windows; they work unchanged in bash.
+
+```powershell
+uv sync --all-extras                       # install, from the committed uv.lock
+uv run mypy --strict src tests scripts     # types
+uv run ruff check .                        # lint
+uv run ruff format --check .               # formatting
+uv run lint-imports                        # layering contracts
+uv run pytest                              # tests (live/browser/camoufox deselected)
+uv run pytest -m nocrawl                   # the scope harness alone
+uv run pytest --cov --cov-fail-under=85    # coverage gate
+uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
+uv run alembic upgrade head                # migrations
+uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
+```
+
+Markers: `live` (real network), `browser`, `camoufox`, `nocrawl`, `slow`.
+`live`, `browser` and `camoufox` are **not** run by default and never in the
+default CI job. `filterwarnings = ["error"]`, so a `DeprecationWarning` fails
+the suite.
+
+Paths: use `pathlib` always. Never hard-code a separator. The project path
+contains spaces, and Windows long paths need the `\\?\` prefix (see
+`scripts/backup_project.py` `longpath()`).
+
+## How to work here
+
+1. **Truthfulness over completion.** Never fabricate test results, benchmark
+   numbers, screenshots or validation reports. If something fails or is skipped,
+   say so with the exact error. A mock-based result is labelled as mock and is
+   never presented as proof of live access.
+2. **Evidence for every claim.** Marking a task done requires the command run
+   and its result. "Should work" is not done.
+3. `docs/PROGRESS.md` updated at the end of every task.
+4. Every non-trivial decision gets `docs/adr/NNNN-title.md` — context, options,
+   decision, consequences.
+5. **Stage gates.** Do not start the next stage until the current gate's
+   commands pass. Print a short gate report. Gates 1 and 3 stop for review.
+6. Small verifiable steps; a conventional commit after each green increment.
+7. Known legacy bugs are tracked as R-01…R-13 in `docs/AUDIT.md` §8 and each
+   needs a regression test proving the new behaviour. Legacy capabilities are
+   CF-01…CF-46 in §5 and each needs a passing test in Stage 6.
+
+## Definition of done for a change
+
+- `mypy --strict`, `ruff check`, `ruff format --check`, `lint-imports` all clean
+- tests pass, including `tests/nocrawl/`
+- coverage ≥ 85% overall, ≥ 95% for `domain/robots` — enforced from Stage 5a, the first
+  stage with behaviour to cover; before that the figure is reported, not gated
+- no new environment read outside `config.py`
+- no new dependency without an ADR
+- `docs/PROGRESS.md` updated, OpenAPI regenerated if the API changed
+- `docs/LIMITATIONS.md` updated if the change leaves something unproven

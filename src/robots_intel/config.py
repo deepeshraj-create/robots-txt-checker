@@ -1,0 +1,244 @@
+"""Settings. The only place in the system that reads environment variables.
+
+Every variable is prefixed ``ROBOTS_INTEL__`` and nested sections use a double
+underscore, e.g. ``ROBOTS_INTEL__RETRIEVAL__USER_AGENT``. ``.env.example``
+documents all of them.
+
+Validation happens at startup and refuses to boot on a dangerous configuration,
+rather than discovering it mid-run. Two checks are policy, not taste:
+
+* the User-Agent must stay honest and identifying (ADR 0003);
+* binding beyond loopback requires an API key and an explicit opt-in (ADR 0005).
+
+The legacy system already did both of these, in ``src/robots/config.js``
+``robotsConfigProblems`` and ``src/config.js`` ``configProblems``; the rules are
+carried over deliberately.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+__all__ = ["Settings", "get_settings"]
+
+DEFAULT_USER_AGENT = "RobotsIntelligenceBot/1.0 (+https://example.invalid/robots-intelligence-bot)"
+PLACEHOLDER_CONTACT = "example.invalid"
+MIN_API_KEY_LENGTH = 32
+"""Shorter keys are brute-forceable; the validator refuses them outright."""
+
+_BROWSER_UA = re.compile(r"mozilla|chrome/|safari/|edg/|firefox/|webkit", re.IGNORECASE)
+_HAS_PRODUCT_TOKEN = re.compile(r"^[A-Za-z0-9._-]+/\d")
+_HAS_CONTACT = re.compile(r"\(\+[^)]+\)")
+_PLACEHOLDER_SECRET = re.compile(r"example|changeme|change-me|replace|placeholder|xxxx", re.IGNORECASE)
+
+
+class RetrievalSettings(BaseModel):
+    """How robots.txt is asked for, and how politely."""
+
+    user_agent: str = DEFAULT_USER_AGENT
+    timeout_seconds: Annotated[float, Field(gt=0, le=120)] = 20.0
+    max_bytes: Annotated[int, Field(ge=1024, le=4 * 1024 * 1024)] = 512 * 1024
+    max_redirects: Annotated[int, Field(ge=0, le=5)] = 5
+    requests_per_second_per_host: Annotated[float, Field(gt=0, le=10)] = 1.0
+    cache_max_age_seconds: Annotated[int, Field(ge=0)] = 86_400
+    allow_private_addresses: bool = False
+    """Local fixture servers only. Never enable on a shared deployment."""
+
+    enable_curl_cffi: bool = False
+    enable_playwright: bool = False
+    enable_camoufox: bool = False
+    curl_cffi_profile: str = "chrome124"
+    """The single fixed impersonation profile. Never rotated; see ADR 0003."""
+
+    browser_concurrency: Annotated[int, Field(ge=1, le=8)] = 2
+    global_concurrency: Annotated[int, Field(ge=1, le=128)] = 8
+
+    @field_validator("user_agent")
+    @classmethod
+    def _user_agent_must_be_honest(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            msg = "retrieval.user_agent must not be empty."
+            raise ValueError(msg)
+        if _BROWSER_UA.search(value):
+            msg = (
+                "retrieval.user_agent must identify this tool honestly, not imitate a browser "
+                f"(got {value!r}). See docs/adr/0003-user-agent-and-adapter-profile-policy.md."
+            )
+            raise ValueError(msg)
+        if not _HAS_PRODUCT_TOKEN.match(value):
+            msg = (
+                "retrieval.user_agent must start with a product token and version, "
+                f"e.g. 'MyBot/1.0' (got {value!r})."
+            )
+            raise ValueError(msg)
+        if not _HAS_CONTACT.search(value):
+            msg = (
+                "retrieval.user_agent must carry a contact URL in parentheses, "
+                f"e.g. '(+https://example.org/bot)' (got {value!r})."
+            )
+            raise ValueError(msg)
+        return value
+
+    @property
+    def user_agent_is_placeholder(self) -> bool:
+        """Is the contact URL still the shipped placeholder?
+
+        ``/readyz`` warns while this is true and ``LIMITATIONS.md`` records it.
+        It must be replaced before any live run.
+        """
+        return PLACEHOLDER_CONTACT in self.user_agent
+
+
+class DatabaseSettings(BaseModel):
+    url: str = "sqlite+aiosqlite:///./var/robots_intel.db"
+    echo: bool = False
+    pool_size: Annotated[int, Field(ge=1, le=64)] = 5
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.url.startswith("sqlite")
+
+
+class ServerSettings(BaseModel):
+    """Bind address and authentication. Defaults are deliberately local-only."""
+
+    host: str = "127.0.0.1"
+    port: Annotated[int, Field(ge=1, le=65535)] = 8000
+    api_key: str | None = None
+    allow_remote_bind: bool = False
+
+    @field_validator("api_key")
+    @classmethod
+    def _api_key_must_be_real(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        if len(value) < MIN_API_KEY_LENGTH:
+            msg = f"server.api_key must be at least {MIN_API_KEY_LENGTH} characters."
+            raise ValueError(msg)
+        if _PLACEHOLDER_SECRET.search(value):
+            msg = "server.api_key still looks like a placeholder. Generate a real random secret."
+            raise ValueError(msg)
+        return value
+
+    @property
+    def is_loopback(self) -> bool:
+        return self.host in ("127.0.0.1", "localhost", "::1")
+
+    @model_validator(mode="after")
+    def _remote_bind_needs_a_key(self) -> ServerSettings:
+        if self.is_loopback:
+            return self
+        if not self.allow_remote_bind:
+            msg = (
+                f"server.host={self.host} exposes this service beyond this machine. "
+                "Set server.allow_remote_bind=true to confirm, and put TLS in front of it."
+            )
+            raise ValueError(msg)
+        if self.api_key is None:
+            msg = (
+                f"server.host={self.host} is not loopback, so server.api_key is required. "
+                "See docs/adr/0005-api-authentication.md."
+            )
+            raise ValueError(msg)
+        return self
+
+
+class DiscoverySettings(BaseModel):
+    """Off by default. Subdomains are never brute-forced, only evidenced."""
+
+    enabled: bool = False
+    certificate_transparency: bool = False
+    passive_dns: bool = False
+    passive_dns_api_key: str | None = None
+    common_crawl_index: bool = False
+    include_http_variant: bool = False
+    include_www_variant: bool = False
+    max_hosts_per_origin: Annotated[int, Field(ge=1, le=1000)] = 50
+
+    @model_validator(mode="after")
+    def _passive_dns_needs_a_key(self) -> DiscoverySettings:
+        if self.passive_dns and not self.passive_dns_api_key:
+            msg = "discovery.passive_dns is on but discovery.passive_dns_api_key is not set."
+            raise ValueError(msg)
+        return self
+
+
+class HistorySettings(BaseModel):
+    """Off by default. Never overrides a live result."""
+
+    enabled: bool = False
+    wayback: bool = True
+    common_crawl: bool = False
+    max_snapshots: Annotated[int, Field(ge=1, le=500)] = 25
+
+
+class ObservabilitySettings(BaseModel):
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
+    log_format: Literal["json", "console"] = "json"
+    metrics_enabled: bool = True
+
+
+class AnalysisSettings(BaseModel):
+    parser_profile: Literal["rfc9309", "google", "bing", "yandex", "legacy_1994"] = "rfc9309"
+    report_profile_disagreements: bool = True
+    probe_paths: tuple[str, ...] = ("/",)
+    bots_catalogue_path: str = "src/robots_intel/domain/bots/bots.yaml"
+    max_upload_bytes: Annotated[int, Field(ge=1024)] = 10 * 1024 * 1024
+    max_input_rows: Annotated[int, Field(ge=1)] = 50_000
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="ROBOTS_INTEL__",
+        env_nested_delimiter="__",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="forbid",
+        frozen=True,
+    )
+
+    environment: Literal["local", "ci", "production"] = "local"
+    retrieval: RetrievalSettings = RetrievalSettings()
+    database: DatabaseSettings = DatabaseSettings()
+    server: ServerSettings = ServerSettings()
+    discovery: DiscoverySettings = DiscoverySettings()
+    history: HistorySettings = HistorySettings()
+    observability: ObservabilitySettings = ObservabilitySettings()
+    analysis: AnalysisSettings = AnalysisSettings()
+
+    @model_validator(mode="after")
+    def _private_addresses_only_locally(self) -> Settings:
+        if self.retrieval.allow_private_addresses and self.environment == "production":
+            msg = (
+                "retrieval.allow_private_addresses is for local fixture servers and must not be "
+                "enabled in production: it disables the SSRF guard."
+            )
+            raise ValueError(msg)
+        return self
+
+    def startup_warnings(self) -> tuple[str, ...]:
+        """Non-fatal problems, reported by ``/readyz`` and recorded in reports."""
+        warnings: list[str] = []
+        if self.retrieval.user_agent_is_placeholder:
+            warnings.append(
+                "retrieval.user_agent still carries the placeholder contact URL "
+                f"({PLACEHOLDER_CONTACT}). Replace it before any live run."
+            )
+        if self.retrieval.allow_private_addresses:
+            warnings.append("retrieval.allow_private_addresses is enabled: the SSRF guard is relaxed.")
+        if self.server.api_key is None and not self.server.is_loopback:
+            warnings.append("No API key is configured.")
+        return tuple(warnings)
+
+
+def get_settings() -> Settings:
+    """Build settings from the environment.
+
+    Called once, by the composition root. Nothing else may read the environment.
+    """
+    return Settings()

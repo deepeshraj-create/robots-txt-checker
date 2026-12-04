@@ -14,7 +14,7 @@ Node.js:
   engine (`src/robots/analyze.js` 37 KB, `parser.js`, `fetch.js` 25 KB, `export.js`,
   `inputs.js`), two generations of diagnostics (`src/diagnostics/*`, `src/diagnose/*`),
   Edge and Camoufox browser adapters, an SSRF guard, a JSON file store, an Express API and
-  a built dashboard. 24 test files, ~290 KB.
+  a built dashboard. 20 `*.test.js` files (4,657 lines in `test/`) running **417 tests**.
 - `robots_checker_web` v1.0.0 — an earlier app with crawler components that are explicitly
   out of scope for the new system.
 
@@ -39,7 +39,7 @@ The legacy Node tree is treated as read-only reference material and is **not** d
 as a source of truth:
 
 - Stage 2 audits the existing parser, analyzer, Cloudflare Master Agent, diagnostics and
-  all 24 test files.
+  all 35 test files across both apps (499 tests). Done: see [AUDIT.md](../AUDIT.md).
 - Existing business logic is reimplemented in Python, preserving behaviour and
   capabilities, rather than redesigned from scratch where the legacy behaviour is correct.
 - Existing test cases are converted into Python regression tests, and the old and new
@@ -65,7 +65,8 @@ The requirement set is Python-native in the places that matter most:
 
 - The robots parser/analyzer (~42 KB of JS) and the diagnostics suite (~90 KB) are
   rewritten rather than reused. This is the single largest cost of the decision.
-- The 24 existing JS test files are rewritten as Python tests.
+- The 35 existing JS test files (499 tests, all passing — AUDIT.md §1) are rewritten as
+  Python tests. They are the behavioural baseline, not inherited coverage.
 - Reimplementation drift is a real risk. Mitigated by the Stage 2 audit becoming the
   Stage 6 regression checklist, by converting legacy test cases into Python fixtures, and
   by old-vs-new differential runs on identical inputs.

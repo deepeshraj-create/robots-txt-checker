@@ -1,0 +1,132 @@
+# REUSED COMPONENTS
+
+Stage 2 deliverable, companion to [AUDIT.md](AUDIT.md).
+
+## The reuse question, answered honestly
+
+The brief says to reuse only components that have a clear interface, fit the new architecture, and
+get independent tests in the new tree. The legacy system is JavaScript; the new tree is Python
+([ADR 0001](adr/0001-python-stack-and-legacy-node-as-reference.md)). **No legacy module is reused as
+code.** There is no shared runtime, no import, no subprocess call, no vendored file.
+
+So "reuse" here means one of three things:
+
+- **REIMPLEMENT** — the legacy module is a read specification. Its behaviour is reproduced in Python,
+  its test cases become Python tests, and where fixtures exist the two implementations are compared
+  on identical input. This is the overwhelming majority.
+- **REFERENCE** — read for engineering guidance (a protocol, a wording, a data table) without
+  reproducing behaviour one-to-one.
+- **DROP** — not carried forward at all.
+
+Every row below is a deliberate decision. Nothing in the Cloudflare Master Agent capability
+inventory (AUDIT.md §5) is dropped.
+
+## Legend
+
+**Interface quality** — how cleanly the legacy unit can be lifted into a port.
+`clear` = pure function or well-bounded class, explicit inputs/outputs.
+`mixed` = clean core with transport or I/O woven in.
+`entangled` = only meaningful inside its host app.
+
+**Test status** — the legacy coverage that becomes the port's starting test set.
+
+## Robots.txt engine
+
+| Component | Interface | Legacy tests | Decision | Target in the new tree | Notes |
+|---|---|---|---|---|---|
+| `src/robots/parser.js` — `parse`, `rulesFor`, `agentMatches`, `checkPath`, `normalisePath`, `aiBotsBlocked` | clear (pure) | `robots_analysis.test.js`, `robots_parity.test.js` | **REIMPLEMENT** | `domain/robots/parser.py`, `domain/robots/matcher.py` | Group semantics and longest-match/Allow-wins kept exactly. Parse becomes **lossless** (R-03) and matching becomes **linear-time** (R-01), both deliberate improvements. Drop the global pattern cache (R-02). |
+| `src/robots/analyze.js` — `analyzeRobotsText` and friends | clear (pure, 540 lines) | `robots_analysis.test.js` (23) | **REIMPLEMENT** | `domain/robots/analysis/` | The single richest specification in the legacy tree. Per-rule explanation, override/conflict detection, per-bot verdicts, warning catalogue, summary. |
+| `analyze.js` `EXTENSIONS` table | clear (data) | covered indirectly | **REIMPLEMENT as data** | `domain/robots/extensions.yaml` | 12 directives with category and support notes. Becomes the brief's declarative extension registry. |
+| `analyze.js` `MISSPELLINGS` map | clear (data) | covered indirectly | **REFERENCE** | test corpus for the edit-distance detector | The brief wants edit distance, not a fixed map; the 25 entries become the cases it must catch. |
+| `analyze.js` `COMMON_BOTS` (25) + `robots_checker_web/lib/config.js` `AI_BOTS` | clear (data) | covered indirectly | **REIMPLEMENT as data** | `domain/bots/bots.yaml` | Merge both lists. The brief's required 20 seed bots are a near-superset; legacy adds `anthropic-ai`, `Google-CloudVertexBot`, `Diffbot`, `cohere-ai`, `MistralAI-User`, `Meta-ExternalAgent`. Every entry needs `last_verified`; unverifiable ones marked `unverified`. |
+| `analyze.js` `pctNormalize` | clear (pure) | covered indirectly | **REIMPLEMENT** | `domain/urls/percent_encoding.py` | RFC 9309 §2.2.2. Correct as written; now applied in matching too (R-05). |
+| `src/robots/fetch.js` `robotsOnly` | clear (pure) | `robots_retrieval.test.js` | **REIMPLEMENT** | `infrastructure/retrieval/policy.py` `RetrievalPolicy` | The legacy guard is already the brief's design: http(s) only, no userinfo, path exactly `/robots.txt`, no query, applied per redirect hop. |
+| `src/robots/fetch.js` `edgeEligibility` + `EDGE_ELIGIBLE` | clear | `robots_retrieval.test.js` | **REIMPLEMENT** | `application/orchestrator/escalation.py` | The error-code allow-list is the escalation rule the brief asks for, already excluding refusals and challenges. Extend from one browser to curl_cffi → Playwright → Camoufox. |
+| `src/robots/fetch.js` `classifyRobotsAnswer`, `failureKind`, `POLICY` | clear | `robots_retrieval.test.js`, `agent_diagnosis.test.js` | **REIMPLEMENT, widened** | `domain/robots/status.py` | Legacy 3-value policy expands to the brief's four axes. 4xx-except-429 → `full_allow` and 5xx → `full_disallow` are **new**; legacy collapsed both to `UNKNOWN`. |
+| `src/robots/fetch.js` `protectionIndicators` | clear | `robots_retrieval.test.js` | **REIMPLEMENT** | `domain/diagnostics/providers.py` | Feeds CF-06. |
+| `src/robots/archive.js` | clear | `robots_intelligence.test.js` | **REIMPLEMENT** | `infrastructure/history/wayback.py` | CDX + `id_` raw replay of the exact robots.txt URL; opt-in, off by default, never overrides a live result. |
+| `src/robots/inputs.js` + `robots_checker_web/lib/inputs.js` | clear | `robots_inputs.test.js` (9), `inputs.test.js` (10) | **REIMPLEMENT** | `application/inputs/` | Two legacy implementations of the same thing → one Python implementation. Add the brief's MIME/extension checks and macro/formula refusal. |
+| `src/robots/export.js` | mixed (exceljs) | `robots_analysis.test.js`, `robots_retrieval.test.js` | **REIMPLEMENT** | `infrastructure/reporting/` | Column sets and sheet layout are a useful starting spec; openpyxl replaces exceljs and large reports must stream. |
+| `src/robots/jobs.js` | mixed | `robots_retrieval.test.js` | **REIMPLEMENT** | `application/jobs/` | Concurrency/progress/cancellation semantics kept; file results replaced by DB-backed, idempotent, resumable jobs. |
+| `robots_checker_web/lib/classify.js` (A/B/C/H) | clear | `deadsite.test.js`, `reason.test.js` | **REFERENCE** | — | Status letters superseded by the multi-axis taxonomy. The plain-English reason strings are good wording to carry into the dashboard. |
+| `robots_checker_web/lib/summary.js` (path → site feature) | clear | `summary.test.js` | **REFERENCE** | optional dashboard copy | Not required by the brief; pleasant explanation layer. |
+
+## Cloudflare Master Agent
+
+All 46 inventory entries are **REIMPLEMENT**. Grouped here rather than repeated per module.
+
+| Component group | Interface | Legacy tests | Target in the new tree |
+|---|---|---|---|
+| `src/diagnose/*` — nine categories, `common.js` result shape, `observation.js` validation | clear (pure; `diagnose()` makes no request) | `diagnose.test.js` (26), `agent_diagnosis.test.js` (16) | `domain/diagnostics/` — stays pure, which is exactly the brief's domain layer |
+| `src/diagnostics/{challenge,headers,rootcause,ratelimit,behaviour,findings}.js` | clear | `diagnostics.test.js` (66) | `domain/diagnostics/` |
+| `src/diagnostics/{network,ip}.js` | mixed (dns/net/tls, HTTP provider) | `diagnostics.test.js` | `infrastructure/network/` + `domain/diagnostics/` split along the I/O boundary |
+| `src/diagnostics/browser.js` (local probe site + JS categories) | mixed | `diagnostics.test.js` | `infrastructure/retrieval/` probe + `domain/diagnostics/javascript.py` |
+| `src/diagnostics/{orchestrator,planner}.js`, `src/policy.js`, `src/patches.js`, `src/orchestrator.js` | mixed | `diagnostics.test.js`, `agent.test.js`, `unit.test.js` | `application/diagnostics/` |
+| `src/detector.js` (`CATEGORIES`, `KNOWN_DEFECTS`, `parseRetryAfter`) | clear | `agent.test.js`, `unit.test.js` | `domain/diagnostics/detector.py` |
+| `src/reports.js` | clear | `diagnostics.test.js` | `infrastructure/reporting/diagnostics.py` |
+| `src/robots/diagnosis.js` | clear | `agent_diagnosis.test.js` | `application/diagnostics/retrieval_diagnosis.py` |
+
+## Network and transport
+
+| Component | Interface | Legacy tests | Decision | Target | Notes |
+|---|---|---|---|---|---|
+| `src/net/netguard.js` | clear | `browser_guard.test.js` (5), `net_fetch.test.js` (7) | **REIMPLEMENT** | `infrastructure/network/ssrf.py` | Guarding at DNS-lookup time on every hop is the right design. The brief adds CGNAT, multicast, reserved, IPv6 ULA, cloud-metadata ranges, IPv4-mapped IPv6, and decimal/octal IP forms. |
+| `src/net/fetch_http.js` — `decode`, `HostPacer`, `CookieJar`, `robotsToken`, `fetchDocument` | mixed | `net_fetch.test.js` | **REIMPLEMENT** | `infrastructure/retrieval/http_adapter.py`, `domain/robots/decoding.py` | `decode` is the seed of the brief's decoding pipeline (BOM → Content-Type charset → UTF-8 strict → charset-normalizer fallback + EncodingReport). `HostPacer` becomes the single per-origin limiter (R-13). |
+| `src/net/tls_store.js` | clear | `tls_store.test.js` (3) | **DROP (keep the tests)** | — | Node-specific `NODE_USE_SYSTEM_CA` defect; no Python equivalent. The fixtures survive as TLS tests. |
+| `robots_checker_web/lib/{fetch,netguard}.js` | clear | `share.test.js` | **DROP** | — | Superseded by the agent's richer versions. |
+
+## Browser adapters
+
+| Component | Interface | Legacy tests | Decision | Target | Notes |
+|---|---|---|---|---|---|
+| `src/browser/outcome.js` | clear (pure) | `browser.test.js` (40) | **REIMPLEMENT** | `domain/retrieval/outcome.py` | "Any challenge sign stops automated access at once" is CF-31 and a hard brief requirement. |
+| `src/browser/manager.js` | mixed | `browser.test.js`, `camoufox.test.js` (23), `recovery_flow.test.js` (15) | **REIMPLEMENT** | `infrastructure/retrieval/registry.py` | Availability/health, allow-list, concurrency cap, cleanup → the brief's adapter registry with `availability()`/`health()`. |
+| `src/browser/edge_adapter.js` (`pinnedDocument`, interception, `subresourceGuard`) | mixed | `browser.test.js`, `robots_retrieval.test.js` | **REIMPLEMENT** | `infrastructure/retrieval/playwright_adapter.py` | Edge → Chromium. The interception-and-abort pattern, blank placeholder page and "not even `/favicon.ico`" guarantee are exactly what `tests/nocrawl/` must prove. |
+| `src/browser/camoufox_adapter.js` + `py/camoufox_helper.py` | mixed | `camoufox.test.js` | **REIMPLEMENT, policy changed** | `infrastructure/retrieval/camoufox_adapter.py` | Camoufox is a Python library, so the Node→Python helper bridge disappears. `FORBIDDEN_OPTIONS` / `checkCamoufoxPolicy` carry over. **Per-launch fingerprint modes are dropped**: one fixed documented profile, no rotation. |
+| `src/browser/{edge,interface}.js` | clear | `browser.test.js` | **DROP** | — | Edge discovery is Windows/Edge-specific; Playwright manages its own Chromium. |
+
+## Application, API, dashboard, platform
+
+| Component | Interface | Legacy tests | Decision | Target | Notes |
+|---|---|---|---|---|---|
+| `src/app.js`, `src/robots/routes.js` | entangled (Express) | `api.test.js` (40), `server.test.js` (4) | **REIMPLEMENT** | `interfaces/api/` | Route shapes and status codes are a useful contract sketch; FastAPI + Pydantic v2 + RFC 9457 problem+json replace the hand-rolled validation. |
+| `src/validate.js`, `src/diagnose/observation.js` | clear | `diagnostics.test.js`, `camoufox.test.js` | **REIMPLEMENT** | Pydantic v2 models | Hand-written validators become schema. The rule that **cookie values never enter a diagnosis** (CF-40) must survive the translation. |
+| `src/config.js`, `src/robots/config.js`, `src/env.js` | clear | `unit.test.js`, `diagnostics.test.js` | **REIMPLEMENT** | `config.py` (pydantic-settings) | Keep `configProblems`-style startup validation and especially `robotsConfigProblems`' refusal of a browser-like User-Agent — it already enforces the brief's honest-UA rule. Drop the `CRAWL_*` legacy aliases. |
+| `src/store.js` (`JsonStore`) | clear | `api.test.js`, `unit.test.js` | **DROP** | — | Replaced by SQLAlchemy 2.x + Alembic (R-11). |
+| `src/logger.js` (`redact`) | clear | `diagnostics.test.js` | **REIMPLEMENT** | `infrastructure/observability/logging.py` | structlog JSON + correlation ids; the redaction list carries over. |
+| `public/dashboard.{html,css,js}`, `public/robots.js` (40 KB) | entangled | `dashboard_landing.test.js` | **REFERENCE** | `interfaces/dashboard/` | Information architecture and wording are a strong starting point for the brief's 15 per-origin tabs; the code is replaced by Jinja2 + HTMX with escaping and a CSP. |
+| `robots_checker_web/public/app.js` (1,084 lines) | entangled | — | **DROP** | — | Older UI, superseded. |
+| `robots_checker_web/lib/auth.js` | clear | `share.test.js` | **REFERENCE** | API-auth ADR | Informs the simple API-key / local-only choice the brief asks for. |
+| `robots_checker_web/lib/{jobs,prepare,inbox}.js` | mixed | `pipeline.test.js`, `recheck.test.js` | **REFERENCE** | — | Folder automation is not in the brief's scope; worth remembering as a possible later feature. |
+| `clients/{node,python}/master_agent_client.js|py` | clear | `client.test.js` (6) | **REFERENCE** | — | Shows the external API contract consumers rely on. |
+| `src/net/fetch_http.js` `CookieJar` | clear | `net_fetch.test.js` | **DROP** | — | The new system keeps no cookies: no cookie replay, by policy. |
+
+## Dropped outright — crawler and circumvention
+
+Listed in full in AUDIT.md §9. Summary:
+
+| Component | Reason |
+|---|---|
+| `robots_checker_web/lib/sitemap.js` | Downloads sitemap XML and tests every listed page |
+| `robots_checker_web/lib/homepage.js` | Fetches the home page |
+| `robots_checker_web/lib/access.js` | Opens the home page to probe for login walls / CAPTCHA |
+| `robots_checker_web/lib/deadsite.js` | Fetches landing HTML for parked-domain detection |
+| `robots_checker_web/lib/pipeline.js` | Orchestrates the above |
+| `robots_checker_web/lib/probe.js` + `py/probe_helper.py` | Chrome impersonation retried **after an explicit refusal** — forbidden by the brief (AUDIT.md §9.2). Process protocol kept as engineering reference only. |
+| `data/crawls/*.json` | Scraped page content; never enters the new tree |
+
+`cloudflare-master-agent/test/mock_pages_site.js` is the one exception worth porting from this
+group: it serves home, product and sitemap pages and becomes **bait** for `tests/nocrawl/`.
+
+## Independent-test commitment
+
+Per the brief, anything carried forward gets its own tests in the new tree — it does not inherit
+credit from the legacy suite. Concretely:
+
+- The 499 passing legacy tests (AUDIT.md §1) are the behavioural baseline, not coverage for the port.
+- Each **REIMPLEMENT** row needs Python unit tests before its stage gate closes.
+- Each of CF-01 … CF-46 needs at least one passing regression test before Stage 6 closes.
+- Each of R-01 … R-13 needs a regression test written **before** the fix.
+- Where a legacy fixture exists (AUDIT.md §11), the Python implementation is diffed against the
+  stored legacy output on identical input, and disagreements are recorded rather than assumed to be
+  the port's fault.

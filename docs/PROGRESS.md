@@ -7,8 +7,11 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 1 complete, **stopped at Gate 1 for review**
-- **Next step:** await Gate 1 sign-off, then Stage 2 (read-only audit → `docs/AUDIT.md`)
+- **Current stage:** Stage 2 complete, Gate 2 passed
+- **Next step:** Stage 3 — architecture: `docs/ARCHITECTURE.md` (C4 Mermaid diagrams, module
+  boundaries, data flow, full status taxonomy), ADRs for the UA/impersonation policy, API auth, job
+  queue and dashboard, the §6.1 source layout with ports as `Protocol`s, and the OpenAPI skeleton.
+  **Gate 3 stops for review.**
 
 ---
 
@@ -16,8 +19,8 @@ source of truth for where the rebuild stands.
 
 | Stage | Work | Status |
 |---|---|---|
-| 1 | Verified backup | ✅ complete — Gate 1 passed, awaiting review |
-| 2 | Audit the existing system | ⬜ not started |
+| 1 | Verified backup | ✅ complete — Gate 1 passed and reviewed |
+| 2 | Audit the existing system | ✅ complete — Gate 2 passed |
 | 3 | Architecture, ADRs, ports as code | ⬜ not started |
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ⬜ not started |
 | 5a | Thin slice | ⬜ not started |
@@ -56,6 +59,22 @@ source of truth for where the rebuild stands.
 | Independent verification (separate script, does not import `backup_project`) | `python -I <scratchpad>/verify_backup.py` → all checks pass; `Get-FileHash … -Algorithm SHA256` → `81CC9A6D…` matches the script's reported digest |
 | Immutability | 211/211 files in the copied tree read-only; ZIP, checksum file and manifest all show PowerShell mode `-ar---` |
 
+### Stage 2 — audit (2026-12-04)
+
+| Task | Verified by |
+|---|---|
+| Fingerprinted the legacy tree before touching it | `fingerprint.py` → 211 files, size + SHA-256 each |
+| Captured the behavioural baseline | `node --test --test-timeout=240000 "test/*.test.js"` in both apps → **cloudflare-master-agent 417/417 pass** (59 suites, 134.5 s, exit 0); **robots_checker_web 82/82 pass** (3 suites, 3.7 s, exit 0). 0 fail, 0 skipped. Log: `legacy_tests.log` |
+| Confirmed the test run changed nothing | re-fingerprint → 0 files changed, 0 removed, 2 `__pycache__/*.pyc` **added** by my own command; removed those two directories; final re-fingerprint → **211 files, 0 differing paths, 0 changed content** |
+| Module map of both apps | `docs/AUDIT.md` §3–§4 — 56 modules in `cloudflare-master-agent/src` (6,579 lines), 24 in `robots_checker_web/lib` (2,521 lines), each with purpose, exports, imports and covering test file |
+| Test-coverage map | `modmap.py` + import extraction → every one of the 35 `*.test.js` files mapped to the modules it exercises, with test counts |
+| Cloudflare Master Agent capability inventory | `docs/AUDIT.md` §5 — **46 entries, CF-01 … CF-46**, each with legacy file/function and the assertion its Stage 6 regression test must make |
+| Business logic, semantics, input formats | `docs/AUDIT.md` §6–§7 |
+| Known bugs / risks → regression tests | `docs/AUDIT.md` §8 — **R-01 … R-13** |
+| Crawler-only components listed | `docs/AUDIT.md` §9 — 7 components + the curl_cffi impersonation probe, each marked do-not-port |
+| Reuse candidates table | `docs/REUSED_COMPONENTS.md` — every legacy module decided REIMPLEMENT / REFERENCE / DROP |
+| Fixture and dataset inventory | `docs/AUDIT.md` §11 — confirmed the raw robots.txt of 8 real origins is reconstructable from `analysis.lines` (445/1256/751/122/116/51/123/6 lines) with the legacy engine's full expected output alongside |
+
 **Gate 1 artifacts**
 
 - `<workspace>\backups\Cloudflare_Master_Agent_Pre_Rebuild_20261204_222217.zip`
@@ -79,7 +98,7 @@ source of truth for where the rebuild stands.
 
 ## Open issues
 
-1. **Gate 1 awaiting sign-off.** Stage 2 does not start until the user reviews the gate report.
+1. ~~Gate 1 awaiting sign-off.~~ **Resolved:** reviewed, Stage 2 authorised.
 2. **A first backup attempt was discarded.** The initial secret-scan configuration was too
    aggressive and corrupted the snapshot (136 robots product-token values in
    `data/robots/*.json`, the allow-listed `selfsigned-test.key`, and all four `dist/` ZIPs
@@ -89,9 +108,24 @@ source of truth for where the rebuild stands.
    robots.txt bodies and crawl output. It is in the backup as fixture source material;
    Stage 2 must decide which parts become test fixtures, and no scraped page content may
    enter the new tree.
-4. **Legacy test baseline not yet captured.** Stage 2 must run `npm test` in both legacy
-   apps once, read-only, and record the real pass/fail counts as the behavioural baseline
-   for the Python reimplementation.
+4. ~~Legacy test baseline not yet captured.~~ **Resolved:** 499/499 passing, recorded in
+   `docs/AUDIT.md` §1.
+5. **Scope conflict found in the legacy code.** `robots_checker_web/lib/probe.js` retries
+   robots.txt with curl_cffi **impersonating Chrome** after a 403 or network error. The brief
+   forbids this (no circumvention, fixed documented profile, honest UA, stop on refusal). Decision
+   recorded in `docs/AUDIT.md` §9.2: the behaviour is not ported. Stage 3 owes an ADR on the
+   UA/impersonation policy that states this explicitly.
+6. **Two capabilities the brief requires do not exist in the legacy code** and so have no inventory
+   entry to regress against: provider **IP-range lists** with versioned refresh and caching, and
+   detection of the **Cloudflare-managed prepended robots.txt block** with managed vs
+   origin-authored splitting. Both are new builds in Stage 6, not ports.
+7. **`parser.js` carries a ReDoS risk and global mutable state** (R-01, R-02). The port must use a
+   linear-time matcher with an adversarial-pattern time-bound test. Do not translate the regex
+   approach.
+8. **The legacy engine normalises percent-encoding in analysis but not in matching** (R-05), by
+   design, to keep parity with `robots_checker_web`. The port unifies this; the one-off parity
+   comparison against the stored fixtures must account for the difference rather than treat it as a
+   port bug.
 
 ---
 

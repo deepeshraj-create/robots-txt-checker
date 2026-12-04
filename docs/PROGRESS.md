@@ -7,12 +7,12 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 3 complete, Gate 3 passed — **STOPPED, awaiting review**
-- **Next step:** Stage 4 — foundation: Alembic migrations and the SQLAlchemy models behind the
-  repository ports, structlog JSON logging with `run_id`/`origin_id`/`attempt_id`, the Prometheus
-  registry behind `/metrics`, the local fixture server (bait homepages, product pages, login pages
-  and sitemaps), the `tests/nocrawl/` harness, and the CI workflow. Gate: CI green on a clean
-  checkout; `/healthz` and `/readyz` answer; the no-crawl harness passes.
+- **Current stage:** Stage 4 complete, Gate 4 passed
+- **Next step:** Stage 5a — the thin slice, end to end for one origin: URL → normalise → origin →
+  HTTP adapter → validate → parse → match → persist → JSON report → CLI, with the no-crawl harness
+  asserting at the network level that only `/robots.txt` was requested. Gate: one real origin
+  analysed end to end against the local fixture server; the request log shows exactly one request;
+  coverage gate (85% overall, 95% for `domain/robots`) enforced from here on.
 
 ---
 
@@ -23,7 +23,7 @@ source of truth for where the rebuild stands.
 | 1 | Verified backup | ✅ complete — Gate 1 passed and reviewed |
 | 2 | Audit the existing system | ✅ complete — Gate 2 passed |
 | 3 | Architecture, ADRs, ports as code | ✅ complete — Gate 3 passed, awaiting review |
-| 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ⬜ not started |
+| 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ⬜ not started |
 | 5b | Adapters | ⬜ not started |
 | 6 | Master Agent | ⬜ not started |
@@ -122,10 +122,60 @@ source of truth for where the rebuild stands.
   models, enums, `Protocol`s — which have no behaviour to execute. The gate applies from Stage 5a.
 - No adapter, repository, migration, job worker, CLI or dashboard exists yet. Every route answers
   **501**, by design.
-- `/readyz` and `/metrics` are declared and answer 501; they gain their implementations in Stage 4.
+- ~~`/readyz` and `/metrics` are declared and answer 501.~~ **Resolved in Stage 4:** both are
+  implemented, as is `/healthz`. Every other route still answers **501** by design.
 - The default User-Agent still carries the `example.invalid` placeholder contact. `startup_warnings()`
   reports it and it must be replaced before any live run.
 - Nothing has touched the network. No live retrieval has been attempted in any stage so far.
+
+---
+
+### Stage 4 — foundation (2026-12-04)
+
+Commits: `7e58712` persistence · `6911dde` guards and harness · `64cf6fe` metrics and
+composition root · `3a94052` CI and tooling · `2301098` ADR 0007.
+
+| Task | Verified by |
+|---|---|
+| Lossless strict JSON codec for evidence documents (`persistence/codec.py`) | `pytest tests/unit/test_codec.py` → **25 passed**. Refuses naive datetimes, unknown fields, missing required fields, ambiguous unions, booleans-as-numbers; Hypothesis properties over arbitrary bytes/text/enums; byte-exact `RawBody` including invalid UTF-8 |
+| 11 SQLAlchemy tables, `TzDateTime` type decorator, engine with SQLite WAL pragmas, session factory | `pytest tests/integration/test_repositories.py` → **45 passed**. Pragmas asserted: `foreign_keys=ON`, `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=10000` |
+| Alembic scaffolding and the initial migration | `pytest tests/integration/test_migrations.py` → **5 passed**, including `compare_metadata` drift detection and downgrade-to-base. `alembic upgrade head` on an empty tree → `Running upgrade -> 6aeab3e51def, initial schema` |
+| Five repositories + `SqlUnitOfWork`, port-typed throughout | included in the 45 above; rollback-unless-committed asserted |
+| DB-backed job queue: compare-and-set claim, lease + heartbeat, attempts counted on claim, jittered capped backoff | `pytest tests/integration/test_job_queue.py` → **32 passed**, including 24 real workers over 12 jobs on a **file** database (the `:memory:` StaticPool shares one connection and cannot show a race) |
+| SSRF guard: resolve once, pin, re-check every hop | `pytest tests/unit/test_ssrf_guard.py` → **104 passed**. `inet_aton` shorthand (`2130706433`, `0x7f.0.0.1`, `0177.0.0.1`, `127.1`), IPv4-mapped and 6to4 unwrapping, cloud metadata refused even with `allow_private_addresses` |
+| `RobotsOnlyPolicy` — the single `RetrievalPolicy` | `pytest tests/nocrawl/test_retrieval_policy.py` → **87 passed**. 11 in-scope URLs, 36 out-of-scope including `/robots.txt.bak`, `/a/..%2frobots.txt`, non-http schemes and credentials; archives only when history is on and only for URLs where **every** `url=` names a robots.txt |
+| Local fixture server with bait | 13 bait paths answering **200 on purpose** (homepage, products, login, sitemap, favicon, assets) plus 18 failure-mode routes. `RequestLog.bait_hits()` is what `tests/nocrawl/` asserts on |
+| Static no-crawl harness | `pytest -m nocrawl` → **177 passed**. Parses every source file: no crawling import, no crawl/scrape/sitemap-shaped name, no URL literal that is not a robots.txt or an approved archive, no browser navigation call outside `infrastructure/retrieval` |
+| **Negative-verified the harness** | Planted `infrastructure/_scope_probe.py` with `import bs4`, `SITEMAP = "https://example.test/sitemap.xml"` and `def crawl_pages()` → **3 tests failed** as intended; removing the file returned the suite to green. The harness bites |
+| structlog redaction and log context | `pytest tests/unit/test_logging_redaction.py` → **9 passed**. Cookie *values* removed from mappings, header pairs, nested sequences and free text; cookie *names* survive (they identify a provider); bearer credentials redacted; bodies replaced by size |
+| Prometheus metrics on a private registry | `pytest tests/unit/test_metrics.py` → **10 passed**, including the rule that no metric carries an unbounded label (no host, URL, origin id) |
+| Composition root (`interfaces/composition.py`) | the only caller of `Settings()` outside `config.py`; fresh unit of work per request, fresh `RetrievalPolicy` per attempt because the policy carries that attempt's approvals and refusals as evidence |
+| `/healthz`, `/readyz`, `/metrics` implemented | `pytest tests/integration/test_operational_routes.py` → **16 passed**. `/healthz` touches nothing; `/readyz` is 503 unless database + schema-at-head + queue readable; `/metrics` is 404 when disabled rather than an empty 200 |
+| `.env.example` kept honest | `pytest tests/unit/test_env_template.py` → **47 passed**: no key that is not a settings field, no settings field undocumented, no credential-named field carrying a value |
+| CI workflow, `tasks.ps1`, `docs/WINDOWS.md` | `./tasks.ps1 check` → all green. `uv run bandit -c pyproject.toml -r src` → **0 issues**. `pip-audit` over the exported lockfile → **no known vulnerabilities** |
+| ADR 0007 written (the persistence code had been citing it by name) | [ADR 0007](adr/0007-evidence-storage-and-projections.md). Writing its Verification section showed it overclaimed; the two missing tests (scalar projection, `truncated` round trip) were written rather than the claim softened |
+
+#### Gate 4 — verified on a clean checkout
+
+`git clone` of this repository into an empty directory, then `uv sync --all-extras --frozen`:
+
+| Gate requirement | Command | Result |
+|---|---|---|
+| Clean install from the committed lockfile | `uv sync --all-extras --frozen` | ok |
+| Lint | `uv run ruff check .` | `All checks passed!` |
+| Formatting | `uv run ruff format --check .` | `92 files already formatted` |
+| Types | `uv run mypy --strict src scripts tests migrations` | `no issues found in 77 source files` |
+| Layering | `uv run lint-imports` | `Contracts: 4 kept, 0 broken` |
+| Committed OpenAPI current | `uv run python scripts/export_openapi.py --check` | `docs/api/openapi.json is up to date` |
+| **No-crawl harness passes** | `uv run pytest -m nocrawl -q` | **177 passed**, 311 deselected |
+| Full suite | `uv run pytest -q --cov` | **488 passed**, coverage **86%** |
+| Migrations on an empty database | `ROBOTS_INTEL__DATABASE__URL=sqlite+aiosqlite:///./var/ci.db uv run alembic upgrade head` | `Running upgrade -> 6aeab3e51def` (with no `var/` present: `engine.py` creates the parent) |
+| **`/healthz` and `/readyz` answer** | `uv run python scripts/smoke_check.py --database-url sqlite+aiosqlite:///./var/ci.db --require-ready` | exit **0** — `/healthz` **200**, `/readyz` **200 ready=true**, `/metrics` **200** (3900 bytes), through the real lifespan |
+
+**Not claimed:** the GitHub Actions workflow has never run. There is no remote. The clean-checkout
+run above is the closest available evidence and is what the table reports. `pytest`'s
+`live`/`browser`/`camoufox` markers were deselected, as they are by default and in CI — **nothing in
+any stage so far has touched the network.**
 
 ---
 
@@ -141,6 +191,9 @@ source of truth for where the rebuild stands.
 | 7 | Loopback-only by default; remote bind needs `allow_remote_bind` and a ≥32-char API key | [ADR 0005](adr/0005-api-authentication.md) |
 | 8 | Jinja2 + HTMX dashboard, vendored pinned assets, no JS build step | [ADR 0006](adr/0006-dashboard-jinja2-htmx.md) |
 | 9 | `httpx2` added as a dev dependency: `starlette.testclient` deprecates plain `httpx`, and `filterwarnings = ["error"]` turns that into a collection failure | this file |
+| 10 | Evidence is content-addressed and immutable; the `AdapterExecution` document is authoritative and the scalar columns plus `redirect_hops` rows are a same-transaction projection | [ADR 0007](adr/0007-evidence-storage-and-projections.md) |
+| 11 | No Makefile. `tasks.ps1` is the single task runner, pure ASCII because Windows PowerShell 5.1 reads a BOM-less script as ANSI | `docs/WINDOWS.md`, this file |
+| 12 | Metrics labels come only from closed vocabularies (enum members, adapter names, job types). A host, URL or origin id is never a label; per-origin detail lives in the evidence store | `tests/unit/test_metrics.py`, this file |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -182,8 +235,20 @@ source of truth for where the rebuild stands.
 10. **`scripts/` is now a package** (`scripts/__init__.py`), because the Stage 3 contract test
    imports `scripts.export_openapi` and mypy otherwise resolves the file under two module names.
    The scripts still run directly.
-11. **Coverage is 49% and not gated yet.** It must reach 85% overall and 95% for `domain/robots`
-   from Stage 5a onward. Do not relax the threshold; add tests.
+11. **Coverage is 86% and not gated yet.** Measured on the Stage 4 clean-checkout run
+   (`uv run pytest -q --cov`), up from 49% at Gate 3. The gate — 85% overall and 95% for
+   `domain/robots` — is enforced from Stage 5a. `domain/robots` has no behaviour yet, so the 95%
+   figure is not yet meaningful. Do not relax either threshold; add tests.
+12. **The CI workflow has never run.** There is no git remote. `.github/workflows/ci.yml` is
+   written and every command in it was run locally on a clean `git clone` (Gate 4 above), but
+   GitHub Actions itself has executed nothing. Resolve by adding a remote and pushing.
+13. **`test_concurrent_workers_never_share_a_job` was flaky once** and is now claimed in rounds.
+   The original assertion (`len(ids) == 12`) assumed a single 24-way race drains the queue;
+   `CLAIM_CANDIDATES = 8` bounds how many rows one attempt examines, so a worker can return empty
+   while jobs remain. The invariant that matters — no job handed to two workers — is asserted after
+   every round and is unchanged. Seen once in roughly 20 full-suite runs; not reproduced in 20
+   isolated runs or 17 subsequent full-suite runs, and the error text was not captured, so the
+   failing assertion was not identified with certainty.
 
 ---
 

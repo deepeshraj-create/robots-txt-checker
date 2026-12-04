@@ -8,7 +8,7 @@ batch ``ALTER`` behaviour actually happens.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -22,6 +22,7 @@ from robots_intel.infrastructure.persistence.engine import (
 )
 from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
+from tests.fixtures.server import FixtureServer
 
 START = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
 
@@ -138,3 +139,15 @@ def file_session_factory(file_engine: AsyncEngine) -> async_sessionmaker[AsyncSe
 @pytest.fixture
 def file_uow(file_session_factory: async_sessionmaker[AsyncSession], clock: FakeClock) -> SqlUnitOfWork:
     return SqlUnitOfWork(file_session_factory, clock)
+
+
+@pytest.fixture
+def fixture_server() -> Iterator[FixtureServer]:
+    """A local HTTP server serving robots.txt documents and bait pages.
+
+    Loopback only, on an ephemeral port. Tests that use it must set
+    ``retrieval.allow_private_addresses``, which is exactly why that switch
+    exists and why ``Settings`` refuses it in production.
+    """
+    with FixtureServer() as server:
+        yield server

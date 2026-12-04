@@ -1,0 +1,181 @@
+"""Static proof that there is no crawler in this tree.
+
+The runtime guard says what may be requested *now*. These tests say what may be
+*written*, which is the part that stops the scope creeping over months: no HTML
+parsing, no link extraction, no URL in the source that is not a robots.txt, and
+no function whose name says it downloads a sitemap.
+
+They parse the source rather than grepping it, so a banned import cannot hide
+behind an alias or a line break.
+"""
+
+from __future__ import annotations
+
+import ast
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.nocrawl
+
+SRC = Path(__file__).resolve().parents[2] / "src" / "robots_intel"
+
+BANNED_IMPORTS: dict[str, str] = {
+    "scrapy": "a crawling framework",
+    "bs4": "an HTML parser used to extract links and content",
+    "lxml": "an HTML/XML parser; sitemap XML is never downloaded or parsed",
+    "selenium": "a browser driver without this project's request interception",
+    "requests_html": "fetches and renders pages, and extracts links",
+    "mechanize": "a stateful browser that follows links",
+    "pyppeteer": "an unmaintained browser driver without interception",
+    "feedparser": "parses site content feeds",
+    "trafilatura": "extracts article text from pages",
+    "newspaper": "extracts article text from pages",
+    "readability": "extracts article text from pages",
+    "html.parser": "HTML parsing is link extraction waiting to happen",
+    "html5lib": "an HTML parser",
+    "xml.etree": "sitemap XML is parsed nowhere in this system",
+    "xml.dom": "sitemap XML is parsed nowhere in this system",
+    "xml.sax": "sitemap XML is parsed nowhere in this system",
+}
+
+BANNED_NAME_FRAGMENTS: tuple[str, ...] = (
+    "fetch_sitemap",
+    "download_sitemap",
+    "get_sitemap",
+    "load_sitemap",
+    "fetch_homepage",
+    "get_homepage",
+    "extract_links",
+    "follow_links",
+    "crawl",
+    "spider",
+    "scrape",
+)
+"""Names that would mean the scope had moved, wherever they appeared."""
+
+URL_LITERAL = re.compile(r"https?://[^\s\"'<>)\\]+", re.IGNORECASE)
+
+ALLOWED_URL_LITERALS: dict[str, str] = {
+    # The default User-Agent's contact URL (ADR 0003). Advertised, never fetched.
+    "https://example.invalid/robots-intelligence-bot": "the default User-Agent's contact URL",
+    "https://example.org/bot": "the contact-URL example in the User-Agent validator's message",
+    # Documentation examples of an *origin*, which is a value, not an endpoint.
+    "https://example.com": "illustrates Origin.key in a docstring",
+    "https://example.com:443": "illustrates default-port collapsing in a docstring",
+    "http://localhost": "illustrates a refused redirect target in a docstring",
+    # Illustrates an archive URL that must be *refused*, in the guard's own docstring.
+    "https://example.com/page.html?x=/robots.txt": "a refused archive URL, in the guard's docstring",
+}
+"""Every URL the source may contain that is not a robots.txt, with its reason.
+
+Short and explicit on purpose: adding an endpoint to the source means adding a
+line here, which a reviewer sees.
+"""
+
+ARCHIVE_URL_PREFIXES: tuple[str, ...] = (
+    "https://web.archive.org/",
+    "https://index.commoncrawl.org/",
+    "https://data.commoncrawl.org/",
+)
+
+
+def source_files() -> list[Path]:
+    return sorted(path for path in SRC.rglob("*.py") if path.name != "__init__.py")
+
+
+def test_there_are_source_files_to_check() -> None:
+    """Guards against the suite silently passing because the glob broke."""
+    assert len(source_files()) >= 10
+
+
+@pytest.mark.parametrize("path", source_files(), ids=lambda path: path.name)
+def test_no_module_imports_a_crawling_or_html_parsing_library(path: Path) -> None:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    imported: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            imported.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imported.add(node.module)
+
+    for name in sorted(imported):
+        for banned, why in BANNED_IMPORTS.items():
+            top = name.split(".")[0]
+            is_banned = name == banned or name.startswith(f"{banned}.") or top == banned
+            assert not is_banned, f"{path.relative_to(SRC.parent.parent)} imports {name!r}: {why}"
+
+
+@pytest.mark.parametrize("path", source_files(), ids=lambda path: path.name)
+def test_no_function_or_class_is_named_after_crawling(path: Path) -> None:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        lowered = node.name.lower()
+        for fragment in BANNED_NAME_FRAGMENTS:
+            assert fragment not in lowered, (
+                f"{path.relative_to(SRC.parent.parent)} defines {node.name!r}, "
+                f"which contains {fragment!r}. This system does not crawl."
+            )
+
+
+@pytest.mark.parametrize("path", source_files(), ids=lambda path: path.name)
+def test_every_url_in_the_source_is_a_robots_txt_or_an_approved_archive(path: Path) -> None:
+    """A URL in the code is a URL something might request.
+
+    Docstrings are included on purpose: an endpoint that appears in a docstring
+    is an endpoint somebody will wire up. The allow-list is short, explicit and
+    each entry says why it is there.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    offenders: list[str] = []
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Constant) or not isinstance(node.value, str):
+            continue
+        for found in URL_LITERAL.findall(node.value):
+            url = found.rstrip(".,;:`*_)")
+            if url in ALLOWED_URL_LITERALS:
+                continue
+            if url.startswith(ARCHIVE_URL_PREFIXES):
+                continue
+            if url.rstrip("/").endswith("/robots.txt"):
+                continue
+            offenders.append(url)
+
+    assert offenders == [], (
+        f"{path.relative_to(SRC.parent.parent)} contains URL(s) that are not a robots.txt: "
+        f"{sorted(set(offenders))}"
+    )
+
+
+def test_the_banned_import_list_covers_what_the_import_contracts_ban() -> None:
+    """Keeps this suite and the import-linter contracts from drifting apart."""
+    pyproject = SRC.parent.parent / "pyproject.toml"
+    data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+    contracts = data["tool"]["importlinter"]["contracts"]
+    crawler_contract = next(contract for contract in contracts if "crawling library" in contract["name"])
+    for module in crawler_contract["forbidden_modules"]:
+        top = module.split(".")[0]
+        assert top in BANNED_IMPORTS, f"{module} is banned by import-linter but not here"
+
+
+def test_no_module_calls_a_browser_navigation_api_outside_the_retrieval_adapters() -> None:
+    """``page.goto`` belongs only where request interception is set up.
+
+    A browser told to navigate without interception loads a page and everything
+    on it, which is the exact failure this project must not have.
+    """
+    allowed = SRC / "infrastructure" / "retrieval"
+    offenders: list[str] = []
+    for path in source_files():
+        if allowed in path.parents:
+            continue
+        text = path.read_text(encoding="utf-8")
+        for needle in (".goto(", ".new_page(", ".screenshot(", "page.content("):
+            if needle in text:
+                offenders.append(f"{path.relative_to(SRC.parent.parent)}: {needle}")
+    assert offenders == [], offenders

@@ -203,6 +203,14 @@ async def test_concurrent_workers_never_share_a_job(
     On a file database, so each worker really gets its own connection. The
     in-memory fixture shares one connection between every session, which would
     make this pass for the wrong reason.
+
+    Claimed in rounds rather than one 24-way race. ``CLAIM_CANDIDATES`` bounds
+    how many rows one claim attempt will examine, so a worker can lose every
+    candidate it looked at and legitimately come back empty while jobs remain —
+    a single pass draining the queue is not something the queue promises, and
+    asserting it made this test flaky under full-suite load. What the queue does
+    promise is checked exactly: no job is ever handed to two workers (asserted
+    after every round), and every job is eventually claimed exactly once.
     """
     concurrent = SqlJobQueue(file_session_factory)
     async with file_uow as work:
@@ -223,23 +231,33 @@ async def test_concurrent_workers_never_share_a_job(
 
     await concurrent.enqueue([job(f"job_{i:04d}", "run_0001", origin_id=f"org_{i}") for i in range(12)])
 
-    claims = await asyncio.gather(
-        *[
-            concurrent.claim(
-                owner=f"worker-{index}",
-                job_types=[JobType.RETRIEVE_ROBOTS],
-                lease_seconds=LEASE,
-                now=START,
-            )
-            for index in range(24)
-        ]
-    )
-    granted = [claim for claim in claims if claim is not None]
-    ids = [claim.job.job_id for claim in granted]
+    ids: list[str] = []
+    owners: set[str] = set()
+    worker = 0
+    for round_number in range(6):
+        claims = await asyncio.gather(
+            *[
+                concurrent.claim(
+                    owner=f"worker-{worker + index}",
+                    job_types=[JobType.RETRIEVE_ROBOTS],
+                    lease_seconds=LEASE,
+                    now=START,
+                )
+                for index in range(24)
+            ]
+        )
+        worker += 24
+        granted = [claim for claim in claims if claim is not None]
+        ids.extend(claim.job.job_id for claim in granted)
+        owners.update(claim.lease_owner for claim in granted)
 
-    assert len(ids) == len(set(ids)), f"a job was handed to two workers: {ids}"
-    assert len(ids) == 12, f"24 workers and 12 jobs should yield 12 claims, got {len(ids)}"
-    assert len({claim.lease_owner for claim in granted}) == 12
+        # The invariant, checked after every round rather than only at the end.
+        assert len(ids) == len(set(ids)), f"a job was handed to two workers in round {round_number}: {ids}"
+        if not granted:
+            break
+
+    assert sorted(ids) == [f"job_{i:04d}" for i in range(12)], f"not every job was claimed once: {ids}"
+    assert len(owners) == 12, f"each claim must be held by a distinct owner: {sorted(owners)}"
 
 
 async def test_claims_come_out_in_priority_then_age_order(queue: SqlJobQueue, run: str) -> None:

@@ -1,0 +1,140 @@
+"""Shared fixtures.
+
+Every test gets its own database. An in-memory SQLite held open by a single
+pooled connection is enough for the repository and job-queue tests and keeps
+them fast; the migration tests need a real file, because that is where SQLite's
+batch ``ALTER`` behaviour actually happens.
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+from robots_intel.config import DatabaseSettings, Settings
+from robots_intel.infrastructure.persistence.engine import (
+    create_engine,
+    create_session_factory,
+)
+from robots_intel.infrastructure.persistence.tables import Base
+from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
+
+START = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
+
+
+class FakeClock:
+    """A clock the test drives, so nothing depends on wall-clock timing.
+
+    ``sleep`` advances time instead of waiting: a lease-expiry test must not
+    take 30 seconds to prove a 30-second lease expired.
+    """
+
+    def __init__(self, start: datetime = START) -> None:
+        self._now = start
+        self.slept: list[float] = []
+
+    def now(self) -> datetime:
+        return self._now
+
+    async def sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
+        self.advance(seconds)
+
+    def advance(self, seconds: float) -> None:
+        self._now += timedelta(seconds=seconds)
+
+
+class SequentialIds:
+    """Predictable identifiers, so assertions can name them."""
+
+    def __init__(self) -> None:
+        self._counts: dict[str, int] = {}
+
+    def new_id(self, prefix: str) -> str:
+        self._counts[prefix] = self._counts.get(prefix, 0) + 1
+        return f"{prefix}_{self._counts[prefix]:04d}"
+
+    def new_correlation_id(self) -> str:
+        return self.new_id("corr")
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def ids() -> SequentialIds:
+    return SequentialIds()
+
+
+@pytest.fixture
+def memory_settings() -> Settings:
+    return Settings(
+        environment="ci",
+        database=DatabaseSettings(url="sqlite+aiosqlite:///:memory:"),
+    )
+
+
+@pytest.fixture
+async def engine(memory_settings: Settings) -> AsyncIterator[AsyncEngine]:
+    """A fresh schema per test, created from the models.
+
+    Created with ``create_all`` rather than by running migrations: that keeps
+    these tests about behaviour, and a separate test asserts the migrations
+    produce the same schema the models describe.
+    """
+    built = create_engine(memory_settings.database)
+    async with built.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    try:
+        yield built
+    finally:
+        await built.dispose()
+
+
+@pytest.fixture
+def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return create_session_factory(engine)
+
+
+@pytest.fixture
+def uow(session_factory: async_sessionmaker[AsyncSession], clock: FakeClock) -> SqlUnitOfWork:
+    return SqlUnitOfWork(session_factory, clock)
+
+
+@pytest.fixture
+def db_file(tmp_path: Path) -> Path:
+    return tmp_path / "robots_intel_test.db"
+
+
+@pytest.fixture
+async def file_engine(db_file: Path) -> AsyncIterator[AsyncEngine]:
+    """A file-backed database with a real connection pool.
+
+    Needed wherever the behaviour under test *is* concurrency. The in-memory
+    fixture pins one connection shared by every session, so two "workers" there
+    are not isolated from each other and a race cannot be observed at all.
+    """
+    settings = DatabaseSettings(url=f"sqlite+aiosqlite:///{db_file.as_posix()}")
+    built = create_engine(settings)
+    async with built.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    try:
+        yield built
+    finally:
+        await built.dispose()
+
+
+@pytest.fixture
+def file_session_factory(file_engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return create_session_factory(file_engine)
+
+
+@pytest.fixture
+def file_uow(file_session_factory: async_sessionmaker[AsyncSession], clock: FakeClock) -> SqlUnitOfWork:
+    return SqlUnitOfWork(file_session_factory, clock)

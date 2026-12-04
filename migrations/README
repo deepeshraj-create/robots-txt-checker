@@ -1,0 +1,12 @@
+Alembic migrations for the Robots.txt Intelligence Platform.
+
+The database URL comes from Settings (ROBOTS_INTEL__DATABASE__URL), not from
+alembic.ini. See migrations/env.py.
+
+  uv run alembic upgrade head          # apply
+  uv run alembic downgrade -1          # undo one
+  uv run alembic revision --autogenerate -m "describe the change"
+  uv run alembic upgrade head --sql    # review the SQL without running it
+
+Every migration must be reversible, and `downgrade` is tested: see
+tests/integration/test_migrations.py.

@@ -1,0 +1,591 @@
+"""SQLAlchemy implementations of the repository ports.
+
+Each repository converts between rows and the frozen domain records the ports
+declare. Nothing lazy crosses the boundary: a repository returns fully built
+value objects, so a caller can never trigger a query against a closed session.
+
+Two behaviours are worth knowing before reading the code:
+
+* **Raw bytes are deduplicated.** An attempt's ``execution.body`` is stripped
+  before the evidence document is stored and the digest is kept in
+  ``raw_sha256``. Reading an attempt rehydrates the body from
+  ``raw_documents``, so the record handed back is complete and identical to
+  what was written.
+* **Cursors are opaque and stable.** Paging is keyed on
+  ``(timestamp, primary key)``, not on an offset, because rows keep arriving
+  while an operator reads and offsets then skip or repeat.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import dataclasses
+import json
+from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import datetime
+from typing import Any, Final
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from robots_intel.application.ports.repositories import (
+    AttemptRecord,
+    OriginRecord,
+    Page,
+    RunRecord,
+)
+from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
+from robots_intel.application.ports.system import Clock
+from robots_intel.domain.errors import ConfigurationError
+from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
+from robots_intel.domain.robots.models import ParseResult
+from robots_intel.domain.status import EffectivePolicyStatus, RetrievalStatus, RunState
+from robots_intel.domain.urls.models import InputProvenance, RejectedInput
+from robots_intel.infrastructure.persistence.codec import from_jsonable, to_jsonable
+from robots_intel.infrastructure.persistence.tables import (
+    AnalysisRunRow,
+    DiscoveredHostRow,
+    OriginRow,
+    ParseResultRow,
+    RawDocumentRow,
+    RedirectHopRow,
+    RejectedInputRow,
+    RetrievalAttemptRow,
+    RobotsResourceRow,
+)
+
+__all__ = [
+    "SqlAnalysisRepository",
+    "SqlAttemptRepository",
+    "SqlOriginRepository",
+    "SqlRawDocumentRepository",
+    "SqlRunRepository",
+    "decode_cursor",
+    "encode_cursor",
+]
+
+STREAM_CHUNK: Final = 64 * 1024
+"""Chunk size for streaming a stored document out to a response."""
+
+_FRESH_STATUSES: Final = frozenset(
+    {
+        RetrievalStatus.SUCCESS.value,
+        RetrievalStatus.REDIRECTED_SUCCESS.value,
+        RetrievalStatus.NOT_FOUND.value,
+    }
+)
+"""Statuses a cached attempt may satisfy.
+
+A 404 is cacheable because RFC 9309 section 2.3.1 makes it a *conclusion*
+(full allow), not a failure. A challenge, a timeout or a 5xx is never served
+from cache: the next run must find out whether it still happens.
+"""
+
+
+def encode_cursor(*parts: str) -> str:
+    """An opaque cursor over the sort key's components.
+
+    Opaque because the sort key is an implementation detail: a client that
+    parsed it would break the next time a listing gained a tie-breaker.
+    """
+    payload = json.dumps(list(parts), separators=(",", ":"))
+    return base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def decode_cursor(cursor: str, *, expected: int) -> tuple[str, ...]:
+    """Read a cursor, or refuse it. A malformed cursor is never ignored.
+
+    Silently restarting from the top on a bad cursor would hand an operator a
+    page they have already seen and call it the next one.
+    """
+    padded = cursor + "=" * (-len(cursor) % 4)
+    try:
+        parts = json.loads(base64.urlsafe_b64decode(padded).decode("utf-8"))
+        if not isinstance(parts, list) or len(parts) != expected:
+            raise ValueError(parts)  # noqa: TRY301 - handled by the one except below
+        return tuple(str(part) for part in parts)
+    except (ValueError, TypeError, binascii.Error) as exc:
+        msg = f"malformed page cursor: {cursor!r}"
+        raise ConfigurationError(msg) from exc
+
+
+# --------------------------------------------------------------------------- #
+# Runs
+# --------------------------------------------------------------------------- #
+
+
+class SqlRunRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_record(row: AnalysisRunRow) -> RunRecord:
+        return RunRecord(
+            run_id=row.run_id,
+            state=RunState(row.state),
+            created_at=row.created_at,
+            started_at=row.started_at,
+            finished_at=row.finished_at,
+            origin_count=row.origin_count,
+            completed_count=row.completed_count,
+            failed_count=row.failed_count,
+            options=row.options,
+        )
+
+    async def create(self, run: RunRecord) -> None:
+        self._session.add(
+            AnalysisRunRow(
+                run_id=run.run_id,
+                state=run.state.value,
+                created_at=run.created_at,
+                started_at=run.started_at,
+                finished_at=run.finished_at,
+                origin_count=run.origin_count,
+                completed_count=run.completed_count,
+                failed_count=run.failed_count,
+                options=run.options,
+            )
+        )
+        await self._session.flush()
+
+    async def get(self, run_id: str) -> RunRecord | None:
+        row = await self._session.get(AnalysisRunRow, run_id)
+        return None if row is None else self._to_record(row)
+
+    async def list(self, *, cursor: str | None = None, limit: int = 50) -> Page[RunRecord]:
+        statement = select(AnalysisRunRow).order_by(
+            AnalysisRunRow.created_at.desc(), AnalysisRunRow.run_id.desc()
+        )
+        if cursor is not None:
+            created_raw, run_id = decode_cursor(cursor, expected=2)
+            created_at = datetime.fromisoformat(created_raw)
+            statement = statement.where(
+                (AnalysisRunRow.created_at < created_at)
+                | ((AnalysisRunRow.created_at == created_at) & (AnalysisRunRow.run_id < run_id))
+            )
+        rows = (await self._session.scalars(statement.limit(limit + 1))).all()
+        page, next_cursor = _cut(rows, limit, lambda row: (row.created_at.isoformat(), row.run_id))
+        return Page(items=tuple(self._to_record(row) for row in page), next_cursor=next_cursor)
+
+    async def set_state(self, run_id: str, state: RunState, *, at: datetime) -> None:
+        row = await self._session.get(AnalysisRunRow, run_id)
+        if row is None:
+            msg = f"no such run: {run_id}"
+            raise ConfigurationError(msg)
+        row.state = state.value
+        if state is RunState.RUNNING and row.started_at is None:
+            row.started_at = at
+        if state in (
+            RunState.COMPLETED,
+            RunState.COMPLETED_WITH_FAILURES,
+            RunState.CANCELLED,
+            RunState.FAILED,
+        ):
+            row.finished_at = at
+        await self._session.flush()
+
+    async def record_rejected_inputs(self, run_id: str, rejected: Sequence[RejectedInput]) -> None:
+        for item in rejected:
+            self._session.add(
+                RejectedInputRow(
+                    run_id=run_id,
+                    code=item.code,
+                    reason=item.reason,
+                    provenance=to_jsonable(item.provenance),
+                    notes=list(item.notes),
+                )
+            )
+        await self._session.flush()
+
+    async def list_rejected_inputs(self, run_id: str) -> tuple[RejectedInput, ...]:
+        """Every input the run could not use."""
+        statement = (
+            select(RejectedInputRow).where(RejectedInputRow.run_id == run_id).order_by(RejectedInputRow.id)
+        )
+        rows = (await self._session.scalars(statement)).all()
+        return tuple(
+            RejectedInput(
+                provenance=from_jsonable(InputProvenance, row.provenance),
+                code=row.code,
+                reason=row.reason,
+                notes=tuple(row.notes),
+            )
+            for row in rows
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Origins
+# --------------------------------------------------------------------------- #
+
+
+class SqlOriginRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_record(row: OriginRow) -> OriginRecord:
+        return OriginRecord(
+            origin_id=row.origin_id,
+            run_id=row.run_id,
+            origin=Origin(scheme=row.scheme, host=row.host, port=row.port),
+            provenance=from_jsonable(InputProvenance, row.provenance),
+            retrieval_status=None if row.retrieval_status is None else RetrievalStatus(row.retrieval_status),
+            policy_status=None if row.policy_status is None else EffectivePolicyStatus(row.policy_status),
+            display_host="" if row.display_host == row.host else row.display_host,
+        )
+
+    async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None:
+        for record in origins:
+            self._session.add(
+                OriginRow(
+                    origin_id=record.origin_id,
+                    run_id=run_id,
+                    origin_key=record.origin.key,
+                    scheme=record.origin.scheme,
+                    host=record.origin.host,
+                    port=record.origin.port,
+                    display_host=record.host_for_display,
+                    provenance=to_jsonable(record.provenance),
+                    retrieval_status=None
+                    if record.retrieval_status is None
+                    else record.retrieval_status.value,
+                    policy_status=None if record.policy_status is None else record.policy_status.value,
+                )
+            )
+        await self._session.flush()
+
+    async def get(self, origin_id: str) -> OriginRecord | None:
+        row = await self._session.get(OriginRow, origin_id)
+        return None if row is None else self._to_record(row)
+
+    async def find_by_key(self, run_id: str, origin_key: str) -> OriginRecord | None:
+        statement = select(OriginRow).where(OriginRow.run_id == run_id, OriginRow.origin_key == origin_key)
+        row = (await self._session.scalars(statement)).first()
+        return None if row is None else self._to_record(row)
+
+    async def list_for_run(
+        self, run_id: str, *, cursor: str | None = None, limit: int = 50
+    ) -> Page[OriginRecord]:
+        statement = select(OriginRow).where(OriginRow.run_id == run_id).order_by(OriginRow.origin_key)
+        if cursor is not None:
+            (last_key,) = decode_cursor(cursor, expected=1)
+            statement = statement.where(OriginRow.origin_key > last_key)
+        rows = (await self._session.scalars(statement.limit(limit + 1))).all()
+        total = await self._session.scalar(
+            select(func.count()).select_from(OriginRow).where(OriginRow.run_id == run_id)
+        )
+        page, next_cursor = _cut(rows, limit, lambda row: (row.origin_key,))
+        return Page(
+            items=tuple(self._to_record(row) for row in page),
+            next_cursor=next_cursor,
+            total=total,
+        )
+
+    async def set_statuses(
+        self,
+        origin_id: str,
+        *,
+        retrieval_status: RetrievalStatus | None = None,
+        policy_status: EffectivePolicyStatus | None = None,
+        provider: str | None = None,
+    ) -> None:
+        """Set only the axes given. ``None`` leaves an axis alone."""
+        row = await self._session.get(OriginRow, origin_id)
+        if row is None:
+            msg = f"no such origin: {origin_id}"
+            raise ConfigurationError(msg)
+        if retrieval_status is not None:
+            row.retrieval_status = retrieval_status.value
+        if policy_status is not None:
+            row.policy_status = policy_status.value
+        if provider is not None:
+            row.provider = provider
+        await self._session.flush()
+
+    async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None:
+        for host in hosts:
+            self._session.add(
+                DiscoveredHostRow(
+                    origin_id=origin_id,
+                    host=host.host,
+                    source=host.source.value,
+                    evidence=host.evidence,
+                    discovered_at=host.discovered_at,
+                    confidence=host.confidence,
+                    payload=to_jsonable(host),
+                )
+            )
+        await self._session.flush()
+
+    async def list_discovered_hosts(self, origin_id: str) -> tuple[DiscoveredHost, ...]:
+        statement = (
+            select(DiscoveredHostRow)
+            .where(DiscoveredHostRow.origin_id == origin_id)
+            .order_by(DiscoveredHostRow.host, DiscoveredHostRow.source)
+        )
+        rows = (await self._session.scalars(statement)).all()
+        return tuple(from_jsonable(DiscoveredHost, row.payload) for row in rows)
+
+    async def add_resources(self, origin_id: str, resources: Sequence[RobotsResourceRef]) -> None:
+        for index, resource in enumerate(resources):
+            self._session.add(
+                RobotsResourceRow(
+                    resource_id=f"{origin_id}-r{index}",
+                    origin_id=origin_id,
+                    url=resource.url,
+                    kind=resource.kind.value,
+                    payload=to_jsonable(resource),
+                )
+            )
+        await self._session.flush()
+
+    async def list_resources(self, origin_id: str) -> tuple[RobotsResourceRef, ...]:
+        statement = (
+            select(RobotsResourceRow)
+            .where(RobotsResourceRow.origin_id == origin_id)
+            .order_by(RobotsResourceRow.resource_id)
+        )
+        rows = (await self._session.scalars(statement)).all()
+        return tuple(from_jsonable(RobotsResourceRef, row.payload) for row in rows)
+
+
+# --------------------------------------------------------------------------- #
+# Attempts
+# --------------------------------------------------------------------------- #
+
+
+class SqlAttemptRepository:
+    """Attempts are append-only. Nothing here updates a row."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, attempt: AttemptRecord) -> None:
+        execution = attempt.execution
+        body = execution.body
+        stripped = dataclasses.replace(execution, body=None)
+
+        row = RetrievalAttemptRow(
+            attempt_id=attempt.attempt_id,
+            origin_id=attempt.origin_id,
+            resource_id=None,
+            origin_key=attempt.resource.origin.key,
+            sequence=attempt.sequence,
+            adapter=execution.adapter.value,
+            adapter_version=execution.adapter_version,
+            profile=execution.profile,
+            status=execution.status.value,
+            http_status=execution.http_status,
+            requested_url=execution.requested_url,
+            final_url=execution.final_url,
+            started_at=execution.started_at,
+            finished_at=execution.finished_at,
+            total_ms=execution.timing.total_ms,
+            redirect_count=execution.redirect_count,
+            raw_sha256=None if body is None else body.sha256,
+            error_class=execution.error_class,
+            resource=to_jsonable(attempt.resource),
+            execution=to_jsonable(stripped),
+        )
+        self._session.add(row)
+
+        for hop in execution.redirect_chain:
+            self._session.add(
+                RedirectHopRow(
+                    attempt_id=attempt.attempt_id,
+                    hop_index=hop.index,
+                    url=hop.url,
+                    status=hop.status,
+                    location=hop.location,
+                    resolved_ip=hop.resolved_ip,
+                    elapsed_ms=hop.elapsed_ms,
+                    policy_checked=hop.policy_checked,
+                    ssrf_checked=hop.ssrf_checked,
+                )
+            )
+        await self._session.flush()
+
+    async def _to_record(self, row: RetrievalAttemptRow) -> AttemptRecord:
+        execution = from_jsonable(AdapterExecution, row.execution)
+        if row.raw_sha256 is not None:
+            document = await self._session.get(RawDocumentRow, row.raw_sha256)
+            if document is not None:
+                execution = dataclasses.replace(
+                    execution,
+                    body=RawBody(
+                        content=document.content,
+                        sha256=document.sha256,
+                        truncated=document.truncated,
+                        declared_length=document.declared_length,
+                    ),
+                )
+        return AttemptRecord(
+            attempt_id=row.attempt_id,
+            origin_id=row.origin_id,
+            resource=from_jsonable(RobotsResourceRef, row.resource),
+            execution=execution,
+            sequence=row.sequence,
+        )
+
+    async def list_for_origin(self, origin_id: str) -> tuple[AttemptRecord, ...]:
+        statement = (
+            select(RetrievalAttemptRow)
+            .where(RetrievalAttemptRow.origin_id == origin_id)
+            .order_by(RetrievalAttemptRow.sequence)
+        )
+        rows = (await self._session.scalars(statement)).all()
+        return tuple([await self._to_record(row) for row in rows])
+
+    async def latest_successful(self, origin_id: str) -> AttemptRecord | None:
+        statement = (
+            select(RetrievalAttemptRow)
+            .where(
+                RetrievalAttemptRow.origin_id == origin_id,
+                RetrievalAttemptRow.status.in_(
+                    [RetrievalStatus.SUCCESS.value, RetrievalStatus.REDIRECTED_SUCCESS.value]
+                ),
+            )
+            .order_by(RetrievalAttemptRow.sequence.desc())
+        )
+        row = (await self._session.scalars(statement)).first()
+        return None if row is None else await self._to_record(row)
+
+    async def find_fresh(self, origin_key: str, *, not_older_than: datetime) -> AttemptRecord | None:
+        statement = (
+            select(RetrievalAttemptRow)
+            .where(
+                RetrievalAttemptRow.origin_key == origin_key,
+                RetrievalAttemptRow.finished_at >= not_older_than,
+                RetrievalAttemptRow.status.in_(sorted(_FRESH_STATUSES)),
+            )
+            .order_by(RetrievalAttemptRow.finished_at.desc())
+        )
+        row = (await self._session.scalars(statement)).first()
+        return None if row is None else await self._to_record(row)
+
+
+# --------------------------------------------------------------------------- #
+# Raw documents
+# --------------------------------------------------------------------------- #
+
+
+class SqlRawDocumentRepository:
+    """Content-addressed and immutable. A second ``put`` of the same bytes is a no-op."""
+
+    def __init__(self, session: AsyncSession, clock: Clock) -> None:
+        self._session = session
+        self._clock = clock
+
+    async def put(self, body: RawBody) -> str:
+        existing = await self._session.get(RawDocumentRow, body.sha256)
+        if existing is not None:
+            return existing.sha256
+        self._session.add(
+            RawDocumentRow(
+                sha256=body.sha256,
+                content=body.content,
+                byte_length=body.length,
+                truncated=body.truncated,
+                declared_length=body.declared_length,
+                first_seen_at=self._clock.now(),
+            )
+        )
+        await self._session.flush()
+        return body.sha256
+
+    async def get(self, sha256: str) -> RawBody | None:
+        row = await self._session.get(RawDocumentRow, sha256)
+        if row is None:
+            return None
+        return RawBody(
+            content=row.content,
+            sha256=row.sha256,
+            truncated=row.truncated,
+            declared_length=row.declared_length,
+        )
+
+    async def stream(self, sha256: str) -> AsyncIterator[bytes]:
+        body = await self.get(sha256)
+        if body is None:
+            return
+        for start in range(0, len(body.content), STREAM_CHUNK):
+            yield body.content[start : start + STREAM_CHUNK]
+
+
+# --------------------------------------------------------------------------- #
+# Analyses
+# --------------------------------------------------------------------------- #
+
+
+class SqlAnalysisRepository:
+    """One row per ``(document, parser version)``.
+
+    A parser fix never overwrites the analysis a report was built on: it adds a
+    row, and ``documents_needing_reparse`` finds what the new version has not
+    seen yet.
+    """
+
+    def __init__(self, session: AsyncSession, clock: Clock) -> None:
+        self._session = session
+        self._clock = clock
+
+    async def put_parse_result(self, raw_sha256: str, result: ParseResult) -> None:
+        existing = await self._session.get(ParseResultRow, (raw_sha256, result.parser_version))
+        document: dict[str, Any] = to_jsonable(result)
+        if existing is not None:
+            existing.document = document
+            existing.line_count = result.line_count
+            existing.group_count = len(result.groups)
+            existing.warning_count = len(result.warnings)
+            existing.has_managed_section = result.has_managed_section
+        else:
+            self._session.add(
+                ParseResultRow(
+                    raw_sha256=raw_sha256,
+                    parser_version=result.parser_version,
+                    created_at=self._clock.now(),
+                    document=document,
+                    line_count=result.line_count,
+                    group_count=len(result.groups),
+                    warning_count=len(result.warnings),
+                    has_managed_section=result.has_managed_section,
+                )
+            )
+        await self._session.flush()
+
+    async def get_parse_result(self, raw_sha256: str, parser_version: str) -> ParseResult | None:
+        row = await self._session.get(ParseResultRow, (raw_sha256, parser_version))
+        return None if row is None else from_jsonable(ParseResult, row.document)
+
+    async def documents_needing_reparse(self, parser_version: str, *, limit: int = 500) -> tuple[str, ...]:
+        parsed = select(ParseResultRow.raw_sha256).where(ParseResultRow.parser_version == parser_version)
+        statement = (
+            select(RawDocumentRow.sha256)
+            .where(RawDocumentRow.sha256.not_in(parsed))
+            .order_by(RawDocumentRow.first_seen_at)
+            .limit(limit)
+        )
+        return tuple((await self._session.scalars(statement)).all())
+
+
+# --------------------------------------------------------------------------- #
+# Paging helper
+# --------------------------------------------------------------------------- #
+
+
+def _cut[R](
+    rows: Sequence[R],
+    limit: int,
+    key: Callable[[R], tuple[str, ...]],
+) -> tuple[Sequence[R], str | None]:
+    """Trim the look-ahead row and build the next cursor from the last kept row.
+
+    One row beyond ``limit`` is fetched so "is there a next page?" is answered
+    by fact rather than by returning a cursor that leads nowhere.
+    """
+    if len(rows) <= limit:
+        return rows, None
+    kept = rows[:limit]
+    return kept, encode_cursor(*key(kept[-1]))

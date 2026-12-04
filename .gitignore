@@ -72,3 +72,6 @@ exports/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Alembic scratch database used when autogenerating a revision
+var/alembic_scratch.db*

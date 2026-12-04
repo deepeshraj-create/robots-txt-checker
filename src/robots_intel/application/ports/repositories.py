@@ -68,6 +68,16 @@ class OriginRecord:
     provenance: InputProvenance
     retrieval_status: RetrievalStatus | None
     policy_status: EffectivePolicyStatus | None
+    display_host: str = ""
+    """The Unicode form of an IDN host, for reports only.
+
+    ``origin.host`` is always the punycode form, because that is what goes on
+    the wire and what must be compared. Empty means the two are the same.
+    """
+
+    @property
+    def host_for_display(self) -> str:
+        return self.display_host or self.origin.host
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +104,10 @@ class RunRepository(Protocol):
         """Rejected inputs are stored with the run, never dropped."""
         ...
 
+    async def list_rejected_inputs(self, run_id: str) -> tuple[RejectedInput, ...]:
+        """Every input the run could not use, so the report can name all of them."""
+        ...
+
 
 @runtime_checkable
 class OriginRepository(Protocol):
@@ -107,9 +121,29 @@ class OriginRepository(Protocol):
         self, run_id: str, *, cursor: str | None = None, limit: int = 50
     ) -> Page[OriginRecord]: ...
 
+    async def set_statuses(
+        self,
+        origin_id: str,
+        *,
+        retrieval_status: RetrievalStatus | None = None,
+        policy_status: EffectivePolicyStatus | None = None,
+        provider: str | None = None,
+    ) -> None:
+        """Record what the retrieval concluded. Each axis is set independently.
+
+        Passing ``None`` leaves an axis alone rather than clearing it: the
+        statuses are decided by different steps at different times, and one
+        step must not erase another's conclusion.
+        """
+        ...
+
     async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None: ...
 
+    async def list_discovered_hosts(self, origin_id: str) -> tuple[DiscoveredHost, ...]: ...
+
     async def add_resources(self, origin_id: str, resources: Sequence[RobotsResourceRef]) -> None: ...
+
+    async def list_resources(self, origin_id: str) -> tuple[RobotsResourceRef, ...]: ...
 
 
 @runtime_checkable
@@ -135,8 +169,13 @@ class RawDocumentRepository(Protocol):
 
     async def get(self, sha256: str) -> RawBody | None: ...
 
-    async def stream(self, sha256: str) -> AsyncIterator[bytes]:
-        """Stream the bytes, so a large document never has to be held in memory."""
+    def stream(self, sha256: str) -> AsyncIterator[bytes]:
+        """Stream the bytes, so a large document never has to be held in memory.
+
+        A plain ``def`` returning an async iterator, not an ``async def``: the
+        implementation is an async generator, and awaiting it first would defeat
+        the point of streaming.
+        """
         ...
 
 

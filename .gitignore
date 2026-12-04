@@ -1,0 +1,74 @@
+# --- secrets ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+!tests/fixtures/**/*.crt
+!tests/fixtures/**/*.key
+credentials.json
+client_secret*.json
+service-account*.json
+cookies.json
+cookie*.jar
+secrets.*
+
+# --- python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.python-version
+
+# --- tooling caches --------------------------------------------------------
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# --- runtime data ----------------------------------------------------------
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+data/
+var/
+logs/
+*.log
+
+# --- browsers --------------------------------------------------------------
+ms-playwright/
+playwright-browsers/
+.camoufox/
+camoufox-*/
+
+# --- generated artifacts ---------------------------------------------------
+reports/out/
+benchmarks/out/
+exports/
+*.tmp
+*.temp
+*.bak
+
+# --- editors / os ----------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

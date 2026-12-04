@@ -33,7 +33,7 @@ from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, Result, select, update
+from sqlalchemy import CursorResult, Result, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from robots_intel.application.ports.jobs import (
@@ -383,3 +383,18 @@ class SqlJobQueue:
         async with self._session_factory() as session:
             row = await session.get(JobRow, job_id)
             return None if row is None else self._to_record(row)
+
+    async def stale_lease_count(self, *, now: datetime) -> int:
+        """Leases that have expired without the job finishing.
+
+        Each one is a worker that stopped mid-job. Reported by ``/readyz``
+        because a fleet that looks healthy while every lease quietly expires is
+        the failure mode this count exists to make visible.
+        """
+        async with self._session_factory() as session:
+            result = await session.execute(
+                select(func.count())
+                .select_from(JobRow)
+                .where(JobRow.state == JobState.LEASED.value, JobRow.lease_expires_at < now)
+            )
+            return int(result.scalar_one())

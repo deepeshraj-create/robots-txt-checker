@@ -1,21 +1,30 @@
 """The FastAPI application: the /api/v1 contract.
 
-Stage 3 commits the contract, not the behaviour. Every route below is declared
-with its real request and response models so ``docs/api/openapi.json`` is a
-usable specification and the API contract tests can be written against it;
-handlers return 501 until their stage implements them.
+Stage 3 commits the contract, not the behaviour: every route is declared with
+its real request and response models so ``docs/api/openapi.json`` is a usable
+specification and the contract tests can be written against it, and a handler
+returns 501 until its stage implements it.
+
+Stage 4 implements the three operational routes — ``/healthz``, ``/readyz`` and
+``/metrics`` — and introduces the lifespan that builds the composition root.
+``create_app()`` stays constructible without a database so the OpenAPI document
+can be exported offline; the container is built on startup, not at import.
 
 Errors are RFC 9457 problem+json throughout. Listings are cursor-paged.
 """
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Annotated, NoReturn
 
-from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from robots_intel.config import Settings
 from robots_intel.domain.errors import DomainError
+from robots_intel.infrastructure.observability.metrics import CONTENT_TYPE_LATEST
 from robots_intel.interfaces.api.schemas import (
     AdapterStatusOut,
     AnalysisOut,
@@ -35,6 +44,7 @@ from robots_intel.interfaces.api.schemas import (
     RunPage,
     WarningOut,
 )
+from robots_intel.interfaces.composition import Container, build_container
 
 __all__ = ["create_app"]
 
@@ -260,14 +270,33 @@ async def list_adapters(
 
 @system.get("/healthz", summary="Liveness", include_in_schema=True)
 async def healthz() -> dict[str, str]:
-    """Liveness only: the process is up. No dependency is touched."""
+    """Liveness only: the process is up. No dependency is touched.
+
+    Deliberately separate from ``/readyz``. If liveness touched the database, a
+    database blip would make an orchestrator restart every healthy instance,
+    which turns a recoverable dependency failure into an outage.
+    """
     return {"status": "ok"}
 
 
 @system.get("/readyz", response_model=ReadyzOut, summary="Readiness")
-async def readyz() -> ReadyzOut:
-    """Database reachable, migrations at head, job worker alive."""
-    _not_implemented("Stage 4")
+async def readyz(request: Request, response: Response) -> ReadyzOut:
+    """Database reachable, schema at the migration head, job worker present.
+
+    503 when not ready, so a load balancer takes the instance out rather than
+    sending it traffic it cannot serve correctly.
+    """
+    container = _container(request)
+    state = await container.readiness()
+    if not state.ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return ReadyzOut(
+        ready=state.ready,
+        database=state.database,
+        migrations_at_head=state.schema.at_head,
+        job_worker=state.job_worker,
+        warnings=state.warnings,
+    )
 
 
 @system.get(
@@ -276,9 +305,20 @@ async def readyz() -> ReadyzOut:
     response_class=PlainTextResponse,
     responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
 )
-async def metrics() -> PlainTextResponse:
-    """Prometheus text format: per-adapter attempts, successes, latency, failures."""
-    _not_implemented("Stage 4")
+async def metrics(request: Request) -> Response:
+    """Prometheus text format.
+
+    404 when metrics are switched off, rather than an empty 200 that a scraper
+    would record as a healthy target reporting nothing.
+    """
+    container = _container(request)
+    payload = container.metrics.render()
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Metrics are disabled (observability.metrics_enabled is false).",
+        )
+    return Response(content=payload, media_type=CONTENT_TYPE_LATEST)
 
 
 # --------------------------------------------------------------------------- #
@@ -286,14 +326,48 @@ async def metrics() -> PlainTextResponse:
 # --------------------------------------------------------------------------- #
 
 
-def create_app() -> FastAPI:
-    """Build the API. No side effects, so tests can mount it freely.
+def _container(request: Request) -> Container:
+    """The process container, or a 503 if the app was mounted without one.
 
-    The composition root wires settings, adapters and repositories in Stage 4;
-    this factory stays free of them so the OpenAPI document can be generated
-    without a database or a network.
+    Reached through ``app.state`` rather than a module global so two apps in one
+    test process do not share a database handle.
     """
+    container = getattr(request.app.state, "container", None)
+    if container is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The application is starting: no container is bound yet.",
+        )
+    if not isinstance(container, Container):  # pragma: no cover - defensive
+        msg = f"app.state.container is {type(container)!r}, not a Container"
+        raise TypeError(msg)
+    return container
+
+
+def create_app(*, settings: Settings | None = None, container: Container | None = None) -> FastAPI:
+    """Build the API.
+
+    Importable and constructible with no database and no network, so
+    ``scripts/export_openapi.py`` can render the specification offline. The
+    composition root is built by the lifespan on startup, or injected by a test
+    with ``container=``; either way nothing is wired at import time.
+    """
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        built = container or build_container(settings)
+        app.state.container = built
+        try:
+            yield
+        finally:
+            app.state.container = None
+            if container is None:
+                # Only dispose what this lifespan created; an injected container
+                # belongs to the caller, which may still be using it.
+                await built.aclose()
+
     app = FastAPI(
+        lifespan=lifespan,
         title="Robots.txt Intelligence Platform",
         version="0.1.0",
         summary="Retrieves and analyses robots.txt only, and diagnoses why a retrieval failed.",

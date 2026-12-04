@@ -3826,7 +3826,7 @@
     },
     "/healthz": {
       "get": {
-        "description": "Liveness only: the process is up. No dependency is touched.",
+        "description": "Liveness only: the process is up. No dependency is touched.\n\nDeliberately separate from ``/readyz``. If liveness touched the database, a\ndatabase blip would make an orchestrator restart every healthy instance,\nwhich turns a recoverable dependency failure into an outage.",
         "operationId": "healthz_healthz_get",
         "responses": {
           "200": {
@@ -3912,7 +3912,7 @@
     },
     "/metrics": {
       "get": {
-        "description": "Prometheus text format: per-adapter attempts, successes, latency, failures.",
+        "description": "Prometheus text format.\n\n404 when metrics are switched off, rather than an empty 200 that a scraper\nwould record as a healthy target reporting nothing.",
         "operationId": "metrics_metrics_get",
         "responses": {
           "200": {
@@ -3994,7 +3994,7 @@
     },
     "/readyz": {
       "get": {
-        "description": "Database reachable, migrations at head, job worker alive.",
+        "description": "Database reachable, schema at the migration head, job worker present.\n\n503 when not ready, so a load balancer takes the instance out rather than\nsending it traffic it cannot serve correctly.",
         "operationId": "readyz_readyz_get",
         "responses": {
           "200": {

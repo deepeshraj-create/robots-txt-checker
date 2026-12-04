@@ -133,7 +133,7 @@ source of truth for where the rebuild stands.
 ### Stage 4 — foundation (2026-12-04)
 
 Commits: `7e58712` persistence · `6911dde` guards and harness · `64cf6fe` metrics and
-composition root · `3a94052` CI and tooling · `2301098` ADR 0007.
+composition root · `c7ade4b` CI and tooling · `2301098` ADR 0007.
 
 | Task | Verified by |
 |---|---|

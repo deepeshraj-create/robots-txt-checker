@@ -10,6 +10,7 @@ overwriting the analysis a report was built on.
 from __future__ import annotations
 
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -54,7 +55,11 @@ from robots_intel.domain.status import (
 )
 from robots_intel.domain.urls.models import InputProvenance, RejectedInput
 from robots_intel.infrastructure.persistence.repositories import decode_cursor, encode_cursor
-from robots_intel.infrastructure.persistence.tables import RawDocumentRow, RedirectHopRow
+from robots_intel.infrastructure.persistence.tables import (
+    RawDocumentRow,
+    RedirectHopRow,
+    RetrievalAttemptRow,
+)
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
 from tests.conftest import START, FakeClock
 
@@ -761,3 +766,94 @@ async def test_a_naive_timestamp_is_refused_at_the_database_boundary(uow: SqlUni
     async with uow as work:
         with pytest.raises(StatementError, match="naive datetime"):
             await work.runs.create(run_record("run_0001", created_at=naive))
+
+
+async def test_the_scalar_projection_matches_the_evidence_document(uow: SqlUnitOfWork) -> None:
+    """Every indexed column is derived from the document, in the same
+    transaction (ADR 0007).
+
+    Attempts are immutable, which is what makes a projection safe here: there
+    is no second write that could change the document and leave a column
+    stale. This test is the check that the one write agrees with itself.
+    """
+    record = attempt_record("att_0001", "org_0001", status=RetrievalStatus.SUCCESS)
+    async with uow as work:
+        await work.runs.create(run_record("run_0001"))
+        await work.origins.add_all("run_0001", [origin_record("org_0001", "run_0001")])
+        assert record.execution.body is not None
+        await work.raw_documents.put(record.execution.body)
+        await work.attempts.add(record)
+        await work.commit()
+
+    async with uow as work:
+        row = await work.session.get(RetrievalAttemptRow, "att_0001")
+        assert row is not None
+        projected = {
+            "adapter": row.adapter,
+            "adapter_version": row.adapter_version,
+            "profile": row.profile,
+            "status": row.status,
+            "http_status": row.http_status,
+            "requested_url": row.requested_url,
+            "final_url": row.final_url,
+            "total_ms": row.total_ms,
+            "raw_sha256": row.raw_sha256,
+        }
+        document = dict(row.execution)
+
+    execution = record.execution
+    assert execution.body is not None
+    assert projected == {
+        "adapter": execution.adapter.value,
+        "adapter_version": execution.adapter_version,
+        "profile": execution.profile,
+        "status": execution.status.value,
+        "http_status": execution.http_status,
+        "requested_url": execution.requested_url,
+        "final_url": execution.final_url,
+        "total_ms": execution.timing.total_ms,
+        "raw_sha256": execution.body.sha256,
+    }
+    # The document is the authority and keeps everything the columns do not.
+    assert document["status"] == execution.status.value
+    assert document["headers"] == [list(pair) for pair in execution.headers]
+    assert "body" not in document or document["body"] is None, (
+        "the body belongs in raw_documents, keyed by digest, not inlined in the document"
+    )
+
+
+async def test_a_truncated_body_keeps_its_flag_through_a_round_trip(uow: SqlUnitOfWork) -> None:
+    """``truncated`` changes what a parse result *means*: the discarded tail
+    may have held the matching rule, so a conclusion drawn from a truncated
+    document has to be qualified. Losing the flag would turn a qualified
+    answer into a confident wrong one.
+    """
+    content = b"User-agent: *\n" + b"Disallow: /x\n" * 100
+    truncated_body = RawBody(
+        content=content,
+        sha256=hashlib.sha256(content).hexdigest(),
+        truncated=True,
+        declared_length=900_000,
+    )
+    record = attempt_record("att_0001", "org_0001")
+    record = replace(record, execution=replace(record.execution, body=truncated_body))
+
+    async with uow as work:
+        await work.runs.create(run_record("run_0001"))
+        await work.origins.add_all("run_0001", [origin_record("org_0001", "run_0001")])
+        await work.raw_documents.put(truncated_body)
+        await work.attempts.add(record)
+        await work.commit()
+
+    async with uow as work:
+        stored = (await work.attempts.list_for_origin("org_0001"))[0]
+        row = await work.session.get(RawDocumentRow, truncated_body.sha256)
+        assert row is not None
+        document_row = (row.truncated, row.declared_length, row.byte_length)
+        streamed = b"".join([chunk async for chunk in work.raw_documents.stream(truncated_body.sha256)])
+
+    assert stored.execution.body is not None
+    assert stored.execution.body.truncated is True
+    assert stored.execution.body.declared_length == 900_000
+    assert document_row == (True, 900_000, len(content))
+    assert streamed == content

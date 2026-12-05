@@ -107,6 +107,8 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
             "ladder": "which adapters were tried, skipped, and why the walk stopped",
             "analysis": "the parse, inlined; the API serves it from /analysis",
             "bots": "inlined for the same reason",
+            "catalogue_bots": "every catalogued bot under its own profile (Stage 8); the API "
+            "serves BotPolicyOut from /analysis in Stage 9",
             "notes": "what normalisation changed about the input",
             "diagnosis": "the Master Agent's diagnosis, built by the same function as the "
             "on-demand report; the API will serve it from /diagnosis (Stage 9)",
@@ -160,9 +162,12 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
         schemas.RuleOut,
         {
             "has_wildcard": "a parser fact; RuleOut carries the analysis facts "
-            "(shadowed, redundant, unreachable) that Stage 6 adds",
+            "(shadowed, redundant, unreachable) that Stage 8 adds",
             "is_anchored": "as above",
             "empty_value": "as above — and it is what makes `Disallow:` an allow",
+            "matching": "the pattern kind (prefix, wildcard, anchored); Stage 9 API",
+            "conflicts_with_lines": "Allow/Disallow pairs with the same pattern; Stage 9 API",
+            "explanation": "why the rule is live, shadowed, redundant or unreachable; Stage 9 API",
         },
     ),
     (
@@ -174,6 +179,16 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
         },
     ),
     ("origins[].analysis.warnings[]", schemas.WarningOut, {}),
+    (
+        "origins[].catalogue_bots[]",
+        schemas.BotPolicyOut,
+        {
+            "last_verified": "when the catalogue entry was checked; null while unverified",
+            "documentation_url": "the operator's page the entry should be checked against",
+            "content_signals": "the file's Content-Signal preferences beside the verdict",
+            "probe_results": "the per-path working behind the verdict, by deciding line",
+        },
+    ),
     (
         "origins[].bots[]",
         schemas.BotPolicyOut,
@@ -271,6 +286,10 @@ def test_the_pairs_table_covers_every_object_in_the_report(report: dict[str, Any
         "origins[].ladder",
         "origins[].ladder.attempts[]",
         "origins[].analysis.groups[].crawl_delay_lines[]",
+        # Stage 8: catalogue metadata and the per-bot working have no API model yet (Stage 9).
+        "bot_catalogue",
+        "origins[].catalogue_bots[].content_signals",
+        "origins[].catalogue_bots[].probe_results[]",
     }
     found: set[str] = set()
 

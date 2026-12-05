@@ -24,6 +24,8 @@ from robots_intel.application.ports.retrieval import (
 from robots_intel.application.ports.system import Clock, RateLimiter
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, RetrievalDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, SkippedAdapter
+from robots_intel.domain.bots.models import BotCatalogue, BotPolicy
+from robots_intel.domain.bots.policy import assess_bot, profile_disagreement_warning, verdict_without_rules
 from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.robots.matcher import (
@@ -37,6 +39,7 @@ from robots_intel.domain.robots.matcher import (
 )
 from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RuleMatch
 from robots_intel.domain.robots.parser import parse_robots
+from robots_intel.domain.robots.rules import RulesReport, analyse_rules
 from robots_intel.domain.status import (
     BotVerdict,
     ContentValidity,
@@ -70,6 +73,10 @@ class AnalysisOptions:
     timeout_seconds: float = 20.0
     max_bytes: int = 512 * 1024
     max_redirects: int = 5
+    catalogue: BotCatalogue | None = None
+    """The bot catalogue (Stage 8, ADR 0020). ``None`` reports no catalogued bots."""
+    compare_profiles: bool = True
+    """Report where another parser profile would reach a different verdict for a catalogued bot."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +130,15 @@ class OriginAnalysis:
     stop_reason: str = ""
     """Why the ladder stopped, in words a report can print."""
 
+    rules: RulesReport | None = None
+    """Per-rule analysis under ``options.profile`` (Stage 8); ``None`` when nothing was parsed."""
+
+    bots: tuple[BotPolicy, ...] = field(default_factory=tuple)
+    """Every catalogued bot's policy, each under its own profile (Stage 8)."""
+
+    analysis_warnings: tuple[AnalysisWarning, ...] = field(default_factory=tuple)
+    """Warnings from the analysis rather than the parse: dead rules, profile disagreements."""
+
     diagnosis: RetrievalDiagnosis | None = None
     """The Master Agent's diagnosis of this retrieval (Stage 6e).
 
@@ -137,7 +153,11 @@ class OriginAnalysis:
 
     @property
     def warnings(self) -> tuple[AnalysisWarning, ...]:
-        return self.parse.warnings if self.parse is not None else ()
+        """The parser's warnings, then the analysis's, in line order (whole-file warnings first)."""
+        parsed = self.parse.warnings if self.parse is not None else ()
+        if not self.analysis_warnings:
+            return parsed
+        return tuple(sorted((*parsed, *self.analysis_warnings), key=lambda w: w.line or 0))
 
     @property
     def readable(self) -> bool:
@@ -243,6 +263,22 @@ def interpret_execution(
     policy_status = effective_policy(execution.status, execution.http_status)
     parse = _parse_if_usable(resource, execution)
     agents = tuple(_assess(parse, token, options, policy_status) for token in options.agents)
+    rules = analyse_rules(parse, profile=options.profile) if parse is not None else None
+    bots = (
+        tuple(
+            assess_bot(
+                parse,
+                bot,
+                probe_paths=options.probe_paths,
+                policy_status=policy_status,
+                compare_profiles=options.compare_profiles,
+            )
+            for bot in options.catalogue.entries
+        )
+        if options.catalogue is not None
+        else ()
+    )
+    split = profile_disagreement_warning(bots)
     return OriginAnalysis(
         resource=resource,
         execution=execution,
@@ -251,6 +287,9 @@ def interpret_execution(
         content_validity=execution.validation.validity if execution.validation else None,
         parse=parse,
         agents=agents,
+        rules=rules,
+        bots=bots,
+        analysis_warnings=(*(rules.warnings if rules else ()), *((split,) if split else ())),
         correlation_id=correlation_id,
         notes=resource.notes,
     )
@@ -306,7 +345,7 @@ def _assess(
                 matched_token=None,
                 profile=options.profile,
             ),
-            verdict=_verdict_without_rules(policy_status),
+            verdict=verdict_without_rules(policy_status),
             matches=(),
             crawl_delay_seconds=None,
             named_in_file=False,
@@ -327,19 +366,3 @@ def _assess(
 def _match(selection: GroupSelection, probe: str) -> RuleMatch:
     path, separator, query = probe.partition("?")
     return match_path(selection, path, query if separator else "")
-
-
-def _verdict_without_rules(policy_status: EffectivePolicyStatus) -> BotVerdict:
-    """The verdict when no rules could be read.
-
-    ``FULL_ALLOW`` means the origin answered that there is no robots.txt, which
-    really is permission; ``FULL_DISALLOW`` means it was unreachable, which RFC
-    9309 section 2.3.1.4 says to treat as a complete disallow. Anything else —
-    a challenge, a refusal, a rate limit, a body that was not a robots.txt — is
-    ``UNKNOWN``, and the taxonomy says that is never to be shown as permission.
-    """
-    if policy_status is EffectivePolicyStatus.FULL_ALLOW:
-        return BotVerdict.ALLOWED
-    if policy_status is EffectivePolicyStatus.FULL_DISALLOW:
-        return BotVerdict.FULLY_BLOCKED
-    return BotVerdict.UNKNOWN

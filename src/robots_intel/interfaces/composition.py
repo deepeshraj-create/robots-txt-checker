@@ -30,7 +30,9 @@ from robots_intel.application.use_cases.history_changes import ExplainHistory
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
+from robots_intel.domain.bots.models import BotCatalogue
 from robots_intel.domain.status import ParserProfile
+from robots_intel.infrastructure.bots.catalogue import load_catalogue
 from robots_intel.infrastructure.discovery.client import EvidenceClient
 from robots_intel.infrastructure.discovery.sources import (
     CertificateTransparencySource,
@@ -122,6 +124,7 @@ class Container:
     _ip_intelligence: IpIntelligence | None = field(default=None, repr=False)
     _evidence_client: EvidenceClient | None = field(default=None, repr=False)
     _history_client: EvidenceClient | None = field(default=None, repr=False)
+    _catalogue: BotCatalogue | None = field(default=None, repr=False)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -369,6 +372,12 @@ class Container:
             common_crawl_index=discovery.common_crawl_index,
         )
 
+    def bot_catalogue(self) -> BotCatalogue:
+        """Loaded once, strictly (ADR 0020): a bad catalogue refuses to start a run."""
+        if self._catalogue is None:
+            self._catalogue = load_catalogue(self.settings.analysis.bots_catalogue_path)
+        return self._catalogue
+
     def analysis_options(
         self,
         *,
@@ -393,6 +402,8 @@ class Container:
             timeout_seconds=retrieval.timeout_seconds,
             max_bytes=retrieval.max_bytes,
             max_redirects=retrieval.max_redirects,
+            catalogue=self.bot_catalogue(),
+            compare_profiles=analysis.report_profile_disagreements,
         )
 
     async def readiness(self) -> Readiness:

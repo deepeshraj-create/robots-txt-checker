@@ -49,6 +49,7 @@ from robots_intel.application.use_cases.discover_hosts import (
     DiscoveryOutcome,
 )
 from robots_intel.application.use_cases.history_changes import ExplainHistory, HistoryChanges
+from robots_intel.domain.bots.models import BotCatalogue
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.status import ResourceKind, RunState
 from robots_intel.domain.urls.models import InputProvenance
@@ -73,6 +74,8 @@ class RunResult:
     """Input origin key to what the archives held (Stage 7e, ADR 0019). Empty when off."""
     history_changes: dict[str, HistoryChanges] = field(default_factory=dict)
     """Input origin key to the diffs and per-bot timeline, live result last. Empty when off."""
+    catalogue: BotCatalogue | None = None
+    """The bot catalogue every origin's ``bots`` were judged against (Stage 8, ADR 0020)."""
 
     @property
     def inputs(self) -> tuple[OriginAnalysis, ...]:
@@ -168,6 +171,7 @@ class AnalyseRun:
             discovery=outcomes if discovery.enabled else {},
             history=histories,
             history_changes=changes,
+            catalogue=options.catalogue,
         )
 
     async def _history(
@@ -328,6 +332,10 @@ def _serialise(options: AnalysisOptions) -> str:
             "timeout_seconds": options.timeout_seconds,
             "max_bytes": options.max_bytes,
             "max_redirects": options.max_redirects,
+            "bot_catalogue": (
+                f"{options.catalogue.source}@{options.catalogue.version}" if options.catalogue else None
+            ),
+            "compare_profiles": options.compare_profiles,
         },
         sort_keys=True,
     )

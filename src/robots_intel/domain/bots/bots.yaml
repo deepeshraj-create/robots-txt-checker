@@ -1,0 +1,225 @@
+# The bot catalogue (brief §7.5, ADR 0020). Data, not code: a new product token is
+# an edit here, never a release.
+#
+# VERIFICATION STATE — read before trusting any entry.
+# Every entry is `verified: false` with `last_verified: null`. The tokens, operators,
+# purposes and documentation URLs were written from the maintainer's knowledge on
+# 2026-12-05 and have NOT been checked against each operator's documentation. Reports
+# show these entries as unverified. To verify one: read its documentation page, then
+# set `verified: true` and `last_verified` to that date.
+#
+# `profile` is the parser that reads robots.txt for that bot. Only Google, Bing and
+# Yandex have a profile of their own; every other bot is judged under rfc9309.
+# `honours_crawl_delay` is true/false only where the operator is believed to document
+# it, and null where unknown. It is unverified like everything else here.
+
+version: "2026-12-05.1"
+
+bots:
+  - token: Googlebot
+    name: Googlebot
+    operator: Google
+    purpose: search
+    documentation_url: https://developers.google.com/search/docs/crawling-indexing/googlebot
+    profile: google
+    honours_crawl_delay: false
+    verified: false
+    last_verified: null
+    notes: Google documents that it ignores Crawl-delay.
+
+  - token: Google-Extended
+    name: Google-Extended
+    operator: Google
+    purpose: ai-training
+    documentation_url: https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers
+    profile: google
+    honours_crawl_delay: false
+    verified: false
+    last_verified: null
+    notes: A control token, not a separate crawler; it does not fall back to the Googlebot group.
+
+  - token: Bingbot
+    name: Bingbot
+    operator: Microsoft
+    purpose: search
+    documentation_url: https://www.bing.com/webmasters/help/which-crawlers-does-bing-use-8c184ec0
+    profile: bing
+    honours_crawl_delay: true
+    verified: false
+    last_verified: null
+
+  - token: GPTBot
+    name: GPTBot
+    operator: OpenAI
+    purpose: ai-training
+    documentation_url: https://platform.openai.com/docs/bots
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: OAI-SearchBot
+    name: OAI-SearchBot
+    operator: OpenAI
+    purpose: ai-search
+    documentation_url: https://platform.openai.com/docs/bots
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: ChatGPT-User
+    name: ChatGPT-User
+    operator: OpenAI
+    purpose: ai-assistant
+    documentation_url: https://platform.openai.com/docs/bots
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: Fetches on a user's request; operators have said user-initiated fetches may not apply robots.txt.
+
+  - token: ClaudeBot
+    name: ClaudeBot
+    operator: Anthropic
+    purpose: ai-training
+    documentation_url: https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: Claude-User
+    name: Claude-User
+    operator: Anthropic
+    purpose: ai-assistant
+    documentation_url: https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: Claude-SearchBot
+    name: Claude-SearchBot
+    operator: Anthropic
+    purpose: ai-search
+    documentation_url: https://support.anthropic.com/en/articles/8896518-does-anthropic-crawl-data-from-the-web-and-how-can-site-owners-block-the-crawler
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: PerplexityBot
+    name: PerplexityBot
+    operator: Perplexity
+    purpose: ai-search
+    documentation_url: https://docs.perplexity.ai/guides/bots
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: Perplexity-User
+    name: Perplexity-User
+    operator: Perplexity
+    purpose: ai-assistant
+    documentation_url: https://docs.perplexity.ai/guides/bots
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: Amazonbot
+    name: Amazonbot
+    operator: Amazon
+    purpose: other
+    documentation_url: https://developer.amazon.com/amazonbot
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: Purpose recorded as "other" because it was not checked which of search or AI use applies.
+
+  - token: Applebot
+    name: Applebot
+    operator: Apple
+    purpose: search
+    documentation_url: https://support.apple.com/en-us/119829
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: Applebot-Extended
+    name: Applebot-Extended
+    operator: Apple
+    purpose: ai-training
+    documentation_url: https://support.apple.com/en-us/119829
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: A control token for training use; it does not crawl on its own.
+
+  - token: Bytespider
+    name: Bytespider
+    operator: ByteDance
+    purpose: ai-training
+    documentation_url: null
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: No operator documentation page is known to the maintainer.
+
+  - token: Meta-ExternalAgent
+    name: Meta-ExternalAgent
+    operator: Meta
+    purpose: ai-training
+    documentation_url: https://developers.facebook.com/docs/sharing/webmasters/web-crawlers
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: CCBot
+    name: CCBot
+    operator: Common Crawl
+    purpose: archive
+    documentation_url: https://commoncrawl.org/ccbot
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: Its open dataset is widely used to train AI models.
+
+  - token: YandexBot
+    name: YandexBot
+    operator: Yandex
+    purpose: search
+    documentation_url: https://yandex.com/support/webmaster/robot-workings/check-yandex-robots.html
+    profile: yandex
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+    notes: Yandex is believed to have stopped reading Crawl-delay in favour of a webmaster setting; unverified.
+
+  - token: Baiduspider
+    name: Baiduspider
+    operator: Baidu
+    purpose: search
+    documentation_url: https://www.baidu.com/search/robots_english.html
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null
+
+  - token: DuckDuckBot
+    name: DuckDuckBot
+    operator: DuckDuckGo
+    purpose: search
+    documentation_url: https://duckduckgo.com/duckduckgo-help-pages/results/duckduckbot
+    profile: rfc9309
+    honours_crawl_delay: null
+    verified: false
+    last_verified: null

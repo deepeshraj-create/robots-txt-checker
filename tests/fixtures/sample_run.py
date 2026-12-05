@@ -30,6 +30,7 @@ from robots_intel.application.use_cases.analyse_origin import (
 from robots_intel.application.use_cases.analyse_run import RunResult
 from robots_intel.domain.robots.validation import classify_content
 from robots_intel.domain.status import AdapterName, RetrievalStatus, RunState
+from robots_intel.infrastructure.bots.catalogue import load_catalogue
 
 ROBOTS_BYTES = b"""# a sample file
 User-agent: *
@@ -119,7 +120,7 @@ def sample_execution(*, with_redirect: bool = True) -> AdapterExecution:
 
 
 def sample_options() -> AnalysisOptions:
-    return AnalysisOptions(agents=AGENTS, probe_paths=PROBE_PATHS)
+    return AnalysisOptions(agents=AGENTS, probe_paths=PROBE_PATHS, catalogue=load_catalogue())
 
 
 def sample_analysis() -> OriginAnalysis:
@@ -154,6 +155,7 @@ def sample_run() -> RunResult:
         analyses=(analysis,),
         plan=plan,
         origin_ids={analysis.resource.origin.key: "org_0001"},
+        catalogue=sample_options().catalogue,
     )
 
 

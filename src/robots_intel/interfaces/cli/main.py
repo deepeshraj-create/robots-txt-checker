@@ -392,6 +392,22 @@ def _history_options(args: argparse.Namespace, container: Container) -> HistoryO
     return replace(configured, enabled=True, wayback="wayback" in archives, common_crawl="cc" in archives)
 
 
+def _print_catalogue(analysis: OriginAnalysis, stream: TextIO) -> None:
+    """The catalogued bots grouped by verdict: names for any restriction, a count for the rest."""
+    if not analysis.bots:
+        return
+    by_verdict: dict[str, list[str]] = {}
+    for policy in analysis.bots:
+        by_verdict.setdefault(str(policy.verdict), []).append(policy.bot.token)
+    parts = []
+    for verdict, tokens in sorted(by_verdict.items()):
+        named = ", ".join(tokens)
+        parts.append(f"{verdict} {len(tokens)}" if verdict == "allowed" else f"{verdict}: {named}")
+    unverified = sum(1 for policy in analysis.bots if not policy.bot.verified)
+    note = f", {unverified} entries unverified" if unverified else ""
+    print(f"      catalogue ({len(analysis.bots)} bots{note}): {'; '.join(parts)}", file=stream)
+
+
 def _print_history(outcome: HistoryOutcome | None, changes: HistoryChanges | None, stream: TextIO) -> None:
     if outcome is None or (outcome.status is HistoricalStatus.NOT_REQUESTED and not outcome.archives):
         return
@@ -490,6 +506,7 @@ def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
         for warning in analysis.warnings:
             where = f"line {warning.line}" if warning.line is not None else "file"
             print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
+        _print_catalogue(analysis, stream)
         _print_diagnosis(analysis, stream)
         _print_discovery(result.discovery.get(analysis.resource.origin.key), stream)
         key = analysis.resource.origin.key

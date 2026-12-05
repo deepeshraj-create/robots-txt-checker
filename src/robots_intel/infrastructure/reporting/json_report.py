@@ -31,13 +31,16 @@ from robots_intel.application.use_cases.analyse_run import RunResult
 from robots_intel.application.use_cases.collect_history import HistoryOutcome
 from robots_intel.application.use_cases.discover_hosts import DiscoveryOutcome
 from robots_intel.application.use_cases.history_changes import HistoryChanges
+from robots_intel.domain.bots.models import BotCatalogue, BotPolicy
 from robots_intel.domain.origins.models import DiscoveredHost
-from robots_intel.domain.robots.models import EncodingReport, ParseResult
+from robots_intel.domain.robots.models import EncodingReport, ParseResult, RobotsRule
+from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
 
 __all__ = ["LIMITS_NOTE", "REPORT_VERSION", "build_report", "render_json"]
 
-REPORT_VERSION: Final = "1.0.0"
+REPORT_VERSION: Final = "1.1.0"
+"""1.1.0 (Stage 8): per-rule analysis on each rule, ``catalogue_bots``, ``bot_catalogue``."""
 SCHEMA_VERSION: Final = "1.0.0"
 """Kept equal to ``interfaces.api.schemas.SCHEMA_VERSION`` by a test.
 
@@ -105,6 +108,7 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
                 for provenance, origin in result.plan.duplicates
             ],
         },
+        "bot_catalogue": _catalogue(result.catalogue),
         "origins": [
             _origin(
                 analysis,
@@ -142,8 +146,9 @@ def _origin(
         "rules_were_read": analysis.readable,
         "retrieval": _retrieval(analysis.execution),
         "ladder": _ladder(analysis),
-        "analysis": _analysis(analysis.parse),
+        "analysis": _analysis(analysis.parse, analysis),
         "bots": [_bot(agent, analysis) for agent in analysis.agents],
+        "catalogue_bots": [_catalogue_bot(policy, analysis) for policy in analysis.bots],
         "notes": list(analysis.notes),
         "diagnosis": diagnosis_document(analysis.diagnosis) if analysis.diagnosis is not None else None,
         "discovered_from": _discovered_host(analysis.resource.discovered_from)
@@ -377,7 +382,81 @@ def _retrieval(execution: AdapterExecution) -> dict[str, Any]:
     }
 
 
-def _analysis(parse: ParseResult | None) -> dict[str, Any] | None:
+def _catalogue(catalogue: BotCatalogue | None) -> dict[str, Any] | None:
+    """Which catalogue judged the bots, and how much of it is unverified."""
+    if catalogue is None:
+        return None
+    return {
+        "source": catalogue.source,
+        "version": catalogue.version,
+        "entries": len(catalogue.entries),
+        "unverified": [entry.token for entry in catalogue.unverified],
+        "note": "An unverified entry's operator, purpose and documentation were not checked "
+        "against the operator's own page; its verdict is still computed from the file.",
+    }
+
+
+def _catalogue_bot(policy: BotPolicy, analysis: OriginAnalysis) -> dict[str, Any]:
+    """One catalogued bot, in ``BotPolicyOut``'s names, judged under its own profile."""
+    bot = policy.bot
+    return {
+        "token": bot.token,
+        "name": bot.name,
+        "operator": bot.operator,
+        "purpose": str(bot.purpose),
+        "verified": bot.verified,
+        "last_verified": bot.last_verified.isoformat() if bot.last_verified else None,
+        "documentation_url": bot.documentation_url,
+        "verdict": str(policy.verdict),
+        "policy_status": str(analysis.policy_status),
+        "named_in_file": policy.named_in_file,
+        "group_source": policy.selection.source,
+        "group_lines": list(policy.selection.group_lines),
+        "explanation": policy.selection.explanation,
+        "effective_crawl_delay": policy.effective_crawl_delay,
+        "crawl_delay_honoured": policy.crawl_delay_honoured_by_bot,
+        "profile_used": str(policy.profile_used),
+        "profile_disagreements": list(policy.profile_disagreements),
+        "content_signals": {
+            "search": str(policy.content_signals.search),
+            "ai_input": str(policy.content_signals.ai_input),
+            "ai_train": str(policy.content_signals.ai_train),
+        },
+        "probe_results": [
+            {
+                "path": match.path,
+                "allowed": match.allowed,
+                "deciding_line": match.deciding_rule.line if match.deciding_rule else None,
+            }
+            for match in policy.probe_results
+        ],
+    }
+
+
+def _rule(rule: RobotsRule, rules: RulesReport | None) -> dict[str, Any]:
+    analysed = rules.for_line(rule.line) if rules is not None else None
+    return {
+        "line": rule.line,
+        "allow": rule.allow,
+        "pattern": rule.pattern,
+        "normalized_pattern": rule.normalized_pattern,
+        "specificity": rule.specificity,
+        "has_wildcard": rule.has_wildcard,
+        "is_anchored": rule.is_anchored,
+        "empty_value": rule.empty_value,
+        "meaning": analysed.meaning if analysed else "",
+        "matching": analysed.matching if analysed else "",
+        "applies_to": list(analysed.applies_to) if analysed else [],
+        "beaten_by_line": analysed.beaten_by.line if analysed and analysed.beaten_by else None,
+        "shadowed": bool(analysed and analysed.shadowed),
+        "redundant": bool(analysed and analysed.redundant),
+        "unreachable": bool(analysed and analysed.unreachable),
+        "conflicts_with_lines": [other.line for other in analysed.conflicts_with] if analysed else [],
+        "explanation": analysed.explanation if analysed else "",
+    }
+
+
+def _analysis(parse: ParseResult | None, origin: OriginAnalysis | None = None) -> dict[str, Any] | None:
     """The parse, or ``None`` when no rules were read.
 
     ``None`` rather than an empty analysis object: an empty ``groups`` list
@@ -387,6 +466,7 @@ def _analysis(parse: ParseResult | None) -> dict[str, Any] | None:
     """
     if parse is None:
         return None
+    rules = origin.rules if origin is not None else None
     return {
         "parser_version": parse.parser_version,
         "encoding": _encoding(parse.encoding),
@@ -411,24 +491,18 @@ def _analysis(parse: ParseResult | None) -> dict[str, Any] | None:
                 "tokens": list(group.tokens),
                 "merged_from": list(group.merged_from),
                 "crawl_delay_lines": [{"line": line, "value": value} for line, value in group.crawl_delays],
-                "rules": [
-                    {
-                        "line": rule.line,
-                        "allow": rule.allow,
-                        "pattern": rule.pattern,
-                        "normalized_pattern": rule.normalized_pattern,
-                        "specificity": rule.specificity,
-                        "has_wildcard": rule.has_wildcard,
-                        "is_anchored": rule.is_anchored,
-                        "empty_value": rule.empty_value,
-                    }
-                    for rule in group.rules
-                ],
+                "rules": [_rule(rule, rules) for rule in group.rules],
             }
             for group in parse.groups
         ],
         "rules_outside_group": [
-            {"line": rule.line, "allow": rule.allow, "pattern": rule.pattern}
+            {
+                "line": rule.line,
+                "allow": rule.allow,
+                "pattern": rule.pattern,
+                "unreachable": True,
+                "explanation": "before any User-agent line: applies to no crawler",
+            }
             for rule in parse.rules_outside_group
         ],
         "sitemaps": [
@@ -455,7 +529,7 @@ def _analysis(parse: ParseResult | None) -> dict[str, Any] | None:
                 "line": warning.line,
                 "lines": list(warning.lines),
             }
-            for warning in parse.warnings
+            for warning in (origin.warnings if origin is not None else parse.warnings)
         ],
         "cloudflare_managed_lines": list(parse.cloudflare_managed_lines),
     }

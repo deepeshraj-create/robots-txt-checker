@@ -35,6 +35,8 @@ class BotDefinition:
     verified: bool = True
     aliases: tuple[str, ...] = field(default_factory=tuple)
     notes: str = ""
+    honours_crawl_delay: bool | None = None
+    """``True`` or ``False`` only where the operator documents it; ``None`` when undocumented."""
 
     @property
     def match_token(self) -> str:

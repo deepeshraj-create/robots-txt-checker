@@ -140,6 +140,17 @@ The planned targets in the table above (`application/diagnostics/`, `domain/diag
 | `patternCache`, a module-level map cleared at 20,000 entries (R-02) | no module-level mutable state in `domain/robots` or `domain/diagnostics`, asserted by an AST scan | `tests/unit/test_no_global_state.py` |
 | patch proposals may target any path | only this tree's `src/robots_intel/`, `tests/`, `docs/`, `alembic/`; never the legacy repository; a human approves | `domain/diagnostics/defects.py` |
 
+### Departures recorded at Stage 7a
+
+[ADR 0015](adr/0015-discovery-from-evidence-and-the-stage-7-plan.md). The legacy tree has no
+discovery module; its only host evidence is `archive.js` `archiveHosts`.
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| `archiveHosts` takes the site's host and a redirect target whose path is a robots.txt, at most two, for an archive lookup | redirect targets are one of three evidence sources (with `Sitemap:` and `Host:` lines); every host keeps its evidence line and a confidence; capped and one hop | `domain/origins/discovery.py` |
+| no variants | scheme, www and default-port variants, each a configured switch, never combined | `domain/origins/discovery.py` `variants_for` |
+| no record of robots.txt files below the root | recorded as `non_standard_candidate` resources when evidence mentions them; never fetched | `domain/origins/discovery.py` `non_standard_candidates` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

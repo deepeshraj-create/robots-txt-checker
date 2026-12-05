@@ -110,6 +110,9 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
             "notes": "what normalisation changed about the input",
             "diagnosis": "the Master Agent's diagnosis, built by the same function as the "
             "on-demand report; the API will serve it from /diagnosis (Stage 9)",
+            "discovered_from": "the evidenced host an additional origin came from (Stage 7a); "
+            "the API will serve discovery evidence in Stage 9",
+            "discovery": "what discovery found for this origin (Stage 7a); Stage 9 API",
             "limits_note": "carried per origin, as AnalysisOut carries it",
         },
     ),

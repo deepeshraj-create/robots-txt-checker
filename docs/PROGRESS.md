@@ -7,11 +7,12 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 6 **complete** — 6e and Gate 6 passed (2026-12-05), awaiting review.
-- **Next step:** review Gate 6, then Stage 7 (discovery + history). The capability ledger covers
-  every audited id except R-10, which belongs to the Stage 10 benchmark. Carried forward: the
-  breaker wiring (open issue 26) and the run-level concurrency settings (27) to Stage 9, the API's
-  diagnosis and `ladder` projections (issue 18, `docs/LIMITATIONS.md` §2.6, §2.16) to Stage 9.
+- **Current stage:** Stage 7 in flight — **7a complete** (2026-12-05): variants and discovery from
+  evidence already held. Gate 6 is still awaiting review; the user asked for Stage 7 to start.
+- **Next step:** Stage 7b — Certificate Transparency and the Common Crawl URL index (and passive
+  DNS behind a key) as `HostDiscoverySource` adapters with recorded cassettes. Needs a decision
+  first: whether cassettes may be recorded from live services on this machine (ADR 0015 plan).
+  Then 7c history, 7d diffs and timeline, 7e wiring and Gate 7.
 
 ---
 
@@ -26,7 +27,7 @@ source of truth for where the rebuild stands.
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | ⬜ not started |
+| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts) complete; 7b–7e to go |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
@@ -469,6 +470,38 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 7a — variants and discovery from evidence already held (2026-12-05)
+
+Decisions: [ADR 0015](adr/0015-discovery-from-evidence-and-the-stage-7-plan.md), which also plans
+7b–7e.
+
+| # | Task | Verified by |
+|---|---|---|
+| 7a.1 | **Domain.** `domain/origins/discovery.py`: configured variants (scheme, www, default port; never combined); hosts from `Sitemap:`/`Host:` lines and redirect targets, each with its evidence line and a same-site confidence; non-standard candidates (`/shop/robots.txt`) from values, comments and redirects; a deterministic, capped, thresholded one-hop plan. No request is made or makeable. | `uv run pytest tests/unit/test_discovery_evidence.py -q` → **53 passed**, including the Hypothesis property that the discovered set equals the named set |
+| 7a.2 | **Use case and run.** `discover_from_evidence`; `AnalyseRun` analyses inputs first, then planned additional origins once each, with no further discovery (one hop); skips origins already input, planned or delivered by a redirect; run state and CLI exit code judge inputs only. | `uv run pytest tests/integration/test_discovery_run.py -q` → **6 passed** |
+| 7a.3 | **Persistence.** Discovered hosts, candidates (as `non_standard_candidate` resources) and `discovery_status` stored with the origin; additional origins carry `discovery` provenance and `discovered_from`. | same file, `test_discovery_is_persisted_with_the_origin` |
+| 7a.4 | **Scope.** With the threshold at zero, only `/robots.txt` is requested; the sitemap and the candidate never; additional origins plan nothing. | `uv run pytest tests/nocrawl/test_discovery_scope.py -q` → **2 passed** |
+| 7a.5 | **Report and CLI.** `origins[].discovery` and `origins[].discovered_from`; `robots-intel analyse --discover` and `--variant http|www|port`. | `uv run pytest tests/e2e/test_cli_analyse.py -q` → **30 passed** |
+| 7a.6 | **Honest switches.** `discovery.certificate_transparency`, `passive_dns`, `common_crawl_index` and `history.enabled` are not implemented yet; turning one on now produces a startup warning instead of silence. | `test_an_unbuilt_discovery_or_history_switch_is_warned_about_not_silently_ignored` |
+
+#### Gate 7a — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2678 passed, 2 skipped, 83 deselected** in 343.32s; **Total coverage: 92.73%** (before the startup-warning test was added) |
+| `uv run pytest -q` (final tree) | **2679 passed, 2 skipped, 83 deselected** in 147.62s |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run pytest -m nocrawl -q` | **490 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 201 files already formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 173 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (no API change) |
+
+New modules' coverage: `domain/origins/discovery.py` 98%, `discover_hosts.py` 92%, `analyse_run.py`
+97%. No external service was contacted in 7a, so the Gate 7 cassette requirement starts with 7b.
+The aiosqlite thread-exception flake (open issue 28) did not recur in either run.
+
 ### Stage 6e — root cause, recovery and the wired Master Agent (2026-12-05)
 
 Decisions: [ADR 0014](adr/0014-root-cause-recovery-and-the-wired-master-agent.md).
@@ -833,6 +866,12 @@ and has no caller yet.
 | 58 | IP intelligence asks about an operator-configured egress address; never discovered, private addresses never looked up | ADR 0014 §8 |
 | 59 | Diagnosis reports are recomputed on demand and never make a request | ADR 0014 §10 |
 | 60 | The breaker stays unwired until the concurrent worker (Stage 9) | ADR 0014 §12, open issue 26 |
+| 61 | Hosts are discovered only from evidence naming them; variants are configured switches, never combined | [ADR 0015](adr/0015-discovery-from-evidence-and-the-stage-7-plan.md) §1–2 |
+| 62 | Discovery confidence means "same site"; related = shared site root, approximated without the Public Suffix List | ADR 0015 §3 |
+| 63 | Every evidenced host is recorded; only those at or above `discovery.analyse_threshold` (0.5) are analysed, up to the cap | ADR 0015 §4 |
+| 64 | Discovery is one hop: additional origins are analysed and their evidence is not followed | ADR 0015 §5 |
+| 65 | Non-standard candidates are recorded as resources and never fetched | ADR 0015 §7 |
+| 66 | Run state and CLI exit code are judged on input origins only | ADR 0015 §8 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---

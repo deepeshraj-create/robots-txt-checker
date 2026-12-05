@@ -40,7 +40,7 @@ from robots_intel.application.ports.system import Clock
 from robots_intel.domain.errors import ConfigurationError
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
 from robots_intel.domain.robots.models import ParseResult
-from robots_intel.domain.status import EffectivePolicyStatus, RetrievalStatus, RunState
+from robots_intel.domain.status import DiscoveryStatus, EffectivePolicyStatus, RetrievalStatus, RunState
 from robots_intel.domain.urls.models import InputProvenance, RejectedInput
 from robots_intel.infrastructure.persistence.codec import from_jsonable, to_jsonable
 from robots_intel.infrastructure.persistence.tables import (
@@ -234,6 +234,7 @@ class SqlOriginRepository:
             retrieval_status=None if row.retrieval_status is None else RetrievalStatus(row.retrieval_status),
             policy_status=None if row.policy_status is None else EffectivePolicyStatus(row.policy_status),
             display_host="" if row.display_host == row.host else row.display_host,
+            discovery_status=DiscoveryStatus(row.discovery_status),
         )
 
     async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None:
@@ -290,6 +291,7 @@ class SqlOriginRepository:
         retrieval_status: RetrievalStatus | None = None,
         policy_status: EffectivePolicyStatus | None = None,
         provider: str | None = None,
+        discovery_status: DiscoveryStatus | None = None,
     ) -> None:
         """Set only the axes given. ``None`` leaves an axis alone."""
         row = await self._session.get(OriginRow, origin_id)
@@ -302,6 +304,8 @@ class SqlOriginRepository:
             row.policy_status = policy_status.value
         if provider is not None:
             row.provider = provider
+        if discovery_status is not None:
+            row.discovery_status = discovery_status.value
         await self._session.flush()
 
     async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None:

@@ -24,6 +24,7 @@ import argparse
 import asyncio
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Final, TextIO
@@ -31,9 +32,10 @@ from typing import Final, TextIO
 from robots_intel.application.inputs import InputPlan, plan_origins
 from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
+from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions, DiscoveryOutcome
 from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
-from robots_intel.domain.status import AdapterName, ParserProfile
+from robots_intel.domain.status import AdapterName, DiscoveryStatus, ParserProfile
 from robots_intel.infrastructure.reporting.json_report import render_json
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.infrastructure.retrieval.browser_selftest import run_browser_selftest
@@ -42,6 +44,7 @@ from robots_intel.interfaces.composition import Container, build_container
 __all__ = ["build_parser", "main"]
 
 EXTRA_ADAPTERS: Final = ("curl_cffi", "playwright", "camoufox")
+VARIANTS: Final = ("http", "www", "port")
 """The rungs above plain HTTP, each off unless the configuration enables it."""
 
 EXIT_OK: Final = 0
@@ -124,6 +127,24 @@ def build_parser() -> argparse.ArgumentParser:
             "enable an extra rung of the retrieval ladder. Repeatable. The ladder escalates "
             "only when the server gave no answer at all, and never after a refusal."
         ),
+    )
+
+    analyse.add_argument(
+        "--discover",
+        action="store_true",
+        help=(
+            "record hosts named by Sitemap:/Host: lines and redirects, and analyse the root "
+            "robots.txt of those at or above the confidence threshold. One hop; nothing else "
+            "is requested."
+        ),
+    )
+    analyse.add_argument(
+        "--variant",
+        action="append",
+        choices=list(VARIANTS),
+        default=None,
+        metavar="KIND",
+        help="also analyse a configured variant: http (the other scheme), www, port. Repeatable.",
     )
 
     sub.add_parser("version", help="print the version and the configured User-Agent")
@@ -284,6 +305,7 @@ async def _analyse(args: argparse.Namespace, settings: Settings) -> int:
                 probe_paths=tuple(args.path) if args.path else None,
                 profile=ParserProfile(args.profile) if args.profile else None,
             ),
+            discovery=_discovery_options(args, container),
         )
     except DomainError as error:
         print(f"the run stopped: {error}", file=sys.stderr)
@@ -293,7 +315,22 @@ async def _analyse(args: argparse.Namespace, settings: Settings) -> int:
 
     _write_report(args, result, container)
     _print_summary(result, to_stderr=args.output == "-")
-    return EXIT_OK if all(analysis.readable for analysis in result.analyses) else EXIT_INCOMPLETE
+    return EXIT_OK if all(analysis.readable for analysis in result.inputs) else EXIT_INCOMPLETE
+
+
+def _discovery_options(args: argparse.Namespace, container: Container) -> DiscoveryOptions:
+    """Configuration, with ``--discover`` and ``--variant`` switching parts on for this run."""
+    configured = container.discovery_options()
+    variants = set(args.variant or ())
+    if not args.discover and not variants:
+        return configured
+    return replace(
+        configured,
+        enabled=True,
+        scheme_variant=configured.scheme_variant or "http" in variants,
+        www_variant=configured.www_variant or "www" in variants,
+        default_port_variant=configured.default_port_variant or "port" in variants,
+    )
 
 
 def _report_empty_plan(plan: InputPlan) -> None:
@@ -336,6 +373,19 @@ def _print_diagnosis(analysis: OriginAnalysis, stream: TextIO) -> None:
         print(f"      defect: {found.defect} ({found.evidence})", file=stream)
 
 
+def _print_discovery(outcome: DiscoveryOutcome | None, stream: TextIO) -> None:
+    if outcome is None or outcome.status is DiscoveryStatus.NOT_REQUESTED:
+        return
+    for host in outcome.hosts:
+        print(f"      discovered: {host.host} ({host.source}, {host.confidence:.2f})", file=stream)
+    for planned in outcome.plan.planned:
+        print(f"      analysing too: {planned.resource.origin.key}", file=stream)
+    for key, reason in outcome.plan.not_analysed:
+        print(f"      not analysed: {key} - {reason}", file=stream)
+    for candidate in outcome.candidates:
+        print(f"      candidate, not fetched: {candidate.url}", file=stream)
+
+
 def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
     """One line per origin, then the totals.
 
@@ -362,6 +412,7 @@ def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
             where = f"line {warning.line}" if warning.line is not None else "file"
             print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
         _print_diagnosis(analysis, stream)
+        _print_discovery(result.discovery.get(analysis.resource.origin.key), stream)
         if not analysis.readable:
             print(
                 "      the rules were not read, so no verdict here is permission to crawl",

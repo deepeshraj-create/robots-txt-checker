@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 6e)
+## 2. Not yet proven (Stage 7a)
 
 ### 2.1 No live origin has been analysed
 
@@ -266,6 +266,20 @@ One full-suite run on 2026-12-05 failed `test_metrics_serves_the_prometheus_text
 `PytestUnhandledThreadExceptionWarning: Exception in thread … (_connection_worker_thread)` — an
 aiosqlite worker thread raising after its test, surfaced in whichever test the collector ran next.
 The test passed alone and the next full run was green (2601 passed). Open issue 28.
+
+### 2.16c Discovery's confidence numbers and site roots are judgement
+
+Stage 7a's confidences (redirect 0.95/0.6, `Host:` 0.9/0.5, `Sitemap:` 0.8/0.3, related/unrelated)
+and the 0.5 analysis threshold were chosen, not measured. "Related" approximates the registrable
+domain without the Public Suffix List, so hosts under a private suffix such as `github.io` look
+related to each other and get the higher number. ADR 0015 §3. Resolved only by measuring against
+real discovery results, which Stage 10 may do.
+
+### 2.16d Only evidence already held is used for discovery
+
+Certificate Transparency, passive DNS and the Common Crawl URL index (brief §7.2) are not
+implemented yet; the switches for them exist in `DiscoverySettings` and do nothing. Planned as
+Stage 7b (ADR 0015). History (brief §7.6) is not implemented yet either: Stage 7c–7e.
 
 ### 2.17 The Camoufox gate is proven without a launch
 

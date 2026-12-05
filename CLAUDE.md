@@ -37,6 +37,14 @@ sitemap XML, directory listings or any other site content. `Sitemap:`
 declarations are parsed and reported; they are never downloaded. There is no
 crawl, extraction or link-following code anywhere in this tree.
 
+**Discovery** (`domain/origins/discovery.py`, ADR 0015) adds hosts only from
+evidence that names them — a `Sitemap:` or `Host:` line, or a redirect — and
+records the line. Only hosts at or above `discovery.analyse_threshold` are
+analysed, only their root `/robots.txt`, and only **one hop**: an additional
+origin's own evidence is never followed. A robots.txt below the root is
+recorded as a `non_standard_candidate` and never fetched. No subdomain is ever
+guessed or enumerated.
+
 Every adapter passes through the single `RetrievalPolicy` guard. Browser
 adapters route **every** request through interception and `abort()` anything
 that is not the target robots.txt — favicons, subresources and preconnects

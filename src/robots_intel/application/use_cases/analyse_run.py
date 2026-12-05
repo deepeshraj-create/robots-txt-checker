@@ -37,7 +37,13 @@ from robots_intel.application.use_cases.analyse_origin import (
     AnalysisOptions,
     OriginAnalysis,
 )
-from robots_intel.domain.status import RunState
+from robots_intel.application.use_cases.discover_hosts import (
+    DiscoveryOptions,
+    DiscoveryOutcome,
+    discover_from_evidence,
+)
+from robots_intel.domain.origins.models import RobotsResourceRef
+from robots_intel.domain.status import ResourceKind, RunState
 from robots_intel.domain.urls.models import InputProvenance
 
 __all__ = ["AnalyseRun", "RunResult"]
@@ -54,6 +60,13 @@ class RunResult:
     origin_ids: dict[str, str] = field(default_factory=dict)
     """Origin key to the stored origin id, so a caller can link a report row to
     its database record without a second query."""
+    discovery: dict[str, DiscoveryOutcome] = field(default_factory=dict)
+    """Origin key to what discovery found for it (Stage 7a). Empty when off."""
+
+    @property
+    def inputs(self) -> tuple[OriginAnalysis, ...]:
+        """The analyses of origins the operator asked about, not additional ones."""
+        return tuple(a for a in self.analyses if a.resource.kind is ResourceKind.AUTHORITATIVE)
 
     @property
     def completed(self) -> int:
@@ -72,20 +85,50 @@ class AnalyseRun:
     unit_of_work: Callable[[], UnitOfWork]
     clock: Clock
     ids: IdGenerator
+    discovery: DiscoveryOptions = field(default_factory=DiscoveryOptions)
+    """From configuration. A call may pass its own, for a per-run choice."""
 
-    async def __call__(self, plan: InputPlan, options: AnalysisOptions) -> RunResult:
+    async def __call__(
+        self,
+        plan: InputPlan,
+        options: AnalysisOptions,
+        *,
+        discovery: DiscoveryOptions | None = None,
+    ) -> RunResult:
+        """Analyse every input origin, then the additional origins discovery planned.
+
+        Inputs first, all of them, so an input is never analysed as somebody
+        else's discovery. Additional origins after, each once, and their own
+        evidence is not followed (one hop, ADR 0015).
+        """
+        discovery = discovery or self.discovery
         run_id = self.ids.new_id("run")
         await self._open_run(run_id, plan, options)
 
         analyses: list[OriginAnalysis] = []
         origin_ids: dict[str, str] = {}
-        for resource in plan.resources:
-            correlation_id = self.ids.new_correlation_id()
-            analysis = await self.analyse_origin(resource, options, correlation_id=correlation_id)
-            analyses.append(analysis)
-            origin_ids[resource.origin.key] = await self._store(run_id, analysis)
+        outcomes: dict[str, DiscoveryOutcome] = {}
+        taken = {resource.origin.key for resource in plan.resources}
+        additional: list[RobotsResourceRef] = []
 
-        state = _final_state(analyses)
+        for resource in plan.resources:
+            analysis = await self._analyse(resource, options)
+            outcome = discover_from_evidence(analysis, discovery, now=self.clock.now(), already=taken)
+            for extra in outcome.additional:
+                taken.add(extra.origin.key)
+                additional.append(extra)
+            analyses.append(analysis)
+            outcomes[resource.origin.key] = outcome
+            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)
+
+        for resource in additional:
+            analysis = await self._analyse(resource, options)
+            outcome = discover_from_evidence(analysis, discovery, now=self.clock.now())
+            analyses.append(analysis)
+            outcomes[resource.origin.key] = outcome
+            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)
+
+        state = _final_state([a for a in analyses if a.resource.kind is ResourceKind.AUTHORITATIVE])
         async with self.unit_of_work() as uow:
             await uow.runs.set_state(run_id, state, at=self.clock.now())
             await uow.commit()
@@ -96,7 +139,12 @@ class AnalyseRun:
             analyses=tuple(analyses),
             plan=plan,
             origin_ids=origin_ids,
+            discovery=outcomes if discovery.enabled else {},
         )
+
+    async def _analyse(self, resource: RobotsResourceRef, options: AnalysisOptions) -> OriginAnalysis:
+        correlation_id = self.ids.new_correlation_id()
+        return await self.analyse_origin(resource, options, correlation_id=correlation_id)
 
     # -- persistence ------------------------------------------------------- #
 
@@ -120,7 +168,7 @@ class AnalyseRun:
                 await uow.runs.record_rejected_inputs(run_id, plan.rejected)
             await uow.commit()
 
-    async def _store(self, run_id: str, analysis: OriginAnalysis) -> str:
+    async def _store(self, run_id: str, analysis: OriginAnalysis, outcome: DiscoveryOutcome) -> str:
         """Write one origin's evidence in a single transaction.
 
         One transaction per origin rather than one for the run: a run of
@@ -145,7 +193,11 @@ class AnalyseRun:
                     )
                 ],
             )
-            await uow.origins.add_resources(origin_id, [resource])
+            # The candidates go with the resource in one call: they are
+            # recorded with the origin, never fetched (``is_fetchable_by_default``).
+            await uow.origins.add_resources(origin_id, [resource, *outcome.candidates])
+            if outcome.hosts:
+                await uow.origins.add_discovered_hosts(origin_id, outcome.hosts)
 
             # Every attempt the ladder made, not only the one that decided
             # the result: a stored run that showed a Playwright success with no
@@ -172,6 +224,7 @@ class AnalyseRun:
                 origin_id,
                 retrieval_status=analysis.retrieval_status,
                 policy_status=analysis.policy_status,
+                discovery_status=outcome.status,
             )
             await uow.commit()
         return origin_id
@@ -189,6 +242,9 @@ def _provenance(analysis: OriginAnalysis) -> InputProvenance:
     provenance = analysis.resource.provenance
     if provenance is not None:
         return provenance
+    if analysis.resource.kind is ResourceKind.ADDITIONAL:
+        reason = analysis.resource.notes[0] if analysis.resource.notes else analysis.resource.url
+        return InputProvenance(source="discovery", original=reason)
     return InputProvenance(source="derived", original=analysis.resource.url)
 
 

@@ -23,6 +23,7 @@ from robots_intel.application.ports.retrieval import RetrievalAdapter
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
+from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
@@ -273,6 +274,19 @@ class Container:
             unit_of_work=self.unit_of_work,
             clock=self.clock,
             ids=self.ids,
+            discovery=self.discovery_options(),
+        )
+
+    def discovery_options(self) -> DiscoveryOptions:
+        """Discovery from evidence already held (Stage 7a), from configuration."""
+        discovery = self.settings.discovery
+        return DiscoveryOptions(
+            enabled=discovery.enabled,
+            scheme_variant=discovery.include_http_variant,
+            www_variant=discovery.include_www_variant,
+            default_port_variant=discovery.include_port_variant,
+            analyse_threshold=discovery.analyse_threshold,
+            max_hosts_per_origin=discovery.max_hosts_per_origin,
         )
 
     def analysis_options(

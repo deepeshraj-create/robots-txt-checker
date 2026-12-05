@@ -404,3 +404,46 @@ def test_cf_23_the_adapters_selftest_runs_on_loopback_only(capsys: pytest.Captur
     assert "selftest: ok" in out
     assert "probe-js-error: javascript_execution_issue" in out
     assert "requests outside the probe site" not in out
+
+
+# --------------------------------------------------------------------------- #
+# discovery (Stage 7a)
+# --------------------------------------------------------------------------- #
+
+
+def test_discover_records_hosts_and_analyses_the_confident_one(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for server in server_in("discovery"):
+        code = main(["analyse", server.origin, "--discover"])
+        assert code == EXIT_OK
+        assert server.log.paths == ("/robots.txt", "/robots.txt")
+        port = server.port
+    out = capsys.readouterr().out
+    assert "discovered: localhost (host_directive, 0.50)" in out
+    assert f"analysing too: http://localhost:{port}" in out
+    assert f"not analysed: http://127.0.0.2:{port}" in out
+    assert "candidate, not fetched:" in out
+    assert "2 of 2 origin(s) had their rules read" in out
+
+
+def test_without_discover_the_evidence_is_not_used(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for server in server_in("discovery"):
+        assert main(["analyse", server.origin]) == EXIT_OK
+        assert server.log.paths == ("/robots.txt",)
+    assert "discovered:" not in capsys.readouterr().out
+
+
+def test_a_variant_flag_turns_discovery_on_for_that_variant_only(migrated_database: Path) -> None:
+    """A port variant of a loopback fixture is port 80, which may refuse: the exit
+    code still reflects only the origin that was asked for."""
+    for server in server_in():
+        assert main(["analyse", server.origin, "--variant", "port"]) == EXIT_OK
+        assert server.log.paths == ("/robots.txt",)
+
+
+def test_an_unknown_variant_is_refused_by_the_parser() -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["analyse", "example.com", "--variant", "subdomains"])

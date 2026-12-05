@@ -248,6 +248,24 @@ class _Handler(BaseHTTPRequestHandler):
             ),
         )
 
+    def _discovery(self, body: bool) -> None:
+        """A robots.txt whose lines name other hosts, for the Stage 7a discovery tests.
+
+        ``Host:`` names ``localhost`` on this server's port (an unrelated host to
+        ``127.0.0.1`` by the site-root rule, confidence 0.5, so analysed); the
+        ``Sitemap:`` names ``127.0.0.2`` (confidence 0.3, recorded only); a comment
+        mentions a non-standard robots.txt. The sitemap is never requested.
+        """
+        port = self.server.server_port  # type: ignore[attr-defined]
+        payload = (
+            "# legacy rules also live at /shop/robots.txt\n"
+            "User-agent: *\n"
+            "Disallow: /admin\n"
+            f"Host: localhost:{port}\n"
+            f"Sitemap: http://127.0.0.2:{port}/sitemap.xml\n"
+        ).encode()
+        self._send(200, payload, "text/plain; charset=utf-8", body=body)
+
     def _html_soft_404(self, body: bool) -> None:
         """200 with an HTML body: looks fine, is not a robots.txt."""
         self._send(200, _HOMEPAGE, "text/html; charset=utf-8", body=body)
@@ -337,6 +355,7 @@ _ROUTES: Final[dict[str, _RouteHandler]] = {
     "/error/robots.txt": _Handler._server_error,
     "/ratelimited/robots.txt": _Handler._rate_limited,
     "/challenge/robots.txt": _Handler._challenge,
+    "/discovery/robots.txt": _Handler._discovery,
     "/soft404/robots.txt": _Handler._html_soft_404,
     "/wrongtype/robots.txt": _Handler._wrong_type,
     "/oversize/robots.txt": _Handler._oversize,

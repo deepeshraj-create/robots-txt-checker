@@ -16,7 +16,7 @@ from typing import Protocol, Self, runtime_checkable
 from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
 from robots_intel.domain.robots.models import ParseResult
-from robots_intel.domain.status import EffectivePolicyStatus, RetrievalStatus, RunState
+from robots_intel.domain.status import DiscoveryStatus, EffectivePolicyStatus, RetrievalStatus, RunState
 from robots_intel.domain.urls.models import InputProvenance, RejectedInput
 
 __all__ = [
@@ -74,6 +74,8 @@ class OriginRecord:
     ``origin.host`` is always the punycode form, because that is what goes on
     the wire and what must be compared. Empty means the two are the same.
     """
+    discovery_status: DiscoveryStatus = DiscoveryStatus.NOT_REQUESTED
+    """Set by ``set_statuses`` after discovery; the default until then."""
 
     @property
     def host_for_display(self) -> str:
@@ -128,6 +130,7 @@ class OriginRepository(Protocol):
         retrieval_status: RetrievalStatus | None = None,
         policy_status: EffectivePolicyStatus | None = None,
         provider: str | None = None,
+        discovery_status: DiscoveryStatus | None = None,
     ) -> None:
         """Record what the retrieval concluded. Each axis is set independently.
 

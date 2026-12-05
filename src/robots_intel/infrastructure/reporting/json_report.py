@@ -28,6 +28,8 @@ from typing import Any, Final
 from robots_intel.application.ports.retrieval import AdapterExecution
 from robots_intel.application.use_cases.analyse_origin import AgentAssessment, OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
+from robots_intel.application.use_cases.discover_hosts import DiscoveryOutcome
+from robots_intel.domain.origins.models import DiscoveredHost
 from robots_intel.domain.robots.models import EncodingReport, ParseResult
 from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
 
@@ -102,7 +104,11 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
             ],
         },
         "origins": [
-            _origin(analysis, result.origin_ids.get(analysis.resource.origin.key, ""))
+            _origin(
+                analysis,
+                result.origin_ids.get(analysis.resource.origin.key, ""),
+                result.discovery.get(analysis.resource.origin.key),
+            )
             for analysis in result.analyses
         ],
     }
@@ -111,7 +117,7 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 
-def _origin(analysis: OriginAnalysis, origin_id: str) -> dict[str, Any]:
+def _origin(analysis: OriginAnalysis, origin_id: str, discovery: DiscoveryOutcome | None) -> dict[str, Any]:
     return {
         "origin_id": origin_id,
         "origin": analysis.resource.origin.key,
@@ -130,7 +136,47 @@ def _origin(analysis: OriginAnalysis, origin_id: str) -> dict[str, Any]:
         "bots": [_bot(agent, analysis) for agent in analysis.agents],
         "notes": list(analysis.notes),
         "diagnosis": diagnosis_document(analysis.diagnosis) if analysis.diagnosis is not None else None,
+        "discovered_from": _discovered_host(analysis.resource.discovered_from)
+        if analysis.resource.discovered_from is not None
+        else None,
+        "discovery": _discovery(discovery) if discovery is not None else None,
         "limits_note": LIMITS_NOTE,
+    }
+
+
+def _discovered_host(host: DiscoveredHost) -> dict[str, Any]:
+    return {
+        "host": host.host,
+        "source": str(host.source),
+        "evidence": host.evidence,
+        "confidence": host.confidence,
+        "discovered_at": host.discovered_at.isoformat(),
+    }
+
+
+def _discovery(outcome: DiscoveryOutcome) -> dict[str, Any]:
+    """What discovery found for one origin (Stage 7a).
+
+    ``hosts`` is everything evidence named; ``analysed`` and ``not_analysed``
+    say what became of each. ``candidates`` are robots.txt URLs below the root
+    that evidence mentioned: recorded, never fetched.
+    """
+    return {
+        "status": str(outcome.status),
+        "note": outcome.note,
+        "hosts": [_discovered_host(host) for host in outcome.hosts],
+        "variants": [
+            {"origin": variant.origin.key, "reason": variant.reason} for variant in outcome.variants
+        ],
+        "analysed": [
+            {"origin": planned.resource.origin.key, "reason": planned.reason}
+            for planned in outcome.plan.planned
+        ],
+        "not_analysed": [{"origin": key, "reason": reason} for key, reason in outcome.plan.not_analysed],
+        "candidates": [
+            {"url": candidate.url, "kind": str(candidate.kind), "notes": list(candidate.notes)}
+            for candidate in outcome.candidates
+        ],
     }
 
 

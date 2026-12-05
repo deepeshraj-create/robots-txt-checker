@@ -181,7 +181,12 @@ class DiscoverySettings(BaseModel):
     passive_dns_api_key: str | None = None
     common_crawl_index: bool = False
     include_http_variant: bool = False
+    """The scheme variant: http beside an https origin, and https beside an http one."""
     include_www_variant: bool = False
+    include_port_variant: bool = False
+    """The default port beside an origin the input named with an explicit port."""
+    analyse_threshold: Annotated[float, Field(ge=0.0, le=1.0)] = 0.5
+    """Evidenced hosts below this confidence are recorded and not analysed (ADR 0015)."""
     max_hosts_per_origin: Annotated[int, Field(ge=1, le=1000)] = 50
 
     @model_validator(mode="after")
@@ -308,6 +313,21 @@ class Settings(BaseSettings):
             warnings.append("retrieval.allow_private_addresses is enabled: the SSRF guard is relaxed.")
         if self.server.api_key is None and not self.server.is_loopback:
             warnings.append("No API key is configured.")
+        unbuilt = [
+            name
+            for name, on in (
+                ("discovery.certificate_transparency", self.discovery.certificate_transparency),
+                ("discovery.passive_dns", self.discovery.passive_dns),
+                ("discovery.common_crawl_index", self.discovery.common_crawl_index),
+                ("history.enabled", self.history.enabled),
+            )
+            if on
+        ]
+        if unbuilt:
+            warnings.append(
+                f"{', '.join(unbuilt)} is on, and is not implemented yet (Stage 7b-7e, ADR 0015): "
+                "it does nothing in this version."
+            )
         if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:
             warnings.append(
                 "retrieval.enable_camoufox is on with no retrieval.browser_allowed_hosts: "

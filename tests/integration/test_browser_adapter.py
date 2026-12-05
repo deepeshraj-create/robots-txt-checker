@@ -12,6 +12,10 @@ default CI job. What it has to prove that no other suite can:
   holds or quietly stops holding;
 * redirect hops approved one at a time by the policy, even though the browser
   would follow them by itself.
+
+CF-30: a throwaway context per visit, no cookie kept and offered back, no
+cookie value in the evidence, and no stealth plugin anywhere in the tree
+(``tests/nocrawl/test_tree_contains_no_crawler.py`` asserts the last).
 """
 
 from __future__ import annotations

@@ -10,6 +10,10 @@ rename on one side fails the build instead of quietly producing two dialects.
 The rest of the file checks the two claims the report makes about honesty: that
 a status axis is never folded into another, and that "we could not read it" can
 never be mistaken for "it allows everything".
+
+CF-46: the limits note. Every origin carries the sentence saying robots.txt
+is the site owner's published policy and not a statement about bot management,
+and the API schema carries the same text.
 """
 
 from __future__ import annotations

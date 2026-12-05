@@ -3,6 +3,11 @@
 Each test here corresponds to a way the guard could be walked past. The literal
 forms matter most: a reviewer reading ``"127.0.0.1" in blocklist`` sees a guard,
 while ``http://2130706433/robots.txt`` reaches loopback.
+
+CF-14: the guard refuses private, loopback, link-local, CGNAT, multicast,
+reserved, IPv6 ULA and cloud-metadata addresses, at resolution time, and the
+pin check refuses an address that appears only in a later resolution — which is
+the DNS-rebinding case the legacy ``guardedLookup`` existed for.
 """
 
 from __future__ import annotations

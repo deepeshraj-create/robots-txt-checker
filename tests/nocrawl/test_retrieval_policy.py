@@ -3,6 +3,9 @@
 This is the suite the hard scope rule rests on. It runs on every commit and in
 CI. If one of these ever has to be relaxed to make a feature work, the feature
 is out of scope — not the test.
+
+CF-15: the sub-resource guard. ``RetrievalPolicy`` refuses every URL a
+browser would load besides the target robots.txt.
 """
 
 from __future__ import annotations

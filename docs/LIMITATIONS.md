@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 6a)
+## 2. Not yet proven (Stage 6b)
 
 ### 2.1 No live origin has been analysed
 
@@ -201,6 +201,30 @@ guess a boundary. `MARKERS_ARE_UNVERIFIED` states this in the code and
 `tests/unit/test_managed_robots_block.py` asserts the statement is there.
 
 Resolved by observing one managed origin and recording what its markers say.
+
+### 2.12 The probe reports DNS resolution, not DNS detail
+
+`DnsDiagnosis` has fields for a CNAME chain, NXDOMAIN and SERVFAIL. The probe
+fills none of them: it asks `socket.getaddrinfo` through the SSRF guard, which
+answers "here are the addresses" or raises, and does not say which RCODE came
+back or what the name was an alias for. A failure is therefore reported as
+`dns_failure` with the resolver's own message, which is honest but coarser than
+the field names promise.
+
+Doing it properly needs a resolver library (`dnspython`) and so an ADR. Nothing
+claims the detail in the meantime, and no report shows those fields.
+
+### 2.13 No certificate has been seen on a live origin
+
+The TLS fixture matrix is real — real certificates, real handshakes, real
+`ssl` servers — and all of it is generated here and served from 127.0.0.1
+([ADR 0011](adr/0011-trustme-for-the-tls-fixture-matrix.md)). Nothing has
+verified a publicly issued certificate, read a real chain, or met the
+intermediate-certificate problems that the legacy `NODE_USE_SYSTEM_CA`
+workaround existed for.
+
+Resolved by the Stage 10 validation run, with the chains actually encountered
+recorded.
 
 ---
 

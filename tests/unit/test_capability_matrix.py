@@ -33,21 +33,6 @@ CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
 NOT_YET: Final[dict[str, str]] = {
-    "CF-08": "Stage 6b: the active DNS/TCP/TLS probe. No probe adapter exists.",
-    "CF-09": (
-        "Stage 6b: network error classification into stable codes. The adapters classify into "
-        "RetrievalStatus, which is coarser and is not this."
-    ),
-    "CF-10": "Stage 6b: classifying an error a caller describes, with no request made.",
-    "CF-11": "Stage 6b: certificate findings - validity window, hostname mismatch, issuer.",
-    "CF-12": (
-        "Stage 6b: the TLS category. The adapters record a TLS summary; nothing turns it into "
-        "findings, and the 'verification is never disabled' assertion is not written."
-    ),
-    "CF-13": (
-        "Stage 6b: the trust-store question. AUDIT 12.1 says drop the Node workaround and keep "
-        "the test; the self-signed fixture exists and the Let's-Encrypt-chain half does not."
-    ),
     "CF-16": "Stage 6c: header analysis into findings.",
     "CF-17": "Stage 6c: the HTTP category with per-hop detail as findings.",
     "CF-18": (
@@ -95,7 +80,6 @@ NOT_YET: Final[dict[str, str]] = {
         "Stage 6: no global mutable state. The matcher is stateless by construction and no test asserts it."
     ),
     "R-08": "Stage 6e: the root-cause weights, with UNKNOWN below the threshold.",
-    "R-09": "Stage 6b: the broader TLS fixture matrix - expired, wrong host, chain gap.",
     "R-10": (
         "Stage 10: the adapter benchmark must not assume a browser is better. LIMITATIONS 2.3 "
         "carries the honest Camoufox entry already."

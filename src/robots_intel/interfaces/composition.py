@@ -24,6 +24,7 @@ from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
 from robots_intel.domain.status import ParserProfile
 from robots_intel.infrastructure.network.policy import RobotsOnlyPolicy
+from robots_intel.infrastructure.network.probe import SocketNetworkProbe
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
 from robots_intel.infrastructure.observability.logging import configure_logging, get_logger
 from robots_intel.infrastructure.observability.metrics import MetricsPort, build_metrics
@@ -123,6 +124,17 @@ class Container:
         run and attribute them all to whichever origin asked last.
         """
         return SsrfGuard(allow_private=self.settings.retrieval.allow_private_addresses)
+
+    def network_probe(self) -> SocketNetworkProbe:
+        """The active probe (CF-08). One per container; it holds no connection.
+
+        Takes a fresh guard per probe for the same reason the adapters do, so a
+        probe cannot reach an address a fetch could not. ``extra_ca_file`` is
+        not wired to settings and never will be: the only caller that passes
+        one is the TLS fixture matrix (ADR 0011), and a deployment has no way
+        to add a trust anchor here — which is CF-13's whole point.
+        """
+        return SocketNetworkProbe(guard=self.ssrf_guard())
 
     def retrieval_adapter(self) -> HttpRetrievalAdapter:
         """The default rung, and the only one that is always present.

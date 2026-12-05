@@ -25,6 +25,7 @@ dependencies = [
     "pyyaml>=6.0",
     "dnspython>=2.6",
     "prometheus-client>=0.21",
+    "cryptography>=51.0.1",   # X.509 parsing for the TLS probe; ADR 0011
 ]
 
 [project.optional-dependencies]
@@ -55,6 +56,7 @@ dev = [
     "types-pyyaml>=6.0",
     "protego>=0.3",            # differential testing of the parser/matcher only
     "httpx2>=2.18",           # starlette.testclient requires it; httpx alone is deprecated there
+    "trustme>=1.2.1",     # real certificates for the TLS fixture matrix; ADR 0011, AUDIT R-09
 ]
 
 [build-system]

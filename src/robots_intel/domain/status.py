@@ -35,6 +35,7 @@ __all__ = [
     "EolStyle",
     "EvidenceBasis",
     "HistoricalStatus",
+    "NetworkFailureClass",
     "ParserProfile",
     "ProviderName",
     "ResourceKind",
@@ -193,6 +194,43 @@ class Severity(StrEnum):
     INFO = "info"
     WARNING = "warning"
     ERROR = "error"
+
+
+@unique
+class NetworkFailureClass(StrEnum):
+    """Why no HTTP answer arrived, finer than ``RetrievalStatus``.
+
+    ``RetrievalStatus`` is what the ladder acts on, and it collapses every
+    connection problem into ``CONNECTION_FAILURE`` because the escalation rule
+    does not care which one it was. Whoever has to *fix* one cares a great
+    deal: a refused port, a reset mid-stream and an unreachable network have
+    different causes and different answers.
+
+    Every member maps to exactly one ``RetrievalStatus``
+    (``RETRIEVAL_STATUS_FOR_NETWORK_FAILURE``), so the fine classification can
+    never contradict the coarse one.
+    """
+
+    DNS_FAILURE = "dns_failure"
+    """The name did not resolve. Nothing reached the origin, or its provider."""
+    TLS_FAILURE = "tls_failure"
+    """A certificate or handshake problem. The connection opened; TLS refused."""
+    CONNECT_TIMEOUT = "connect_timeout"
+    CONNECTION_REFUSED = "connection_refused"
+    """Something answered the TCP SYN with a refusal: nothing listens there."""
+    CONNECTION_RESET = "connection_reset"
+    """The peer, or a middlebox, dropped an established connection."""
+    NETWORK_UNREACHABLE = "network_unreachable"
+    """No route. Usually local, and usually not about the origin at all."""
+    MALFORMED_RESPONSE = "malformed_response"
+    """Bytes arrived that are not HTTP. A gateway bug, not a decision."""
+    UNCLASSIFIED = "unclassified"
+    """It failed and the evidence does not say how.
+
+    A real answer, kept distinct from the specific ones so that a report can
+    say "the error text did not identify the cause" rather than naming the
+    nearest-looking category.
+    """
 
 
 @unique

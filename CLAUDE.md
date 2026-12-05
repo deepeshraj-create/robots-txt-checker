@@ -44,6 +44,14 @@ included. `tests/nocrawl/` asserts this per adapter and for the orchestrator,
 against a fixture server that serves bait homepages, product pages, login pages
 and sitemaps.
 
+The **active probe** (`infrastructure/network/probe.py`) is the one component
+with no URL at all: DNS, TCP and a TLS handshake, and not one byte above them.
+`ProbeRequest` has no path field, and `tests/nocrawl/test_probe_sends_no_request.py`
+asserts the server received **zero** bytes of application data. When it may run
+is a domain rule — `should_probe`, an allow-list over the four statuses that
+mean no HTTP answer arrived. After a 403, a challenge or a 404 the origin has
+already answered, so a probe is traffic it did not invite.
+
 ## No circumvention
 
 No CAPTCHA solving, no challenge bypass, no proxy rotation, no residential
@@ -155,6 +163,7 @@ uv run pytest --cov --cov-fail-under=85    # coverage gate, overall
 uv run coverage report --include="*/domain/robots/*" --fail-under=95   # and for the parser
 uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
 uv run alembic upgrade head                # migrations
+uv run pytest -m nocrawl                   # includes the probe's zero-bytes proof
 uv run robots-intel adapters               # which rungs are usable here, and which will not launch
 uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory

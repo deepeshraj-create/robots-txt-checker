@@ -7,14 +7,16 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 6a complete (the pure diagnostics core). Stage 6 is in flight.
-- **Next step:** Stage 6b — network, DNS and TLS diagnosis, and the active probe
-  (CF-08 … CF-13, R-09). The capability ledger is machine-checked:
+- **Current stage:** Stage 6b complete (network, DNS and TLS). Stage 6 is in flight.
+- **Next step:** Stage 6c — HTTP, headers, rate limiting and our own behaviour
+  (CF-16 … CF-22, R-13), including the HTTP-date form of `Retry-After` and the first tests for
+  `TokenBucketRateLimiter`. The capability ledger is machine-checked:
   `tests/unit/test_capability_matrix.py` holds the uncovered ids with the sub-stage that will
-  clear each, and currently reports **21 of 59 covered** (CF-01 … CF-46 plus R-01 … R-13).
-  Then 6c (HTTP, headers, rate limit, own behaviour), 6d (browser and JavaScript), 6e
-  (orchestration, root cause, recovery planning, reports, IP intelligence). The `ladder` block
-  also still wants an API projection (`docs/LIMITATIONS.md` §2.6, open issue 18).
+  clear each, and currently reports **28 of 59 covered** (CF-01 … CF-46 plus R-01 … R-13).
+  Then 6d (browser and JavaScript) and 6e (orchestration, root cause, recovery planning,
+  reports, IP intelligence) — which is also where the diagnostics core finally gets wired to a
+  report (open issue 24). The `ladder` block still wants an API projection
+  (`docs/LIMITATIONS.md` §2.6, open issue 18).
 
 ---
 
@@ -28,7 +30,7 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | 🟡 in flight — 6a complete (diagnostics core); 6b … 6e to go |
+| 6 | Master Agent | 🟡 in flight — 6a (diagnostics core) and 6b (network/TLS) complete; 6c … 6e to go |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
@@ -462,6 +464,79 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 6b — network, DNS and TLS (2026-12-05)
+
+The failures that happen *before* an origin decides anything. A DNS name that does not resolve, a
+port that refuses, a certificate this client will not accept: none of them is a challenge, a block
+or a robots.txt rule, and the single most useful thing a report can say about them is that the
+origin never got the chance to answer. Every finding in these modules says it.
+
+| # | Task | Verified by |
+|---|---|---|
+| 6b.1 | **`NetworkFailureClass`** — eight classes finer than `RetrievalStatus`, which collapses every connection problem into `CONNECTION_FAILURE` because the escalation rule does not care which. Whoever has to fix one cares: a refused port, a reset mid-stream and an unreachable network have different causes. Every member maps to exactly one `RetrievalStatus` and one `RootCause`, both asserted total. | `uv run pytest tests/unit/test_network_diagnosis.py -q` → **73 passed** |
+| 6b.2 | **Two classifiers that must agree.** The adapters classify *typed exceptions*, which is better evidence; this module classifies *text*, which is all a reported error (CF-10) or the probe gives. `test_the_fine_classification_never_contradicts_the_coarse_one` runs the real messages all three clients emit through both rules. A finer answer disagreeing with the status the ladder acts on would be worse than no finer answer. | `tests/unit/test_network_diagnosis.py::test_the_fine_classification_never_contradicts_the_coarse_one` |
+| 6b.3 | **Bounded patterns, not the legacy bare substrings.** `/dns/` matched "the DNS server's proxy" in a message about a connection reset; `/cert|tls/` matched "un**cert**ain" and "mu**t**ua**l**ly". Each produced a confident, specific, wrong diagnosis. The sentences that used to be misread are now test cases. | `tests/unit/test_network_diagnosis.py::test_a_word_inside_another_word_is_not_a_signal` |
+| 6b.4 | **CF-10 proved by taking the network away.** "No request made" is the capability, so the test monkeypatches `builtins.__import__` to raise on `socket`, `ssl`, `httpx`, `curl_cffi`, `asyncio` and `urllib.request`, then classifies a reported error. | `tests/unit/test_network_diagnosis.py::test_a_reported_error_produces_a_finding_without_touching_the_network` |
+| 6b.5 | **`should_probe`, a second allow-list in the domain.** The probe opens a TCP connection and a TLS handshake; that is only justified when the retrieval got *no answer*. Deliberately not the same set as `ESCALATABLE_STATUSES` — `DNS_FAILURE` is probeable and not escalatable, because a probe *explains* a name that does not resolve while a second adapter only fails at it again. | asserted over every `RetrievalStatus`, both ways |
+| 6b.6 | **Certificate findings (CF-11).** Expired, expiring within 14 days, not yet valid, hostname mismatch, self-issued, untrusted chain — each from its own fixture, with `CONFIRMED` for facts read off the certificate and `INDICATED` for the inferences. | `uv run pytest tests/unit/test_certificate_findings.py -q` → **50 passed** |
+| 6b.7 | **Hostname matching is this tree's own code**, because Python removed `ssl.match_hostname` in 3.12 (measured: absent on 3.13.7 here). RFC 6125 §6.4.3 — one leftmost wildcard matching exactly one label. `*.example.test` does not cover `example.test`, `a.b.example.test`, or anything via `a*.`; `*.test` and a bare `*` match nothing. | 16 parametrised cases in `test_wildcards_match_exactly_one_label` |
+| 6b.8 | **The active probe (CF-08).** DNS → TCP → TLS with ALPN, stopping at the first failure, never raising — a diagnosis that threw would have nothing to report. `ProbeResult.reached` names the furthest stage that worked, which is the one line an operator needs. Every address goes through the same SSRF guard the adapters use. | `uv run pytest tests/integration/test_network_probe.py -q` → **18 passed** |
+| 6b.9 | **R-09 closed with real certificates.** The legacy TLS diagnostics were verified against *one* self-signed certificate, which cannot tell "expired" from "wrong host" from "a chain this client cannot build". `tests/fixtures/tls.py` generates all four with `trustme` ([ADR 0011](adr/0011-trustme-for-the-tls-fixture-matrix.md)) and serves them from real `ssl` servers; `test_the_four_failures_are_told_apart` asserts four certificates give four **distinct** sets of findings. Nothing is committed — there is no private key in this repository, test or otherwise. | `tests/integration/test_network_probe.py::test_the_four_failures_are_told_apart` |
+| 6b.10 | **The probe sends no HTTP, measured at the other end.** The only way to prove an absence. The fixture server counts application bytes after the handshake and never replies, so a probe that expected an answer would hang. `bytes_read == 0` is the only passing number. An `ast` walk of the module also asserts no string literal holds a request line and no HTTP client is imported. | `uv run pytest tests/nocrawl/test_probe_sends_no_request.py -m nocrawl -q` → **17 passed** |
+| 6b.11 | **CF-13: no trust-store workaround.** `ssl.create_default_context()` as it comes; the legacy `NODE_USE_SYSTEM_CA` compensation is not ported (AUDIT §12.1). A test CA reaches *one probe's* context and nothing else, and the test proves it by building a second probe without it and watching the same certificate be rejected. `config.py` cannot set it; a deployment has no way to add an anchor. | `tests/integration/test_network_probe.py::test_the_default_trust_store_is_used_as_it_comes` |
+
+#### Three things measured, and one defect the integration test found
+
+1. **`ssl.getpeercert()` is empty on a non-verifying handshake.** The first version of the probe read
+   that dict, so every *failing* certificate came back with no names and no dates — and an expired
+   one was reported as a hostname mismatch, because the empty SAN list matched nothing. This is why
+   `cryptography` is a **runtime** dependency and the DER is parsed directly; see ADR 0011. The
+   whole value of the probe on the failure path depends on it.
+2. **The probe closes so promptly that the server's own handshake does not finish.** The fixture
+   counts accepted TCP connections, not completed server-side handshakes, because the latter is
+   usually `SSLEOFError: UNEXPECTED_EOF_WHILE_READING` — the client verified the certificate and
+   dropped the socket. That is what "asks for nothing" looks like from the other side, and it is
+   recorded in the fixture rather than worked around.
+3. **A privileged port is refused by our own guard before the network is touched.** The first draft
+   of "a refused port" used port 1 and got `blocked_by_policy`, not a connection refusal. The test
+   now binds and releases an ephemeral port.
+
+**The defect:** an expired certificate was reported as `certificate_expired` **and**
+`certificate_chain_untrusted`. Both were true — OpenSSL refuses an expired certificate, and the
+generic branch fired on `not verified` — but the pair reads as two problems, and would send an
+operator looking for an intercepting proxy that is not there. The generic finding now fires only
+when nothing specific explains the refusal, which is the real signature of a missing intermediate.
+Found by `test_the_four_failures_are_told_apart`, whose whole point is that the four answers must be
+distinct; the unit tests had passed, because each checked for the presence of its own finding.
+
+#### Coverage, and the one branch left open
+
+The probe sat at **88%** with every test above passing. The uncovered lines were all error
+paths — unreadable DER, a certificate with no SAN extension, a resolver raising, a server speaking
+no TLS, the `SSLContext` cache — which in a module whose entire job is explaining failures is the
+wrong place to have a gap. Eight more tests took it to **97%**.
+
+| — | Verified by |
+|---|---|
+| the probe and the summariser | `uv run pytest tests/integration/test_network_probe.py tests/unit/test_certificate_summarising.py --cov=robots_intel.infrastructure.network.probe --cov-report=term-missing` → **23 passed**, **97%** |
+| the whole suite, after Stage 6b | `uv run pytest` → **1709 passed, 26 skipped, 79 deselected**; `uv run coverage report --fail-under=85` → **91%**; `--include="*/domain/robots/*" --fail-under=95` → **98%**; `uv run pytest -m nocrawl` → **397 passed, 1 skipped** |
+
+One block stays uncovered and will: the `except OSError` in `_handshake`, for a non-TLS socket
+error *during* the handshake. A server that accepts and closes immediately raises `SSLEOFError`,
+which is an `ssl.SSLError` and takes the branch above it; forcing a bare `ECONNRESET` at exactly
+that moment is not something a test can do deterministically. Recorded here rather than covered by a
+flaky test or a mock that would only assert the `except` is spelled correctly.
+
+#### What this stage deliberately did not do
+
+- **No probe caller.** `should_probe` says when one is allowed and `Container.network_probe()` builds
+  one, but nothing in the ladder or the analysis calls it yet. CF-45 — "diagnosing a failed
+  retrieval, probing only after a network failure" — is Stage 6e, and it is still on the ledger.
+- **No DNS detail beyond resolution.** `DnsDiagnosis` has fields for a CNAME chain, NXDOMAIN and
+  SERVFAIL; the probe fills none of them, because `socket.getaddrinfo` does not expose them. Doing
+  it properly needs a resolver library and an ADR. Recorded in `docs/LIMITATIONS.md` §2.12.
+- **No live origin, still.** Every certificate above was generated here and served from loopback.
+
 ### Defect found while opening Stage 6b (2026-12-05)
 
 Found by reading `domain/status.py` for the network statuses, not by a failing test.
@@ -602,6 +677,11 @@ and has no caller yet.
 | 34 | No provider detection is ever `Confidence.CONFIRMED`. Every signal a client can see — a header, a cookie name, page text — is chosen by whoever answers, so `INDICATED` is the ceiling. `cf-mitigated: challenge` stays the one confirming signal for a *challenge*, because a forged one can only make this system stop | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `domain/diagnostics/providers.py` `WHY_NEVER_CONFIRMED` |
 | 35 | `split_managed_block` refuses to guess a boundary: a start marker with no end marker leaves the file whole. A guessed boundary would credit the site owner's own rules to their CDN, or the reverse. Markers are matched inside a comment line only, so a `User-agent:` line containing one stays a directive | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `tests/unit/test_managed_robots_block.py` |
 | 36 | Provider token matching reads every value of a header, not the first (`ResponseObservation.header_values`). A proxy appends its `server` rather than replacing the origin's | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `tests/unit/test_provider_detection.py::test_a_second_server_header_is_read_too` |
+| 37 | `NetworkFailureClass` is finer than `RetrievalStatus` and every member maps to exactly one of them. Two classifiers exist on purpose — the adapters read typed exceptions, the domain reads text — and a test runs the real messages of all three clients through both so the fine answer can never contradict the coarse one | `domain/diagnostics/network.py`, `tests/unit/test_network_diagnosis.py` |
+| 38 | `should_probe` is a second allow-list, narrower than `ESCALATABLE_STATUSES` in one direction and wider in another: a probe explains a DNS failure, a second adapter cannot; and after *any* answer from the origin a probe is traffic it did not invite | `domain/diagnostics/network.py`, asserted over every status |
+| 39 | Hostname matching is implemented in this tree (RFC 6125 §6.4.3), because `ssl.match_hostname` was removed in Python 3.12. OpenSSL stays the authority during a verifying handshake; this exists to *explain* a mismatch and to answer at all after the non-verifying diagnostic handshake | `domain/diagnostics/certificates.py`, 16 parametrised cases |
+| 40 | `cryptography` is a runtime dependency, and `trustme` a dev one. The probe parses DER directly because `ssl.getpeercert()` is empty on a non-verifying handshake — the one whose certificate must be explained. No private key is committed anywhere in this repository | [ADR 0011](adr/0011-trustme-for-the-tls-fixture-matrix.md) |
+| 41 | A generic `certificate_chain_untrusted` finding fires only when nothing specific explains the refusal. Expired, not-yet-valid, wrong-host and self-issued certificates are all unverified too, and reporting both reads as two problems — sending an operator after a proxy that is not there | `tests/integration/test_network_probe.py::test_the_four_failures_are_told_apart` |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -724,17 +804,20 @@ and has no caller yet.
    assumed about their interception behaviour. Resolve by installing them and running
    `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
 
-23. **38 of the 59 capability and defect ids are still uncovered.** Each is listed in
+23. **31 of the 59 capability and defect ids are still uncovered.** Each is listed in
    `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the sub-stage that will clear it, and
-   skips with that reason printed. The remaining defects are R-02, R-08 … R-13; the remaining
-   capabilities are CF-08 … CF-25, CF-27 … CF-29 and CF-32 … CF-45. Resolve by finishing Stages
-   6b … 6e; the ledger fails the build if an id is dropped from the audit or quietly marked done.
+   skips with that reason printed. The remaining defects are R-02, R-08, R-10 … R-13; the
+   remaining capabilities are CF-16 … CF-25, CF-27 … CF-29 and CF-32 … CF-45. Resolve by finishing
+   Stages 6c … 6e; the ledger fails the build if an id is dropped from the audit or quietly marked
+   done.
 
 24. **The diagnostics core is unreachable from outside the tests.** Nothing in `application/`,
-   `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge` or
-   `split_managed_block`, so no report, CLI run or API response carries a diagnosis yet. The
-   Stage 6a demonstration had to build the `Observation` itself. Stage 6e owns the wiring, and
-   that is also when `ParseResult.cloudflare_managed_lines` stops being an unused field.
+   `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge`,
+   `split_managed_block`, `diagnose_reported_error` or `certificate_findings`, so no report, CLI
+   run or API response carries a diagnosis yet. `Container.network_probe()` builds a probe that
+   nothing calls, and `should_probe` guards a call site that does not exist. The Stage 6a and 6b
+   demonstrations had to assemble their own inputs. Stage 6e owns the wiring, and that is also
+   when `ParseResult.cloudflare_managed_lines` stops being an unused field.
 
 ---
 

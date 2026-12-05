@@ -82,6 +82,19 @@ splits a Cloudflare-prepended managed block from the origin's own file. There is
 nothing to regress against, and its marker strings are unverified
 (`docs/LIMITATIONS.md` §2.11).
 
+### Departures recorded at Stage 6b
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| `classifyNetworkError` matches bare substrings, so `/dns/` caught "the DNS server's proxy" in a reset and `/cert\|tls/` caught "uncertain" | bounded patterns; the misread sentences are test cases | `domain/diagnostics/network.py` |
+| `diagnoseNetwork` reads the certificate from Node's `getPeerCertificate()` after a `rejectUnauthorized: false` handshake, with no record that verification was off | the verifying handshake is the real one and its verdict is `verified`; a second non-verifying handshake reads the certificate *only* to explain the failure and sets `read_without_verifying` | `infrastructure/network/probe.py` |
+| any verification failure yields the untrusted-chain finding, alongside whatever else was found | the generic finding fires only when nothing specific explains the refusal | `domain/diagnostics/certificates.py` |
+| `net/tls_store.js` rebuilds the trust store to work around `NODE_USE_SYSTEM_CA` | not ported. Python has no such defect; `ssl.create_default_context()` as it comes (AUDIT §12.1) | — |
+
+`tls.checkServerIdentity` has no Python counterpart — `ssl.match_hostname` was
+removed in 3.12 — so `name_matches` is new code against RFC 6125 §6.4.3 rather
+than a port.
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

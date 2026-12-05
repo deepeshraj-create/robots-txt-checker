@@ -65,6 +65,54 @@ jobs:
       - name: tests/nocrawl
         run: uv run pytest -m nocrawl -v
 
+  browser-scope:
+    name: Scope harness (Chromium)
+    runs-on: ubuntu-latest
+    # The browser rungs are the ones that could silently become crawlers: a
+    # page's sub-resources are fetched by the network stack, not by our code.
+    # So the scope harness runs again here with a real Chromium.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-extras --frozen
+      - name: Install Chromium
+        run: uv run playwright install --with-deps chromium
+      - name: tests/nocrawl with a browser
+        run: uv run pytest -m "nocrawl and browser" -v
+      - name: The browser adapter's own tests
+        run: uv run pytest -m browser -v
+
+  camoufox-scope:
+    name: Scope harness (Camoufox)
+    runs-on: ubuntu-latest
+    # Allowed to skip, never allowed to be silent. ``-rs`` prints the reason
+    # for every skip, so a run where Camoufox did nothing says so in the log
+    # rather than showing a green tick that means nothing. The job itself still
+    # fails on a real failure; ``continue-on-error`` is deliberately absent.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv python install 3.12
+      - run: uv sync --all-extras --frozen
+      - name: Fetch the Camoufox browser
+        # Not fatal: Camoufox is an optional extra and the download is large and
+        # occasionally unavailable. If it fails, the tests below skip and say so.
+        continue-on-error: true
+        run: uv run python -m camoufox fetch
+      - name: Camoufox availability and health, printed either way
+        run: uv run robots-intel adapters
+      - name: tests/nocrawl with Camoufox
+        run: uv run pytest -m "nocrawl and camoufox" -v -rs
+      - name: The Camoufox adapter's own tests
+        run: uv run pytest -m camoufox -v -rs
+
   tests:
     name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

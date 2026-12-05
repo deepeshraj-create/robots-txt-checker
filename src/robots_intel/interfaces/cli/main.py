@@ -32,11 +32,14 @@ from robots_intel.application.inputs import InputPlan, plan_origins
 from robots_intel.application.use_cases.analyse_run import RunResult
 from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
-from robots_intel.domain.status import ParserProfile
+from robots_intel.domain.status import AdapterName, ParserProfile
 from robots_intel.infrastructure.reporting.json_report import render_json
 from robots_intel.interfaces.composition import Container, build_container
 
 __all__ = ["build_parser", "main"]
+
+EXTRA_ADAPTERS: Final = ("curl_cffi", "playwright", "camoufox")
+"""The rungs above plain HTTP, each off unless the configuration enables it."""
 
 EXIT_OK: Final = 0
 EXIT_INCOMPLETE: Final = 1
@@ -108,8 +111,20 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="write the JSON report without indentation.",
     )
+    analyse.add_argument(
+        "--adapter",
+        action="append",
+        choices=list(EXTRA_ADAPTERS),
+        default=None,
+        metavar="NAME",
+        help=(
+            "enable an extra rung of the retrieval ladder. Repeatable. The ladder escalates "
+            "only when the server gave no answer at all, and never after a refusal."
+        ),
+    )
 
     sub.add_parser("version", help="print the version and the configured User-Agent")
+    sub.add_parser("adapters", help="report which retrieval adapters are usable here")
     return parser
 
 
@@ -128,6 +143,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.command == "version":
         return _version(settings)
+    if args.command == "adapters":
+        return asyncio.run(_adapters(settings))
+    try:
+        settings = _with_adapters(settings, args.adapter)
+    except (ConfigurationError, ValueError) as error:
+        print(f"the configuration was refused: {error}", file=sys.stderr)
+        return EXIT_CONFIGURATION
     return asyncio.run(_analyse(args, settings))
 
 
@@ -143,6 +165,74 @@ def _version(settings: Settings) -> int:
     print(f"user-agent: {settings.retrieval.user_agent}")
     for warning in settings.startup_warnings():
         print(f"warning: {warning}", file=sys.stderr)
+    return EXIT_OK
+
+
+def _with_adapters(settings: Settings, names: Sequence[str] | None) -> Settings:
+    """``--adapter`` turns a rung on for this run only.
+
+    A copy rather than a mutation: ``Settings`` is the one place the
+    environment is read, and a command-line flag that edited it in place would
+    make "what was this run configured with" unanswerable afterwards.
+    """
+    if not names:
+        return settings
+    chosen = set(names)
+    return settings.model_copy(
+        update={
+            "retrieval": settings.retrieval.model_copy(
+                update={
+                    "enable_curl_cffi": "curl_cffi" in chosen,
+                    "enable_playwright": "playwright" in chosen,
+                    "enable_camoufox": "camoufox" in chosen,
+                }
+            )
+        }
+    )
+
+
+async def _adapters(settings: Settings) -> int:
+    """What is usable here, asked of each adapter rather than assumed.
+
+    Prints every rung the ladder knows, not only the ones this configuration
+    enables, and says which are off. The question this answers is "would
+    Camoufox work if I turned it on", so reporting only what is already on
+    would answer a different one — and on a default configuration it would
+    print a single line about HTTP and nothing else.
+
+    A browser rung is also *launched*, because this host is the reason that
+    distinction exists: Camoufox's build is installed, passes every
+    availability check, and does not start. An availability line alone would
+    report it as fine. The launch is skipped for the other rungs, whose
+    ``health()`` self-test needs a fixture server to aim at and would
+    otherwise print a misleading failure.
+    """
+    enabled = {
+        AdapterName.HTTP: True,
+        AdapterName.CURL_CFFI: settings.retrieval.enable_curl_cffi,
+        AdapterName.PLAYWRIGHT: settings.retrieval.enable_playwright,
+        AdapterName.CAMOUFOX: settings.retrieval.enable_camoufox,
+    }
+    container = build_container(_with_adapters(settings, EXTRA_ADAPTERS))
+    try:
+        for adapter in container.retrieval_ladder().adapters:
+            availability = await adapter.availability()
+            state = "usable" if availability.usable else "UNUSABLE"
+            print(f"{adapter.name}: {state} ({availability.version or 'unknown version'})")
+            if not enabled[adapter.name]:
+                print(f"  off in this configuration: pass --adapter {adapter.name} to enable it")
+            if availability.browser_path:
+                print(f"  browser: {availability.browser_path}")
+            if availability.reason:
+                print(f"  reason: {availability.reason}")
+            if availability.install_hint:
+                print(f"  hint: {availability.install_hint}")
+            if availability.browser_present:
+                health = await adapter.health()
+                verdict = "launches" if health.healthy else "WILL NOT LAUNCH"
+                print(f"  launch: {verdict} - {health.detail}")
+    finally:
+        await container.aclose()
     return EXIT_OK
 
 
@@ -224,6 +314,11 @@ def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
             f" -> {analysis.policy_status}{detail}",
             file=stream,
         )
+        if analysis.escalated:
+            trail = " -> ".join(f"{attempt.adapter}:{attempt.status}" for attempt in analysis.attempts)
+            print(f"      escalated: {trail} ({analysis.stop_reason})", file=stream)
+        for skipped in analysis.skipped_adapters:
+            print(f"      {skipped.adapter} was not tried: {skipped.reason}", file=stream)
         for warning in analysis.warnings:
             where = f"line {warning.line}" if warning.line is not None else "file"
             print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)

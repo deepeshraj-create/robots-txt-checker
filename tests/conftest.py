@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Final
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
@@ -24,6 +25,40 @@ from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
 from robots_intel.interfaces.composition import Container, build_container
 from tests.fixtures.server import FixtureServer
+
+OPT_IN_MARKERS: Final = ("live", "browser", "camoufox")
+"""Markers that are never collected unless the run asks for them by name.
+
+``CLAUDE.md`` and ``tasks.ps1`` have claimed since Stage 3 that a plain
+``pytest`` leaves these out, and until Stage 5b nothing implemented it: the
+marks were decoration, and a default run on a host without a browser would
+have failed rather than skipped. This hook is the implementation.
+
+Named *by name*, not merely selected: ``pytest -m nocrawl`` runs the scope
+harness without needing a browser, and ``pytest -m "nocrawl and browser"``
+runs the browser half of it. That is what the CI jobs do.
+
+An item is kept when *any* of its opt-in markers was named, not when all were.
+The Camoufox rung of the scope harness is marked both ``browser`` and
+``camoufox``, because it is a browser and it is Camoufox; requiring both to be
+named would have hidden it from both jobs.
+"""
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    expression = str(config.option.markexpr or "")
+    asked_for = {marker for marker in OPT_IN_MARKERS if marker in expression}
+    opt_in = set(OPT_IN_MARKERS)
+    keep: list[pytest.Item] = []
+    dropped: list[pytest.Item] = []
+    for item in items:
+        marks = {mark.name for mark in item.iter_markers()}
+        unwanted = bool(marks & opt_in) and not (marks & asked_for)
+        (dropped if unwanted else keep).append(item)
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = keep
+
 
 START = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
 

@@ -24,6 +24,7 @@ from robots_intel.interfaces.cli.main import (
     EXIT_INCOMPLETE,
     EXIT_NO_INPUT,
     EXIT_OK,
+    EXTRA_ADAPTERS,
     build_parser,
     main,
 )
@@ -275,3 +276,116 @@ def test_version_prints_the_version_and_the_user_agent(
     out = capsys.readouterr().out
     assert "robots-intel" in out
     assert "user-agent:" in out
+
+
+# --------------------------------------------------------------------------- #
+# The ladder, from the command line
+# --------------------------------------------------------------------------- #
+
+
+def test_only_the_http_rung_is_enabled_by_default(
+    migrated_database: Path, fixture_server: FixtureServer, tmp_path: Path
+) -> None:
+    """Every rung past the first is off until a deployment asks for it.
+
+    Two of them are browsers and all three are optional dependencies, so a
+    minimal install has to work. The report says which adapter answered.
+    """
+    report = tmp_path / "default.json"
+    code = main(["analyse", fixture_server.origin, "--output", str(report)])
+
+    assert code == EXIT_OK
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    ladder = payload["origins"][0]["ladder"]
+    assert [attempt["adapter"] for attempt in ladder["attempts"]] == ["http"]
+    assert ladder["escalated"] is False
+    assert ladder["skipped"] == []
+
+
+def test_an_extra_rung_is_enabled_for_one_run_by_a_flag(
+    migrated_database: Path, fixture_server: FixtureServer, tmp_path: Path
+) -> None:
+    """``--adapter curl_cffi`` adds the rung without touching the environment.
+
+    It does not get *used* here — the first rung succeeds, and the ladder stops
+    on a success — which is the point: enabling a rung is not the same as
+    escalating to it.
+    """
+    pytest.importorskip("curl_cffi", reason="the 'curl' extra is not installed")
+    report = tmp_path / "curl.json"
+    code = main(["analyse", fixture_server.origin, "--adapter", "curl_cffi", "--output", str(report)])
+
+    assert code == EXIT_OK
+    payload = json.loads(report.read_text(encoding="utf-8"))
+    ladder = payload["origins"][0]["ladder"]
+    assert [attempt["adapter"] for attempt in ladder["attempts"]] == ["http"]
+    assert ladder["stop_reason"] == "the attempt produced a conclusive result"
+    assert fixture_server.log.paths == ("/robots.txt",)
+
+
+def test_a_challenge_stops_the_ladder_and_the_report_says_so(migrated_database: Path, tmp_path: Path) -> None:
+    """The end-to-end form of CF-31.
+
+    Three rungs are enabled and the origin answers the first with a challenge.
+    One request is made in total, the report names the refusal as the reason the
+    walk ended, and no bait page is touched.
+    """
+    pytest.importorskip("curl_cffi", reason="the 'curl' extra is not installed")
+    report = tmp_path / "challenge.json"
+    for server in server_in("challenge"):
+        code = main(
+            [
+                "analyse",
+                server.origin,
+                "--adapter",
+                "curl_cffi",
+                "--adapter",
+                "playwright",
+                "--output",
+                str(report),
+            ]
+        )
+
+        assert code == EXIT_INCOMPLETE
+        payload = json.loads(report.read_text(encoding="utf-8"))
+        origin = payload["origins"][0]
+        assert origin["retrieval_status"] == "challenge_detected"
+        assert origin["policy_status"] == "unknown"
+        assert origin["ladder"]["escalated"] is False
+        assert origin["ladder"]["stop_reason"] == ("the origin refused, and a refusal is not escalated past")
+        assert [attempt["adapter"] for attempt in origin["ladder"]["attempts"]] == ["http"]
+        assert server.log.paths == ("/robots.txt",)
+        assert server.log.bait_hits() == ()
+
+
+def test_the_adapters_command_reports_what_is_usable(capsys: pytest.CaptureFixture[str]) -> None:
+    """A diagnostic, and the one place a browser is launched to answer honestly."""
+    code = main(["adapters"])
+    captured = capsys.readouterr()
+
+    assert code == EXIT_OK
+    assert "http: usable" in captured.out
+
+
+def test_the_adapters_command_reports_every_rung_including_the_disabled_ones(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The question it answers is "would this work if I turned it on".
+
+    On a default configuration the extra rungs are off, so a command that
+    printed only the enabled ones would print one line about HTTP — and
+    "Camoufox is not installed" would be indistinguishable from "Camoufox was
+    never asked".
+    """
+    assert main(["adapters"]) == EXIT_OK
+    out = capsys.readouterr().out
+
+    for name in EXTRA_ADAPTERS:
+        assert f"{name}: " in out, name
+        assert f"pass --adapter {name} to enable it" in out, name
+
+
+def test_the_adapter_flag_only_accepts_the_rungs_that_exist() -> None:
+    """argparse refuses an unknown name, rather than silently enabling nothing."""
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["analyse", "https://example.test", "--adapter", "selenium"])

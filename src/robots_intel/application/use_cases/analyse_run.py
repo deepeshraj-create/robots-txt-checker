@@ -147,17 +147,22 @@ class AnalyseRun:
             )
             await uow.origins.add_resources(origin_id, [resource])
 
-            if analysis.execution.body is not None:
-                await uow.raw_documents.put(analysis.execution.body)
-            await uow.attempts.add(
-                AttemptRecord(
-                    attempt_id=self.ids.new_id("att"),
-                    origin_id=origin_id,
-                    resource=resource,
-                    execution=analysis.execution,
-                    sequence=1,
+            # Every attempt the ladder made, not only the one that decided
+            # the result: a stored run that showed a Playwright success with no
+            # record of the httpx timeout before it would make the escalation
+            # invisible, and the escalation is what explains the cost.
+            for sequence, attempt in enumerate(analysis.attempts or (analysis.execution,), start=1):
+                if attempt.body is not None:
+                    await uow.raw_documents.put(attempt.body)
+                await uow.attempts.add(
+                    AttemptRecord(
+                        attempt_id=self.ids.new_id("att"),
+                        origin_id=origin_id,
+                        resource=resource,
+                        execution=attempt,
+                        sequence=sequence,
+                    )
                 )
-            )
             if analysis.parse is not None and analysis.execution.body is not None:
                 await uow.analyses.put_parse_result(
                     analysis.execution.body.sha256,

@@ -100,6 +100,7 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
             "correlation_id": "ties the origin to its log lines",
             "rules_were_read": "the one derived boolean worth stating outright",
             "retrieval": "the attempt, inlined; the API serves it from /attempts",
+            "ladder": "which adapters were tried, skipped, and why the walk stopped",
             "analysis": "the parse, inlined; the API serves it from /analysis",
             "bots": "inlined for the same reason",
             "notes": "what normalisation changed about the input",
@@ -253,6 +254,11 @@ def test_the_pairs_table_covers_every_object_in_the_report(report: dict[str, Any
         "origins[].bots[].probe_results[]",
         "origins[].bots[].probe_results[].deciding_rule",
         "origins[].retrieval.headers[]",
+        # The ladder trail has no API counterpart: the API serves attempts from
+        # /attempts, where the sequence number carries the same information.
+        # Recorded in docs/LIMITATIONS.md as Stage 6 API work.
+        "origins[].ladder",
+        "origins[].ladder.attempts[]",
         "origins[].analysis.groups[].crawl_delay_lines[]",
     }
     found: set[str] = set()

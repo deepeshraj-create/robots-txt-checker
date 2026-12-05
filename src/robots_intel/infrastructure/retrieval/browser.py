@@ -301,9 +301,16 @@ class BrowserRetrievalAdapter:
     rate_limiter: RateLimiter | None = None
     engine: BrowserEngine = field(default_factory=ChromiumEngine)
 
-    @property
-    def name(self) -> AdapterName:
-        return self.engine.adapter
+    name: AdapterName = field(init=False)
+    """Taken from the engine, not passed in.
+
+    A field rather than a property because the ``RetrievalAdapter`` port
+    declares it as a settable attribute, and one adapter class standing in for
+    two rungs must still answer that port honestly.
+    """
+
+    def __post_init__(self) -> None:
+        self.name = self.engine.adapter
 
     @property
     def profile(self) -> str:

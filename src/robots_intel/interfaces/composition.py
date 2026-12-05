@@ -12,13 +12,15 @@ way out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from robots_intel.application.ports.retrieval import RetrievalAdapter
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
+from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
 from robots_intel.domain.status import ParserProfile
 from robots_intel.infrastructure.network.policy import RobotsOnlyPolicy
@@ -36,6 +38,13 @@ from robots_intel.infrastructure.persistence.schema_version import (
     read_schema_version,
 )
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
+from robots_intel.infrastructure.retrieval.browser import (
+    BrowserEngine,
+    BrowserRetrievalAdapter,
+    ChromiumEngine,
+)
+from robots_intel.infrastructure.retrieval.camoufox import CamoufoxEngine
+from robots_intel.infrastructure.retrieval.curl import CurlCffiRetrievalAdapter
 from robots_intel.infrastructure.retrieval.http import HttpRetrievalAdapter
 from robots_intel.infrastructure.system import (
     PrefixedIdGenerator,
@@ -87,7 +96,8 @@ class Container:
     worker_running: bool = False
     """Set by the worker loop when it starts. False here means this process
     serves the API only, which is a valid deployment and is reported as such."""
-    _adapter: HttpRetrievalAdapter | None = None
+    _adapters: list[RetrievalAdapter] = field(default_factory=list, repr=False)
+    _ladder: AdapterLadder | None = field(default=None, repr=False)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -115,25 +125,73 @@ class Container:
         return SsrfGuard(allow_private=self.settings.retrieval.allow_private_addresses)
 
     def retrieval_adapter(self) -> HttpRetrievalAdapter:
-        """The default rung of the ladder.
+        """The default rung, and the only one that is always present.
 
         One adapter per container, holding one connection pool. The policy and
         the guard are passed as factories rather than instances, which is how
-        the adapter gets a fresh one per attempt without knowing where they
-        come from.
+        an adapter gets a fresh one per attempt without knowing where they come
+        from.
         """
-        if self._adapter is None:
-            self._adapter = HttpRetrievalAdapter(
-                policy_factory=self.retrieval_policy,
-                ssrf_factory=self.ssrf_guard,
-                clock=self.clock,
-                rate_limiter=self.rate_limiter,
+        for existing in self._adapters:
+            if isinstance(existing, HttpRetrievalAdapter):
+                return existing
+        adapter = HttpRetrievalAdapter(
+            policy_factory=self.retrieval_policy,
+            ssrf_factory=self.ssrf_guard,
+            clock=self.clock,
+            rate_limiter=self.rate_limiter,
+        )
+        self._adapters.append(adapter)
+        return adapter
+
+    def retrieval_ladder(self) -> AdapterLadder:
+        """The rungs this configuration enables, in escalation order.
+
+        Every rung past the first is off by default. Each is an optional
+        dependency and two of them are browsers, so a minimal install must
+        work, and a deployment that wants a browser has to say so. The order is
+        ``AdapterName``'s own: cheapest and plainest first.
+
+        The adapters are built here rather than in ``AdapterLadder``, which
+        owns none of them: the ladder decides when to take the next rung and
+        nothing else.
+        """
+        if self._ladder is not None:
+            return self._ladder
+
+        retrieval = self.settings.retrieval
+        adapters: list[RetrievalAdapter] = [self.retrieval_adapter()]
+        if retrieval.enable_curl_cffi:
+            adapters.append(
+                CurlCffiRetrievalAdapter(
+                    policy_factory=self.retrieval_policy,
+                    ssrf_factory=self.ssrf_guard,
+                    clock=self.clock,
+                    rate_limiter=self.rate_limiter,
+                    impersonate=retrieval.curl_cffi_profile,
+                )
             )
-        return self._adapter
+        if retrieval.enable_playwright:
+            adapters.append(self._browser_adapter(ChromiumEngine()))
+        if retrieval.enable_camoufox:
+            adapters.append(self._browser_adapter(CamoufoxEngine()))
+
+        self._adapters = adapters
+        self._ladder = AdapterLadder(adapters)
+        return self._ladder
+
+    def _browser_adapter(self, engine: BrowserEngine) -> BrowserRetrievalAdapter:
+        return BrowserRetrievalAdapter(
+            policy_factory=self.retrieval_policy,
+            ssrf_factory=self.ssrf_guard,
+            clock=self.clock,
+            rate_limiter=self.rate_limiter,
+            engine=engine,
+        )
 
     def analyse_run(self) -> AnalyseRun:
         return AnalyseRun(
-            analyse_origin=AnalyseOrigin(adapter=self.retrieval_adapter(), clock=self.clock),
+            analyse_origin=AnalyseOrigin(ladder=self.retrieval_ladder(), clock=self.clock),
             unit_of_work=self.unit_of_work,
             clock=self.clock,
             ids=self.ids,
@@ -206,9 +264,10 @@ class Container:
         )
 
     async def aclose(self) -> None:
-        if self._adapter is not None:
-            await self._adapter.aclose()
-            self._adapter = None
+        for adapter in self._adapters:
+            await adapter.aclose()
+        self._adapters = []
+        self._ladder = None
         await self.engine.dispose()
 
     async def __aenter__(self) -> Self:

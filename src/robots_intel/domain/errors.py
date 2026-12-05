@@ -19,6 +19,7 @@ __all__ = [
     "EmailAddressInputError",
     "HostResolutionError",
     "InputRejectedError",
+    "NoUsableAdapterError",
     "OutOfScopeUrlError",
     "ParserProfileError",
     "PolicyViolationError",
@@ -203,6 +204,27 @@ class AdapterUnavailableError(DomainError):
     def __init__(self, adapter: str, *, reason: str) -> None:
         super().__init__(f"Adapter {adapter!r} is unavailable: {reason}.", detail=reason)
         self.adapter = adapter
+        self.reason = reason
+
+
+class NoUsableAdapterError(AdapterUnavailableError):
+    """The whole ladder was unusable, so the origin was never asked.
+
+    Raised rather than reported as a ``RetrievalStatus``, because there is no
+    attempt to carry one: nothing reached the network, and recording a failure
+    status would put words in an origin's mouth that it never said.
+    """
+
+    code = "no_usable_adapter"
+
+    def __init__(self, url: str, *, reason: str) -> None:
+        DomainError.__init__(
+            self,
+            f"No usable retrieval adapter for {url}: {reason}.",
+            detail=reason,
+        )
+        self.adapter = "ladder"
+        self.url = url
         self.reason = reason
 
 

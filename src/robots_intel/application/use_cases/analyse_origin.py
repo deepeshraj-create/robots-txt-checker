@@ -14,14 +14,15 @@ the legacy system got right and is worth keeping exactly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from robots_intel.application.ports.retrieval import (
     AdapterExecution,
-    RetrievalAdapter,
     RobotsFetchRequest,
 )
 from robots_intel.application.ports.system import Clock
+from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, SkippedAdapter
+from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.robots.matcher import (
     GroupSelection,
@@ -100,6 +101,27 @@ class OriginAnalysis:
     agents: tuple[AgentAssessment, ...]
     correlation_id: str = ""
     notes: tuple[str, ...] = field(default_factory=tuple)
+    attempts: tuple[AdapterExecution, ...] = field(default_factory=tuple)
+    """Every attempt the ladder made, in order, ``execution`` last.
+
+    Usually one. When it is more, the earlier entries are the evidence for why
+    a more expensive adapter was reached at all — a report that showed only the
+    attempt that worked would make the escalation invisible.
+    """
+
+    skipped_adapters: tuple[SkippedAdapter, ...] = field(default_factory=tuple)
+    """Adapters the ladder could not use, with the reason.
+
+    "Camoufox was never tried because it is not installed" and "Camoufox was
+    tried and refused" are different facts about a run.
+    """
+
+    stop_reason: str = ""
+    """Why the ladder stopped, in words a report can print."""
+
+    @property
+    def escalated(self) -> bool:
+        return len(self.attempts) > 1
 
     @property
     def warnings(self) -> tuple[AnalysisWarning, ...]:
@@ -120,7 +142,7 @@ class OriginAnalysis:
 class AnalyseOrigin:
     """Retrieve and analyse one origin's robots.txt."""
 
-    adapter: RetrievalAdapter
+    ladder: AdapterLadder
     clock: Clock
 
     async def __call__(
@@ -130,7 +152,7 @@ class AnalyseOrigin:
         *,
         correlation_id: str = "",
     ) -> OriginAnalysis:
-        execution = await self.adapter.fetch(
+        outcome = await self.ladder.retrieve(
             RobotsFetchRequest(
                 resource=resource,
                 user_agent=options.user_agent,
@@ -140,7 +162,15 @@ class AnalyseOrigin:
                 correlation_id=correlation_id,
             )
         )
-        return self.interpret(resource, execution, options, correlation_id=correlation_id)
+        if outcome.chosen is None:
+            raise NoUsableAdapterError(resource.url, reason=outcome.stop_reason)
+        analysis = self.interpret(resource, outcome.chosen, options, correlation_id=correlation_id)
+        return replace(
+            analysis,
+            attempts=outcome.attempts,
+            skipped_adapters=outcome.skipped,
+            stop_reason=outcome.stop_reason,
+        )
 
     def interpret(
         self,

@@ -124,10 +124,48 @@ def _origin(analysis: OriginAnalysis, origin_id: str) -> dict[str, Any]:
         ),
         "rules_were_read": analysis.readable,
         "retrieval": _retrieval(analysis.execution),
+        "ladder": _ladder(analysis),
         "analysis": _analysis(analysis.parse),
         "bots": [_bot(agent, analysis) for agent in analysis.agents],
         "notes": list(analysis.notes),
         "limits_note": LIMITS_NOTE,
+    }
+
+
+def _ladder(analysis: OriginAnalysis) -> dict[str, Any]:
+    """How the retrieval was reached, and what was not tried.
+
+    Four fields rather than one, because each answers a question a reader of a
+    report actually asks. ``escalated`` says whether a cheaper client failed
+    first; ``attempts`` names each one with its status, so the cost is
+    explained; ``stop_reason`` says why the walk ended, which is how a reader
+    tells "the origin refused" from "we ran out of adapters"; and ``skipped``
+    distinguishes an adapter that was never tried from one that was tried and
+    failed.
+    """
+    return {
+        "escalated": analysis.escalated,
+        "stop_reason": analysis.stop_reason,
+        "attempts": [
+            {
+                "sequence": sequence,
+                "adapter": str(attempt.adapter),
+                "profile": attempt.profile,
+                "status": str(attempt.status),
+                "http_status": attempt.http_status,
+                "total_ms": round(attempt.timing.total_ms, 3),
+                "aborted_requests": list(attempt.aborted_requests),
+            }
+            for sequence, attempt in enumerate(analysis.attempts or (analysis.execution,), start=1)
+        ],
+        "skipped": [
+            {
+                "adapter": str(skipped.adapter),
+                "reason": skipped.reason,
+                "install_hint": skipped.install_hint,
+            }
+            for skipped in analysis.skipped_adapters
+        ],
     }
 
 

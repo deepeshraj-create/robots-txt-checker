@@ -52,6 +52,13 @@ robots.txt-only filter. Both are off by default, asked only about input origins'
 site roots, never about an IP. Their tests replay `tests/cassettes/discovery/`,
 recorded live once; `tests/live/test_record_discovery_cassettes.py` re-records.
 
+**History** (ADR 0017) asks only the archives' own servers about the origin's
+root robots.txt, through `infrastructure/history/requests.py`
+`check_archive_request`, which first applies `RobotsOnlyPolicy` with archives
+on. A Common Crawl WARC is read only from the `robotstxt` subset and only by a
+byte range of one record. Which captures are kept is `domain/history/snapshots.py`.
+A snapshot is stored beside the origin and never alters the live result.
+
 Every adapter passes through the single `RetrievalPolicy` guard. Browser
 adapters route **every** request through interception and `abort()` anything
 that is not the target robots.txt — favicons, subresources and preconnects

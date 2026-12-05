@@ -162,6 +162,20 @@ no third-party host source (Stage 7a: its only host evidence is `archive.js` `ar
 | no Common Crawl index query | the newest collection, restricted to robots.txt captures by the index's own filter and `fl=url,status` (confidence 0.75) | `infrastructure/discovery/sources.py` `CommonCrawlIndexSource` |
 | — | a separate `EvidenceClient` with its own exact allow-list, no redirects, a byte cap, a TTL cache and the one shared rate limiter | `infrastructure/discovery/client.py` |
 
+### Departures recorded at Stage 7c
+
+[ADR 0017](adr/0017-robots-txt-history-from-the-archives.md). The legacy `archive.js` (AUDIT §6.8)
+queries the Wayback CDX and raw replay for the exact robots.txt URL, only when the live result was
+`UNKNOWN`.
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| Wayback only | Wayback and Common Crawl (one WARC record by byte range, from the `robotstxt` subset) | `infrastructure/history/sources.py` |
+| asked only when the live result was `UNKNOWN` | asked when history is switched on, whatever the live result (wired in Stage 7e); never alters it | `application/use_cases/collect_history.py` |
+| captures as the CDX lists them | filtered to the origin's exact host and port (both archives fold `www.`), collapsed to changes by digest, sampled evenly, oldest and newest kept | `domain/history/snapshots.py` |
+| replay redirects followed by the shared fetcher | each redirect checked against the archive allow-list; a replay that lands on another URL's capture is reported as such | `infrastructure/discovery/client.py`, `infrastructure/history/sources.py` |
+| snapshot held in the report only | bytes stored as content-addressed raw documents, a `history_snapshots` row per kept capture | `infrastructure/persistence/` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

@@ -14,9 +14,16 @@ from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 
 from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
+from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
 from robots_intel.domain.robots.models import ParseResult
-from robots_intel.domain.status import DiscoveryStatus, EffectivePolicyStatus, RetrievalStatus, RunState
+from robots_intel.domain.status import (
+    DiscoveryStatus,
+    EffectivePolicyStatus,
+    HistoricalStatus,
+    RetrievalStatus,
+    RunState,
+)
 from robots_intel.domain.urls.models import InputProvenance, RejectedInput
 
 __all__ = [
@@ -76,6 +83,8 @@ class OriginRecord:
     """
     discovery_status: DiscoveryStatus = DiscoveryStatus.NOT_REQUESTED
     """Set by ``set_statuses`` after discovery; the default until then."""
+    historical_status: HistoricalStatus = HistoricalStatus.NOT_REQUESTED
+    """Set by ``set_statuses`` after history is collected; the default until then."""
 
     @property
     def host_for_display(self) -> str:
@@ -131,6 +140,7 @@ class OriginRepository(Protocol):
         policy_status: EffectivePolicyStatus | None = None,
         provider: str | None = None,
         discovery_status: DiscoveryStatus | None = None,
+        historical_status: HistoricalStatus | None = None,
     ) -> None:
         """Record what the retrieval concluded. Each axis is set independently.
 
@@ -143,6 +153,14 @@ class OriginRepository(Protocol):
     async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None: ...
 
     async def list_discovered_hosts(self, origin_id: str) -> tuple[DiscoveredHost, ...]: ...
+
+    async def add_snapshots(self, origin_id: str, snapshots: Sequence[StoredSnapshot]) -> None:
+        """Archived captures kept for this origin (Stage 7c). The bytes are in ``raw_documents``."""
+        ...
+
+    async def list_snapshots(self, origin_id: str) -> tuple[StoredSnapshot, ...]:
+        """Oldest first."""
+        ...
 
     async def add_resources(self, origin_id: str, resources: Sequence[RobotsResourceRef]) -> None: ...
 

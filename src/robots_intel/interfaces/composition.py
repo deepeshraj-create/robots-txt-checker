@@ -20,9 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from robots_intel.application.ports.ip import IpIntelligence
 from robots_intel.application.ports.retrieval import RetrievalAdapter
-from robots_intel.application.ports.sources import HostDiscoverySource
+from robots_intel.application.ports.sources import HistorySource, HostDiscoverySource
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
+from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
 from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
@@ -34,6 +35,8 @@ from robots_intel.infrastructure.discovery.sources import (
     CertificateTransparencySource,
     CommonCrawlIndexSource,
 )
+from robots_intel.infrastructure.history.requests import check_archive_request
+from robots_intel.infrastructure.history.sources import CommonCrawlHistorySource, WaybackHistorySource
 from robots_intel.infrastructure.network.ip_intel import (
     HttpIpIntelligence,
     MockIpIntelligence,
@@ -117,6 +120,7 @@ class Container:
     _ladder: AdapterLadder | None = field(default=None, repr=False)
     _ip_intelligence: IpIntelligence | None = field(default=None, repr=False)
     _evidence_client: EvidenceClient | None = field(default=None, repr=False)
+    _history_client: EvidenceClient | None = field(default=None, repr=False)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -306,6 +310,41 @@ class Container:
             CommonCrawlIndexSource(client, max_captures=self.settings.discovery.common_crawl_max_captures),
         )
 
+    def history_client(self) -> EvidenceClient:
+        """The one client for archive history (Stage 7c, ADR 0017): archive allow-list, redirects checked."""
+        if self._history_client is None:
+            history = self.settings.history
+            self._history_client = EvidenceClient(
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+                user_agent=self.settings.retrieval.user_agent,
+                timeout_seconds=history.archive_timeout_seconds,
+                cache_seconds=history.archive_cache_seconds,
+                check=check_archive_request,
+                max_redirects=3,
+            )
+        return self._history_client
+
+    def history_sources(self) -> tuple[HistorySource, ...]:
+        """Both archives. Which ones are asked is ``HistoryOptions``' decision."""
+        client = self.history_client()
+        return (
+            WaybackHistorySource(client),
+            CommonCrawlHistorySource(client, collections=self.settings.history.common_crawl_collections),
+        )
+
+    def history_options(self) -> HistoryOptions:
+        history = self.settings.history
+        return HistoryOptions(
+            enabled=history.enabled,
+            wayback=history.wayback,
+            common_crawl=history.common_crawl,
+            max_snapshots=history.max_snapshots,
+        )
+
+    def collect_history(self) -> CollectHistory:
+        return CollectHistory(self.history_sources())
+
     def discovery_options(self) -> DiscoveryOptions:
         """Discovery from evidence already held (Stage 7a), from configuration."""
         discovery = self.settings.discovery
@@ -397,6 +436,9 @@ class Container:
         if self._evidence_client is not None:
             await self._evidence_client.aclose()
             self._evidence_client = None
+        if self._history_client is not None:
+            await self._history_client.aclose()
+            self._history_client = None
         await self.engine.dispose()
 
     async def __aenter__(self) -> Self:

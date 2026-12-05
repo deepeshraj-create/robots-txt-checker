@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
+from robots_intel.domain.history.snapshots import SnapshotRef
 from robots_intel.domain.origins.models import DiscoveredHost, Origin
 from robots_intel.domain.status import DiscoverySource, HistoricalStatus, ProviderName
 
@@ -24,6 +25,7 @@ __all__ = [
     "HostDiscoverySource",
     "ProviderRange",
     "ProviderRangeSource",
+    "SnapshotBody",
     "SnapshotRef",
     "SnapshotResult",
 ]
@@ -64,22 +66,25 @@ class HostDiscoverySource(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class SnapshotRef:
-    """One archived capture of the exact robots.txt URL."""
-
-    timestamp: datetime
-    archive_url: str
-    original_url: str
-    status: int
-    digest: str
-    length: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
 class SnapshotResult:
+    """What one archive's index answered for one robots.txt URL."""
+
+    archive: str
     status: HistoricalStatus
     snapshots: tuple[SnapshotRef, ...] = field(default_factory=tuple)
     unavailable_reason: str | None = None
+    rate_limited: bool = False
+    captures_seen: int = 0
+    """Index rows read before filtering to this origin and to changes."""
+
+
+@dataclass(frozen=True, slots=True)
+class SnapshotBody:
+    """The raw bytes of one capture, or why there are none. Never raised."""
+
+    content: bytes | None
+    error: str | None = None
+    truncated: bool = False
 
 
 @runtime_checkable
@@ -90,16 +95,17 @@ class HistorySource(Protocol):
     live result; it is additional evidence, always labelled with its date.
     """
 
-    name: str
+    archive: str
 
-    async def list_snapshots(
-        self, robots_url: str, *, limit: int = 50, status_filter: int = 200
-    ) -> SnapshotResult:
-        """Index lookup. Collapsed by digest and sampled evenly across time."""
+    async def list_snapshots(self, origin: Origin, *, limit: int = 25) -> SnapshotResult:
+        """Index lookup for the origin's root robots.txt: 200 captures of this
+        exact host and port, collapsed to changes and sampled evenly across time
+        (``domain.history.snapshots.select_snapshots``)."""
         ...
 
-    async def fetch_snapshot(self, snapshot: SnapshotRef) -> bytes:
-        """Fetch the raw capture — for Wayback, the ``id_`` replay mode.
+    async def fetch_snapshot(self, snapshot: SnapshotRef) -> SnapshotBody:
+        """Fetch the raw capture — for Wayback the ``id_`` replay mode, for
+        Common Crawl one WARC record by byte range.
 
         Raw mode matters: the normal replay injects the archive's own banner
         markup, which would corrupt the document.

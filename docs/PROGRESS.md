@@ -7,11 +7,12 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 7 in flight — **7a and 7b complete** (2026-12-05): variants, discovery
-  from evidence already held, and Certificate Transparency plus the Common Crawl index as evidence
-  sources (live-recorded cassettes). Gate 6 is still awaiting review; the user asked for Stage 7.
-- **Next step:** Stage 7c — robots.txt history from the Wayback CDX API and Common Crawl (ADR 0015
-  plan), then 7d diffs and timeline, 7e wiring and Gate 7. Passive DNS stays deferred (no key).
+- **Current stage:** Stage 7 in flight — **7a, 7b and 7c complete** (2026-12-05): variants,
+  discovery from evidence already held, Certificate Transparency plus the Common Crawl index as
+  evidence sources, and robots.txt history from the Wayback Machine and Common Crawl (collected
+  and stored, not yet wired into runs). Gate 6 is still awaiting review; the user asked for Stage 7.
+- **Next step:** Stage 7d — directive-level snapshot diffs per bot and the policy timeline (pure),
+  then 7e wiring history into runs, report, CLI and API, and Gate 7. Passive DNS stays deferred.
 
 ---
 
@@ -26,7 +27,7 @@ source of truth for where the rebuild stands.
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts) and 7b (CT, Common Crawl index) complete; 7c–7e to go |
+| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts), 7b (CT, Common Crawl index) and 7c (archive history) complete; 7d–7e to go |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
@@ -469,6 +470,41 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 7c — robots.txt history from the Wayback Machine and Common Crawl (2026-12-05)
+
+Decisions: [ADR 0017](adr/0017-robots-txt-history-from-the-archives.md). Cassettes recorded live
+once, as for 7b. Before any code, three live probes measured the archives' shapes (Wayback CDX,
+a Wayback `id_` replay, the Common Crawl index), which is what found the `www.` folding, the
+replay redirect and the `robotstxt` WARC subset.
+
+| # | Task | Verified by |
+|---|---|---|
+| 7c.1 | **Domain.** `domain/history/snapshots.py`: `SnapshotRef`/`StoredSnapshot`; a capture matches the origin on exact host and port (scheme may differ); 200 captures collapsed to changes by digest across archives; even sample keeping oldest and newest; `historical_status` never claims `no_snapshots` while an archive was down. | `uv run pytest tests/unit/test_history_snapshots.py -q` → **52 passed**, including a Hypothesis property over selection |
+| 7c.2 | **Archive allow-list.** `check_archive_request`: `RobotsOnlyPolicy` with archives on, then exact Wayback CDX / `id_` replay / CC index shapes, the fixed collection list, and a CC `robotstxt` WARC only by a byte range of ≤ 1 MiB. The policy gains the `robotstxt` WARC path; a page WARC is refused. | same file (7 allowed, 17 refused shapes); `uv run pytest tests/nocrawl/test_history_scope.py -q` → **5 passed** (2 Hypothesis properties, origin never requested, out-of-scope redirect refused) |
+| 7c.3 | **Client.** `EvidenceClient` generalised: check as a parameter, streamed byte cap, byte ranges (206), bytes, up to `max_redirects` redirects each re-checked. Discovery unchanged (no redirects, no ranges). | the 7b suite unchanged: `tests/integration/test_discovery_sources.py` → **36 passed** |
+| 7c.4 | **Sources.** `WaybackHistorySource` (CDX, `id_` replay; a replay that lands on another URL's capture is named) and `CommonCrawlHistorySource` (newest N indexes, one WARC record by range, bounded gzip, record must be a 200 `response` for the indexed URL, 512 KiB cap). | `uv run pytest tests/integration/test_history_sources.py -q` → **10 passed**, replaying `tests/cassettes/history/*.json` |
+| 7c.5 | **Cassettes, recorded live.** `tests/live/test_record_history_cassettes.py`: Wayback for `example.com` (2 of 3 kept captures replay as `www.example.com`'s 404, kept as recorded), Common Crawl for `example.com` (404 captures only) and `www.iana.org` (one real WARC record; newest index only — with two, no attempt of eight completed). No cookie in any header or archived record. | `uv run pytest -m live tests/live/test_record_history_cassettes.py` (run deliberately); `test_cassettes_hold_no_cookie_or_credential`, `test_archived_http_headers_carry_no_cookie` |
+| 7c.6 | **Use case and storage.** `CollectHistory` asks the switched-on archives, fetches kept captures, stores bytes once as raw documents; `store_history` writes `history_snapshots` (new table, migration `a1887e87c5b6`) and `historical_status`; attempts untouched. Not wired into runs (7e); the startup warning stays. | `uv run pytest tests/integration/test_history_collect.py -q` → **5 passed**; `tests/integration/test_migrations.py` (no drift, downgrade) |
+
+#### Gate 7c — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2829 passed, 2 skipped, 88 deselected** in 317.99s; **Total coverage: 93.11%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run pytest -m nocrawl -q` | **523 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 221 files already formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 190 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (no API change) |
+
+New modules' coverage: `domain/history/snapshots.py` and `collect_history.py` 100%,
+`history/requests.py` 94%, `history/warc.py` 93%, `history/sources.py` 80% (uncovered: malformed
+index rows and answers, a failing collection list, a non-200 or non-matching WARC record from a
+real archive), `discovery/client.py` 95%. Docs were edited after the coverage run (cassette note
+text only in `tests/`), with no code change.
+
 ### Stage 7b — Certificate Transparency and the Common Crawl index (2026-12-05)
 
 Decisions: [ADR 0016](adr/0016-certificate-transparency-and-the-common-crawl-index.md). The user
@@ -909,6 +945,14 @@ and has no caller yet.
 | 70 | Confidences: Common Crawl 0.75, Certificate Transparency 0.7 | ADR 0016 §4 |
 | 71 | Cassettes recorded live once, with real failure answers kept; constructed MockTransport only for 429, redirect, oversize | ADR 0016 §6 |
 | 72 | Passive DNS deferred: no key, no provider, no guessed API | ADR 0016 §7 |
+| 73 | Archive requests pass `RobotsOnlyPolicy` and an exact shape allow-list; the CC collection list is the one exact exception | [ADR 0017](adr/0017-robots-txt-history-from-the-archives.md) §1 |
+| 74 | Common Crawl WARCs only from the `robotstxt` subset and only by a one-record byte range | ADR 0017 §1 |
+| 75 | One generalised `EvidenceClient`; redirects only when built with `max_redirects`, each re-checked | ADR 0017 §2 |
+| 76 | A capture matches on exact host and port; scheme may differ and is kept on the snapshot | ADR 0017 §3 |
+| 77 | Keep 200 changes by digest, sampled evenly with oldest and newest; `no_snapshots` only when every archive answered | ADR 0017 §3 |
+| 78 | A replay landing on another URL's capture is reported as such and kept without a body | ADR 0017 §4 |
+| 79 | Snapshots stored as raw documents plus `history_snapshots`; never alter attempts or the live result | ADR 0017 §5 |
+| 80 | History not wired into runs until 7e; the startup warning stays | ADR 0017 §8 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---

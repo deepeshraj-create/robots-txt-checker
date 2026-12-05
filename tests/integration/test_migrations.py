@@ -32,6 +32,7 @@ EXPECTED_TABLES = {
     "rejected_inputs",
     "origins",
     "discovered_hosts",
+    "history_snapshots",
     "robots_resources",
     "raw_documents",
     "retrieval_attempts",

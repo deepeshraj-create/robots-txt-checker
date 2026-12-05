@@ -294,7 +294,37 @@ ADR 0016). What is and is not proven:
 - `site_root` approximates the registrable domain without the Public Suffix List (ADR 0015 §3),
   so for some suffixes the query is wider or narrower than the real site.
 - Passive DNS is not implemented: no key and no provider chosen. Its switch is warned about at
-  startup and does nothing. History (brief §7.6) is not implemented yet either: Stage 7c–7e.
+  startup and does nothing.
+
+### 2.16e History: collected and stored, not yet reachable from a run
+
+The Wayback Machine and Common Crawl history sources, the selection rule and storage exist
+(Stage 7c, ADR 0017). What is and is not proven:
+
+- **Not wired.** No run, report, CLI command or API route calls `CollectHistory` until Stage 7e;
+  `history.enabled` still produces a startup warning and does nothing. Diffs and the policy
+  timeline (brief §7.6) are Stage 7d.
+- **One dated recording.** The replay tests use cassettes recorded live once, on 2026-12-05:
+  Wayback for `example.com`, Common Crawl for `example.com` (404 captures only) and for
+  `www.iana.org`. The `www.iana.org` recording asks only the newest Common Crawl index, because
+  with two indexes none of eight attempts across two recording runs completed (the last of each
+  failed on one index, with HTTP 502 and 504); the
+  multi-collection path with one failing index is proven only with constructed answers.
+- **Only one real WARC record** has been read (one version of `www.iana.org/robots.txt`). The
+  chunked and gzip payload branches are proven with constructed records; Common Crawl was seen to
+  store payloads decoded (`X-Crawler-content-encoding: br`).
+- **Captures that do not replay as themselves.** The Wayback Machine folds `www.` into the same
+  key and redirects a replay to the capture it considers nearest: 2 of the 3 kept example.com
+  captures replayed as `www.example.com`'s 404. They are kept with that reason and no body, so a
+  history can list more captures than it has documents.
+- **Scheme is not part of the match.** A capture of `http://example.com/robots.txt` counts as
+  history for `https://example.com`, because both archives fold the scheme and most sites' older
+  robots.txt files were served over http. RFC 9309 scopes a robots.txt to scheme, host and port;
+  every snapshot keeps its original URL so the difference can be shown, but nothing shows it yet.
+- **Sampling, not completeness.** Only 200 captures are kept, a run of identical digests is one
+  version, and more versions than `history.max_snapshots` are sampled evenly; Common Crawl is
+  asked only for its newest `history.common_crawl_collections` indexes (default 3), and the
+  Wayback CDX listing is cut at 5000 rows, oldest first.
 
 ### 2.17 The Camoufox gate is proven without a launch
 

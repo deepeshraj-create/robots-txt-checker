@@ -208,6 +208,10 @@ class HistorySettings(BaseModel):
     wayback: bool = True
     common_crawl: bool = False
     max_snapshots: Annotated[int, Field(ge=1, le=500)] = 25
+    common_crawl_collections: Annotated[int, Field(ge=1, le=24)] = 3
+    """How many of the newest Common Crawl indexes are asked: one request each (ADR 0017)."""
+    archive_timeout_seconds: Annotated[float, Field(gt=0, le=300)] = 60.0
+    archive_cache_seconds: Annotated[float, Field(ge=0)] = 86_400.0
 
 
 class ObservabilitySettings(BaseModel):
@@ -327,7 +331,8 @@ class Settings(BaseSettings):
         ]
         if unbuilt:
             warnings.append(
-                f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0015, ADR 0016): "
+                f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0015-0017; history is "
+                "collected by a use case that runs do not call until Stage 7e): "
                 "it does nothing in this version."
             )
         if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:

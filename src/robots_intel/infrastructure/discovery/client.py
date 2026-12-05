@@ -9,7 +9,12 @@ because a client that can GET any URL is the first piece of a crawler:
   the crt.sh JSON search for ``%.<domain>``, and a Common Crawl index query
   that is restricted, by its own ``filter`` parameter, to robots.txt URLs and
   returns only the ``url`` and ``status`` fields — plus the collection list;
-* https only, no redirects followed, a byte cap, a timeout;
+* https only, a byte cap enforced while streaming, a timeout. No redirect is
+  followed unless the client was built with ``max_redirects``, and then each
+  target must pass the same check (the history client, ADR 0017, needs this:
+  a Wayback ``id_`` replay redirects to the nearest capture's own timestamp);
+* the check is a parameter: discovery uses ``check_evidence_request``, history
+  ``check_archive_request``. A byte range is part of what is checked;
 * every request waits on the run's one ``RateLimiter`` (AUDIT R-13), and a
   429's ``Retry-After`` is handed back to it;
 * every failure is an answer (``EvidenceResponse.error``), never an exception,
@@ -20,10 +25,10 @@ because a client that can GET any URL is the first piece of a crawler:
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Final
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
 
 import httpx
 
@@ -37,6 +42,7 @@ __all__ = [
     "CRT_SH_HOST",
     "EvidenceClient",
     "EvidenceResponse",
+    "RequestCheck",
     "check_evidence_request",
     "is_domain_name",
 ]
@@ -60,8 +66,16 @@ def _one(query: Mapping[str, list[str]], key: str) -> str | None:
     return values[0] if values is not None and len(values) == 1 else None
 
 
-def check_evidence_request(url: str) -> str | None:  # noqa: PLR0911 - one return per refusal
+RequestCheck = Callable[[str, tuple[int, int] | None], str | None]
+"""``(url, byte_range) -> None`` when the request is allowed, else the reason it is not."""
+
+
+def check_evidence_request(  # noqa: PLR0911 - one return per refusal
+    url: str, byte_range: tuple[int, int] | None = None
+) -> str | None:
     """``None`` when the URL is one of the allowed shapes, else the reason it is not."""
+    if byte_range is not None:
+        return "discovery evidence is never asked for a byte range"
     parts = urlsplit(url)
     if parts.scheme != "https":
         return "evidence sources are asked over https only"
@@ -109,14 +123,23 @@ class EvidenceResponse:
 
     url: str
     status: int | None = None
-    text: str = ""
+    content: bytes = b""
     error: str | None = None
     cached: bool = False
     rate_limited: bool = False
+    final_url: str = ""
+    """Where the answer came from, after any allowed redirect; ``url`` when there was none."""
 
     @property
     def ok(self) -> bool:
-        return self.error is None and self.status == httpx.codes.OK
+        return self.error is None and self.status in {httpx.codes.OK, httpx.codes.PARTIAL_CONTENT}
+
+    @property
+    def text(self) -> str:
+        return self.content.decode("utf-8", errors="replace")
+
+
+_REDIRECTS: Final = frozenset({301, 302, 303, 307, 308})
 
 
 @dataclass(slots=True)
@@ -128,12 +151,16 @@ class EvidenceClient:
     max_bytes: int = 4 * 1024 * 1024
     cache_seconds: float = 86_400.0
     transport: httpx.AsyncBaseTransport | None = None
+    check: RequestCheck = check_evidence_request
+    max_redirects: int = 0
     _client: httpx.AsyncClient | None = field(default=None, init=False, repr=False)
-    _cache: dict[str, tuple[float, EvidenceResponse]] = field(default_factory=dict, init=False, repr=False)
+    _cache: dict[tuple[str, tuple[int, int] | None], tuple[float, EvidenceResponse]] = field(
+        default_factory=dict, init=False, repr=False
+    )
 
     def _ensure_client(self) -> httpx.AsyncClient:
         if self._client is None:
-            headers = {"accept": "application/json, text/plain;q=0.9"}
+            headers = {"accept": "application/json, text/plain;q=0.9, */*;q=0.1"}
             if self.user_agent:
                 headers["user-agent"] = self.user_agent
             self._client = httpx.AsyncClient(
@@ -144,46 +171,95 @@ class EvidenceClient:
             )
         return self._client
 
-    async def get(  # noqa: PLR0911 - one return per failure kind
-        self, base: str, params: Mapping[str, str] | None = None
+    async def get(
+        self,
+        base: str,
+        params: Mapping[str, str] | None = None,
+        *,
+        byte_range: tuple[int, int] | None = None,
     ) -> EvidenceResponse:
-        """GET one allowed evidence URL. Refuses, by raising, a URL outside the shapes."""
+        """GET one allowed URL. Refuses, by raising, a request outside the allowed shapes.
+
+        A redirect target outside them is not raised: the source answered, and
+        the answer is "it pointed somewhere this system may not go".
+        """
         url = f"{base}?{urlencode(params)}" if params else base
-        reason = check_evidence_request(url)
+        reason = self.check(url, byte_range)
         if reason is not None:
             raise OutOfScopeUrlError(url, reason=reason)
 
         now = self.clock.now().timestamp()
-        hit = self._cache.get(url)
+        hit = self._cache.get((url, byte_range))
         if hit is not None and hit[0] > now:
             cached = hit[1]
-            return EvidenceResponse(cached.url, cached.status, cached.text, cached.error, cached=True)
+            return EvidenceResponse(
+                cached.url,
+                cached.status,
+                cached.content,
+                cached.error,
+                cached=True,
+                final_url=cached.final_url,
+            )
 
+        target = url
+        for hop in range(self.max_redirects + 1):
+            answer, location = await self._once(target, byte_range)
+            if location is None:
+                break
+            if hop == self.max_redirects:
+                return EvidenceResponse(url, answer.status, error=f"more than {self.max_redirects} redirects")
+            following = urljoin(target, location)
+            refused = self.check(following, byte_range)
+            if refused is not None:
+                return EvidenceResponse(url, answer.status, error=f"redirected out of scope: {refused}")
+            target = following
+
+        answer = EvidenceResponse(
+            url,
+            answer.status,
+            answer.content,
+            answer.error,
+            rate_limited=answer.rate_limited,
+            final_url=target,
+        )
+        if answer.ok:
+            self._cache[(url, byte_range)] = (now + self.cache_seconds, answer)
+        return answer
+
+    async def _once(  # noqa: PLR0911 - one return per outcome
+        self, url: str, byte_range: tuple[int, int] | None
+    ) -> tuple[EvidenceResponse, str | None]:
+        """One request. Returns the answer and, for a redirect this client may follow, its target."""
         host = urlsplit(url).hostname or ""
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)
+        headers = {"range": f"bytes={byte_range[0]}-{byte_range[1]}"} if byte_range else {}
         try:
-            response = await self._ensure_client().get(url)
+            async with self._ensure_client().stream("GET", url, headers=headers) as response:
+                status = response.status_code
+                if status in _REDIRECTS and self.max_redirects and response.headers.get("location"):
+                    return EvidenceResponse(url, status), response.headers["location"]
+                if status == httpx.codes.TOO_MANY_REQUESTS:
+                    delay = parse_retry_after(response.headers.get("retry-after"), now=self.clock.now())
+                    if delay is not None and self.rate_limiter is not None:
+                        self.rate_limiter.note_retry_after(host, delay)
+                    error = "rate limited by the source (HTTP 429)"
+                    return EvidenceResponse(url, 429, error=error, rate_limited=True), None
+                expected = httpx.codes.PARTIAL_CONTENT if byte_range else httpx.codes.OK
+                if status != expected:
+                    return EvidenceResponse(url, status, error=f"HTTP {status}"), None
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > self.max_bytes:
+                        return EvidenceResponse(
+                            url, status, error=f"answer larger than {self.max_bytes} bytes"
+                        ), None
         except httpx.TimeoutException:
-            return EvidenceResponse(url, error=f"timeout after {self.timeout_seconds:g} s")
+            return EvidenceResponse(url, error=f"timeout after {self.timeout_seconds:g} s"), None
         except httpx.HTTPError as error:
-            return EvidenceResponse(url, error=type(error).__name__)
-
-        if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
-            delay = parse_retry_after(response.headers.get("retry-after"), now=self.clock.now())
-            if delay is not None and self.rate_limiter is not None:
-                self.rate_limiter.note_retry_after(host, delay)
-            return EvidenceResponse(
-                url, 429, error="rate limited by the source (HTTP 429)", rate_limited=True
-            )
-        if response.status_code != httpx.codes.OK:
-            return EvidenceResponse(url, response.status_code, error=f"HTTP {response.status_code}")
-        if len(response.content) > self.max_bytes:
-            return EvidenceResponse(url, 200, error=f"answer larger than {self.max_bytes} bytes")
-
-        answer = EvidenceResponse(url, 200, response.text)
-        self._cache[url] = (now + self.cache_seconds, answer)
-        return answer
+            return EvidenceResponse(url, error=type(error).__name__), None
+        return EvidenceResponse(url, status, bytes(body)), None
 
     async def aclose(self) -> None:
         if self._client is not None:

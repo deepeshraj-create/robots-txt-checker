@@ -24,6 +24,7 @@ any of them is ever requested.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Final
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -66,6 +67,17 @@ the direct path refuses.
 """
 
 MAX_URL_LENGTH: Final = 2048
+
+CC_DATA_HOST: Final = "data.commoncrawl.org"
+CC_ROBOTSTXT_WARC: Final = re.compile(
+    r"^/crawl-data/CC-MAIN-\d{4}-\d{2}/segments/[0-9.]+/robotstxt/CC-MAIN-[0-9-]+\.warc\.gz$"
+)
+"""A WARC file of Common Crawl's ``robotstxt`` subset (ADR 0017).
+
+Common Crawl stores its robots.txt fetches apart from page captures, in
+``segments/<id>/robotstxt/``. Those files hold nothing but robots.txt
+responses, so this one path shape is the Common Crawl equivalent of a Wayback
+replay URL naming a robots.txt. A page WARC (``/warc/``) is refused."""
 
 
 @dataclass(slots=True)
@@ -160,14 +172,22 @@ class RobotsOnlyPolicy:
             return None
 
         if host in ARCHIVE_HOSTS:
-            if not self.allow_archives:
-                return f"archive host {host} is not enabled for this run"
-            if not self._names_a_robots_txt(url):
-                return f"archive URL does not name a robots.txt: {parts.path}"
-            return None
+            return self._archive_refusal(host, url)
 
         shown = parts.path or "/"
         return f"path {shown!r} is not {ROBOTS_PATH}"
+
+    def _archive_refusal(self, host: str, url: str) -> str | None:
+        if not self.allow_archives:
+            return f"archive host {host} is not enabled for this run"
+        parts = urlsplit(url)
+        if host == CC_DATA_HOST:
+            if parts.query or not CC_ROBOTSTXT_WARC.match(parts.path):
+                return f"Common Crawl file is not a robots.txt WARC: {parts.path}"
+            return None
+        if not self._names_a_robots_txt(url):
+            return f"archive URL does not name a robots.txt: {parts.path}"
+        return None
 
     @staticmethod
     def _is_robots_path(path: str) -> bool:

@@ -64,6 +64,7 @@ from robots_intel.domain.robots.validation import classify_content
 from robots_intel.domain.status import AdapterName, RetrievalStatus
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
 from robots_intel.infrastructure.observability.logging import get_logger
+from robots_intel.infrastructure.retrieval.addressing import approve_host, approved_addresses
 from robots_intel.infrastructure.retrieval.evidence import (
     REDIRECT_STATUSES,
     ExecutionBuilder,
@@ -211,35 +212,35 @@ class HttpRetrievalAdapter:
                 self.clock.now(),
                 RetrievalStatus.BLOCKED_BY_POLICY,
                 error,
-                addresses=_approved_addresses(guard),
+                addresses=approved_addresses(guard),
             )
         except TooManyRedirectsError as error:
             return builder.refused(
                 self.clock.now(),
                 RetrievalStatus.TOO_MANY_REDIRECTS,
                 error,
-                addresses=_approved_addresses(guard),
+                addresses=approved_addresses(guard),
             )
         except HostResolutionError as error:
             return builder.refused(
                 self.clock.now(),
                 RetrievalStatus.DNS_FAILURE,
                 error,
-                addresses=_approved_addresses(guard),
+                addresses=approved_addresses(guard),
             )
         except SsrfBlockedError as error:
             return builder.refused(
                 self.clock.now(),
                 RetrievalStatus.BLOCKED_BY_POLICY,
                 error,
-                addresses=_approved_addresses(guard),
+                addresses=approved_addresses(guard),
             )
         except httpx.HTTPError as error:
             return builder.refused(
                 self.clock.now(),
                 _status_for_transport_error(error),
                 error,
-                addresses=_approved_addresses(guard),
+                addresses=approved_addresses(guard),
             )
 
     async def aclose(self) -> None:
@@ -340,7 +341,7 @@ class HttpRetrievalAdapter:
             tls=_tls_info(response),
             ttfb_ms=ttfb_ms,
             challenge_detail=challenge,
-            addresses=_approved_addresses(guard),
+            addresses=approved_addresses(guard),
         )
 
     # -- the pieces -------------------------------------------------------- #
@@ -360,10 +361,7 @@ class HttpRetrievalAdapter:
     @staticmethod
     def _approve(guard: SsrfGuard, url: httpx.URL) -> tuple[str, ...]:
         """Resolve and approve this hop's host. Raises if it may not be reached."""
-        host = url.host
-        if host.startswith("[") or ":" in host:
-            return guard.check_literal(host.strip("[]"), port=url.port)
-        return guard.resolve_and_check(host, port=url.port)
+        return approve_host(guard, url.host, url.port)
 
     def _build_request(
         self,
@@ -409,20 +407,6 @@ class HttpRetrievalAdapter:
         if not info:
             return
         guard.check_pinned(url.host, [str(info[0])])
-
-
-# --------------------------------------------------------------------------- #
-
-
-def _approved_addresses(guard: SsrfGuard) -> tuple[str, ...]:
-    """Every address this attempt's guard allowed, in the order it allowed them.
-
-    The fallback for ``resolved_ips`` when no hop recorded one — a refusal
-    before the first socket, for instance. Kept here rather than in the shared
-    builder, because what counts as an approved address is the guard's business
-    and the builder should not have to know the guard exists.
-    """
-    return tuple(decision.address for decision in guard.decisions if decision.allowed)
 
 
 def _status_for_transport_error(error: httpx.HTTPError) -> RetrievalStatus:

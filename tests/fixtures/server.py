@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import gzip
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -379,6 +380,19 @@ class _Server(ThreadingHTTPServer):
         host, port = self.server_address[:2]
         self.server_name = str(host)
         self.server_port = int(port)
+
+    def handle_error(self, request: object, client_address: object) -> None:
+        """A client that closes a keep-alive socket is not an error.
+
+        Chromium does it on every page close, and the default handler prints a
+        ``ConnectionResetError`` traceback per occurrence, which buries the
+        browser suite's real output. Anything else is re-raised rather than
+        swallowed.
+        """
+        error = sys.exc_info()[1]
+        if isinstance(error, ConnectionError):
+            return
+        super().handle_error(request, client_address)  # type: ignore[arg-type]
 
 
 @dataclass

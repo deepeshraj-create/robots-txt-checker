@@ -61,6 +61,11 @@ from robots_intel.domain.errors import (
 from robots_intel.domain.robots.validation import classify_content
 from robots_intel.domain.status import AdapterName, RetrievalStatus
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
+from robots_intel.infrastructure.retrieval.addressing import (
+    approve_host,
+    approved_addresses,
+    host_and_port,
+)
 from robots_intel.infrastructure.retrieval.evidence import (
     REDIRECT_STATUSES,
     ExecutionBuilder,
@@ -216,7 +221,7 @@ class CurlCffiRetrievalAdapter:
         current = request.resource.url
 
         for hop in range(request.max_redirects + 1):
-            host, port = _host_and_port(current)
+            host, port = host_and_port(current)
             pinned = self._approve(guard, host, port)
             builder.note_addresses(pinned)
             if self.rate_limiter is not None:
@@ -309,7 +314,7 @@ class CurlCffiRetrievalAdapter:
             tls=None,
             ttfb_ms=ttfb_ms,
             challenge_detail=challenge,
-            addresses=_approved_addresses(guard),
+            addresses=approved_addresses(guard),
         )
 
     # -- the pieces -------------------------------------------------------- #
@@ -349,9 +354,8 @@ class CurlCffiRetrievalAdapter:
 
     @staticmethod
     def _approve(guard: SsrfGuard, host: str, port: int | None) -> tuple[str, ...]:
-        if host.startswith("[") or ":" in host:
-            return guard.check_literal(host.strip("[]"), port=port)
-        return guard.resolve_and_check(host, port=port)
+        """A seam as well as a delegate: a test fakes it to prove the pin binds."""
+        return approve_host(guard, host, port)
 
     @staticmethod
     def _verify_peer(guard: SsrfGuard, response: Response, host: str) -> None:
@@ -384,20 +388,11 @@ class CurlCffiRetrievalAdapter:
             self.clock.now(),
             status,
             error,
-            addresses=_approved_addresses(guard),
+            addresses=approved_addresses(guard),
         )
 
 
 # --------------------------------------------------------------------------- #
-
-
-def _host_and_port(url: str) -> tuple[str, int | None]:
-    split = urlsplit(url)
-    host = split.hostname or ""
-    port = split.port
-    if port is None:
-        port = 443 if split.scheme == "https" else 80
-    return host, port
 
 
 async def _read_capped(response: Response, max_bytes: int) -> RawBody:
@@ -449,7 +444,3 @@ def _status_for_error(error: Exception) -> RetrievalStatus:
     if "could not resolve" in message or "resolve host" in message:
         return RetrievalStatus.DNS_FAILURE
     return RetrievalStatus.CONNECTION_FAILURE
-
-
-def _approved_addresses(guard: SsrfGuard) -> tuple[str, ...]:
-    return tuple(decision.address for decision in guard.decisions if decision.allowed)

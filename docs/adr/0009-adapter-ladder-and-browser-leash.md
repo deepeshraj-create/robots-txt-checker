@@ -16,7 +16,7 @@ the code's shape but in *which* "no" it escalates past. And a browser rung is
 where the no-crawl guarantee is hardest to keep, because a page's
 sub-resources are fetched by the browser's network stack, not by our code.
 
-Eight decisions, each with a defensible alternative. Three were forced by
+Ten decisions, each with a defensible alternative. Five were forced by
 measurements that contradicted what the documentation implied, and those are
 marked.
 
@@ -224,6 +224,63 @@ Camoufox.
 assumed: the overall gate still passes at 88.54%, and the honest number is
 preferable to a number that depended on an undocumented accident.
 
+## 9. Each rung's deadline is ours, not the client library's (forced)
+
+**Decision.** The curl_cffi adapter wraps each hop in
+`asyncio.timeout(request.timeout_seconds)` as well as passing `timeout=` to
+curl.
+
+**Why.** Because `timeout=` does not bound a streaming request in curl_cffi
+0.17.0. Measured against a fixture server that sleeps 1.5 s before responding,
+with `timeout=0.5`:
+
+| | Result |
+|---|---|
+| `stream=False` | raised curl error 28 after **0.52 s** |
+| `stream=True` | returned 200 after **1.504 s** |
+
+The adapter streams, so the configured timeout was silently not enforced on
+that rung. A Gate 5b demonstration is what exposed it: a slow origin produced
+`http:timeout -> curl_cffi:success`, which reads as a working escalation and
+was really curl ignoring the deadline. The second rung would have read a slow
+origin for as long as it cared to take.
+
+**Cost.** Two deadlines for one request, which has to be understood rather
+than tidied: curl's still bounds the connect phase, and ours bounds the whole
+hop. `asyncio.timeout` raises a bare `TimeoutError` with an empty message, so
+`_status_for_error` recognises it by type before it falls through to curl's
+message matching. `test_the_configured_timeout_actually_bounds_a_slow_origin`
+asserts both the status and the elapsed time, because the status alone passed
+before the fix.
+
+---
+
+## 10. A browser that will not start is an unusable adapter, not a failed fetch (forced)
+
+**Decision.** `BrowserRetrievalAdapter` raises `AdapterUnavailableError` when
+the launch fails, past its own broad transport handler. `AdapterLadder` catches
+it, records a `SkippedAdapter` with the reason, and remembers it for the rest
+of the ladder.
+
+**Why.** The same demonstration showed the ladder reporting
+`camoufox:connection_failure` — a transport failure for a request that was
+never made. The fixture server's request log had three entries for three real
+attempts and nothing for Camoufox, which is the contradiction. A status that
+blames the origin for the client's broken install is the kind of inaccuracy
+this system exists not to produce.
+
+Remembering it matters at scale: `availability()` is asked once per ladder for
+exactly this reason, and a launch that fails once per origin would reintroduce
+the cost it avoids.
+
+**Cost.** One more error type crossing the port boundary, and the honest
+consequence that a run can now end with no attempt at all — `StopReason.NONE_USABLE`,
+and `NoUsableAdapterError` from `AnalyseOrigin`. Asserted with a stub engine in
+`tests/integration/test_camoufox_adapter.py`, so it runs on hosts where
+Camoufox *does* start, and in `tests/unit/test_escalation.py`.
+
+---
+
 ---
 
 ## Consequences
@@ -239,3 +296,6 @@ preferable to a number that depended on an undocumented accident.
   as though it had been proven.
 - A fifth rung added to `AdapterName` without an entry in the scope harness's
   table fails `test_every_adapter_in_the_ladder_is_covered`.
+- Every rung is bounded by the same configured timeout, enforced by this code
+  rather than trusted to the client library.
+- An adapter's own failure is never reported as the origin's.

@@ -22,11 +22,14 @@ from __future__ import annotations
 import builtins
 import random
 from collections.abc import AsyncIterator, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import pytest
 
 from robots_intel.application.inputs import plan_origins
-from robots_intel.application.ports.retrieval import RobotsFetchRequest
+from robots_intel.application.ports.retrieval import AdapterAvailability, RobotsFetchRequest
+from robots_intel.domain.errors import AdapterUnavailableError
 from robots_intel.domain.status import AdapterName, ContentValidity, RetrievalStatus
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.infrastructure.retrieval.camoufox import (
@@ -38,6 +41,9 @@ from robots_intel.infrastructure.retrieval.camoufox import (
 )
 from robots_intel.interfaces.composition import Container
 from tests.fixtures.server import FixtureServer
+
+if TYPE_CHECKING:
+    from playwright.async_api import Browser
 
 pytest.importorskip("camoufox", reason="the 'camoufox' extra is not installed")
 
@@ -159,6 +165,68 @@ def test_availability_names_the_extra_when_camoufox_is_missing(
     assert availability.usable is False
     assert availability.install_hint is not None
     assert "camoufox fetch" in availability.install_hint
+
+
+# --------------------------------------------------------------------------- #
+# A browser that will not start, asserted without a browser
+# --------------------------------------------------------------------------- #
+
+
+@dataclass(slots=True)
+class UnlaunchableEngine:
+    """An engine whose launch raises, which is Camoufox here.
+
+    A stub rather than the real thing, so this runs everywhere — including on a
+    host where Camoufox *does* start, which is exactly where the behaviour
+    would otherwise go unasserted.
+    """
+
+    adapter: AdapterName = AdapterName.CAMOUFOX
+    launches: int = 0
+
+    @property
+    def profile(self) -> str:
+        return "camoufox-stub"
+
+    async def availability(self) -> AdapterAvailability:
+        return AdapterAvailability(adapter=self.adapter, installed=True, browser_present=True)
+
+    async def launch(self) -> Browser:
+        self.launches += 1
+        message = "Error: BrowserType.launch: spawn UNKNOWN"
+        raise RuntimeError(message)
+
+    async def aclose(self) -> None:
+        return
+
+
+async def test_a_browser_that_will_not_start_is_an_unusable_adapter(
+    local_container: Container,
+) -> None:
+    """Not a retrieval failure. The origin was never contacted.
+
+    The first version of this adapter let the launch error fall into the broad
+    transport handler, and the ladder reported Camoufox as
+    ``connection_failure`` — a claim the fixture server's empty request log
+    contradicted. Raising ``AdapterUnavailableError`` is what makes the ladder
+    record a skipped rung instead.
+    """
+    engine = UnlaunchableEngine()
+    adapter = BrowserRetrievalAdapter(
+        policy_factory=local_container.retrieval_policy,
+        ssrf_factory=local_container.ssrf_guard,
+        clock=local_container.clock,
+        rate_limiter=local_container.rate_limiter,
+        engine=engine,
+    )
+
+    for server in server_in():
+        with pytest.raises(AdapterUnavailableError) as raised:
+            await adapter.fetch(fetch_request(server.origin))
+
+        assert "spawn UNKNOWN" in raised.value.reason
+        assert server.log.paths == (), "the origin was contacted after all"
+        assert engine.launches == 1
 
 
 # --------------------------------------------------------------------------- #

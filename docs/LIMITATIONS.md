@@ -209,7 +209,24 @@ the bytes it fetched, before any render, so the escalation would spend a
 browser launch to reach the same classification. Closing it properly means
 rendering and re-classifying, which is Stage 7 work. ADR 0009 §1.
 
-### 3.5 Discovery and history are off by default
+### 3.5 Two deadlines guard one curl_cffi hop
+
+`curl_cffi`'s own `timeout=` does not bound a streaming request in 0.17.0, so
+each hop is wrapped in `asyncio.timeout` as well. Both are passed on purpose:
+curl's still bounds the connect phase, and ours bounds the hop. The practical
+consequence is that a `TimeoutError` from that rung may come from either, and
+only the elapsed time distinguishes them. ADR 0009 §9.
+
+### 3.6 A redirect chain can take up to five times the configured timeout
+
+The timeout is per hop on every rung, matching what `httpx` does for a single
+request, and the adapters drive redirects by hand. A five-hop chain of slow
+responses can therefore spend five deadlines. Bounding the whole attempt
+instead would be a different and defensible choice; it is not what is
+implemented, and a per-origin wall-clock budget belongs with the Stage 9 job
+queue rather than inside an adapter.
+
+### 3.7 Discovery and history are off by default
 
 crt.sh, passive DNS, Wayback CDX and the Common Crawl index are rate-limited,
 flaky, or need keys. They are disabled by default, are never called in CI, and

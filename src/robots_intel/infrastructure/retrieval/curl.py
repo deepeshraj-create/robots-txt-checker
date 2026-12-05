@@ -37,6 +37,7 @@ origin, so there is nothing to gain from pooling here.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -228,7 +229,14 @@ class CurlCffiRetrievalAdapter:
                 await self.rate_limiter.acquire(host)
 
             hop_started = time.perf_counter()
-            async with self._session(host, port, pinned) as session:
+            # ``asyncio.timeout`` and not only curl's own: with ``stream=True``
+            # curl_cffi does not apply ``timeout`` to the transfer. Measured on
+            # a server that sleeps 1.5 s before responding, with
+            # ``timeout=0.5``: ``stream=False`` raised curl error 28 after
+            # 0.52 s, ``stream=True`` returned 200 after 1.504 s. Without this
+            # wrapper the configured timeout silently did not bound this rung,
+            # and a slow origin would be read for as long as it cared to take.
+            async with asyncio.timeout(request.timeout_seconds), self._session(host, port, pinned) as session:
                 response = await session.request(
                     "GET",
                     current,
@@ -436,6 +444,10 @@ def _status_for_error(error: Exception) -> RetrievalStatus:
     ``CONNECTION_FAILURE`` — the honest default, since the alternative is
     inventing a more specific diagnosis than the evidence supports.
     """
+    if isinstance(error, TimeoutError):
+        # ``asyncio.timeout``'s own, raised with an empty message, so it has to
+        # be recognised by type before the text matching below.
+        return RetrievalStatus.TIMEOUT
     message = str(error).lower()
     if "timed out" in message or "timeout" in message:
         return RetrievalStatus.TIMEOUT

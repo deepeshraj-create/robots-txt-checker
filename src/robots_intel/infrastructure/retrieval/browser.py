@@ -66,6 +66,7 @@ from robots_intel.application.ports.retrieval import (
 )
 from robots_intel.application.ports.system import Clock, RateLimiter
 from robots_intel.domain.errors import (
+    AdapterUnavailableError,
     HostResolutionError,
     OutOfScopeUrlError,
     SsrfBlockedError,
@@ -368,6 +369,10 @@ class BrowserRetrievalAdapter:
         )
         try:
             return await self._attempt(request, policy, guard, builder)
+        except AdapterUnavailableError:
+            # Out past the broad handler below: the ladder has to see this as a
+            # skipped rung, not as an attempt with a status.
+            raise
         except OutOfScopeUrlError as error:
             return self._refused(builder, RetrievalStatus.BLOCKED_BY_POLICY, error, guard)
         except TooManyRedirectsError as error:
@@ -401,7 +406,19 @@ class BrowserRetrievalAdapter:
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)
 
-        browser = await self.engine.launch()
+        try:
+            browser = await self.engine.launch()
+        except Exception as error:
+            # A browser that will not start is an unusable *adapter*, not a
+            # failed retrieval: the origin was never contacted, and recording
+            # this as a transport failure would claim a network event that did
+            # not happen. Camoufox on this host is exactly that case, and the
+            # first version of this adapter reported it as
+            # ``connection_failure`` — a sentence the fixture server's empty
+            # request log contradicted.
+            raise AdapterUnavailableError(
+                str(self.name), reason=f"{type(error).__name__}: {error}"
+            ) from error
         context = await self._new_context(browser, request)
         leash = _Leash(
             policy=policy,

@@ -354,6 +354,8 @@ decisions.
 | 5b.9 | **The scope harness runs per adapter.** `tests/nocrawl/test_per_adapter_scope.py` drives each adapter directly over every root mode and asserts the fixture server's own request log. The rungs come from a table, so a fifth added without an entry fails `test_every_adapter_in_the_ladder_is_covered`; a second test asserts the table and the composition root build the same rungs in the same order. For the browsers it also asserts `aborted_requests` is **non-empty** on a markup body — an empty one would mean the page's sub-resources were let through. | `uv run pytest tests/nocrawl/test_per_adapter_scope.py -m "browser or camoufox or nocrawl" -q` → **60 passed, 20 skipped** |
 | 5b.10 | **The opt-in markers now mean something.** `CLAUDE.md` and `tasks.ps1` had claimed since Stage 3 that a plain `pytest` leaves `live`, `browser` and `camoufox` out; nothing implemented it, so on a host without a browser the default run would have failed rather than skipped, and the CI test job would have tried to launch a Chromium it never installed. `pytest_collection_modifyitems` deselects them unless the `-m` expression names them. | `uv run pytest -q` → **79 deselected** |
 | 5b.11 | **Two CI jobs for the browser rungs.** `Scope harness (Chromium)` installs Chromium and runs `-m "nocrawl and browser"` then `-m browser`. `Scope harness (Camoufox)` fetches Camoufox with `continue-on-error`, prints `robots-intel adapters`, and runs with `-rs` so a skip always states its reason. Neither has ever executed on GitHub (open issue 12 and 21). | `.github/workflows/ci.yml`; the YAML parses and names 6 jobs |
+| 5b.12 | **Each rung's deadline is enforced here, not trusted to the client.** `curl_cffi`'s `timeout=` does not bound a streaming request in 0.17.0 — measured against a server sleeping 1.5 s with `timeout=0.5`: `stream=False` raised curl error 28 after 0.52 s, `stream=True` returned 200 after 1.504 s. Each hop is now wrapped in `asyncio.timeout`. A Gate 5b demonstration exposed it; see below. | `uv run pytest tests/integration/test_curl_adapter.py -q` → **38 passed**, including `test_the_configured_timeout_actually_bounds_a_slow_origin` |
+| 5b.13 | **A browser that will not start is an unusable adapter, not a failed fetch.** The ladder reported `camoufox:connection_failure` for a request that was never made. `BrowserRetrievalAdapter` now raises `AdapterUnavailableError` and the ladder records a skipped rung with the reason, remembered for the rest of the run. | `uv run pytest tests/unit/test_escalation.py -q` → **28 passed**; `tests/integration/test_camoufox_adapter.py::test_a_browser_that_will_not_start_is_an_unusable_adapter` (runs without a browser, via a stub engine) |
 
 #### Measured, and not what the documentation implied
 
@@ -383,6 +385,36 @@ from `playwright._impl._api_structures`.
 - **No live origin.** Everything above is against the local fixture server. `docs/LIMITATIONS.md`
   §2.1 is unchanged.
 
+#### The demonstration, and the two defects it found
+
+The gate's commands were green before this was run, which is the point of running it. Two origins
+through the real CLI with all four rungs enabled, against the fixture server:
+
+- **a challenge** → `escalated: false`, `stop_reason: "the origin refused, and a refusal is not
+  escalated past"`, one attempt, one request to `/robots.txt`, no bait touched, exit code 1. The
+  rule holds where it matters.
+- **a slow origin** (`timeout_seconds=0.5`, the server sleeps 1.5 s) → the whole ladder:
+  `http:timeout -> curl_cffi:timeout -> playwright:timeout`, `camoufox was not tried: Error:
+  BrowserType.launch: spawn UNKNOWN`, `stop_reason: "every usable adapter was tried"`, three
+  requests to `/robots.txt` and no bait, policy status `full_disallow` (RFC 9309 §2.3.1.4, the
+  conservative direction) with the note that the rules were not read.
+
+Neither of those was the first output. The first run printed `http:timeout -> curl_cffi:success`,
+and the second `camoufox:connection_failure`. Both were wrong, and both are now fixed and
+regression-tested (5b.12 and 5b.13):
+
+1. **curl_cffi ignored the timeout.** It reads as a textbook escalation — the slow origin defeated
+   httpx and the second rung got through. It was the second rung not having a deadline. Probed
+   directly rather than assumed: `stream=False` raised curl error 28 after 0.52 s with
+   `timeout=0.5`; `stream=True` returned 200 after 1.504 s.
+2. **A launch failure was reported as a transport failure.** `connection_failure` for Camoufox,
+   whose browser never started and which therefore sent nothing — contradicted by the fixture
+   server's request log, which held three entries for three real attempts and none for Camoufox.
+
+Worth recording as a method and not only as two fixes: the suite was green, the coverage gates
+passed, and the no-crawl harness was clean. Both defects were about a *claim the output makes*,
+and only driving the thing and reading what it said found them.
+
 #### Gate 5b
 
 | Check | Command | Result |
@@ -390,14 +422,15 @@ from `playwright._impl._api_structures`.
 | Lint | `uv run ruff check .` | All checks passed |
 | Formatting | `uv run ruff format --check .` | 130 files already formatted |
 | Types | `uv run mypy --strict src tests scripts migrations` | no issues in **113 source files** |
+| Slow suite | `uv run pytest -m slow -q` | **3 passed** |
 | Layering | `uv run lint-imports` | 113 files, 367 dependencies, **4 contracts kept, 0 broken** |
-| Default suite | `uv run pytest -q` | **1340 passed, 1 skipped, 79 deselected** in 96.21 s |
+| Default suite | `uv run pytest -q` | **1346 passed, 1 skipped, 79 deselected** in 97.23 s |
 | Scope harness | `uv run pytest -m nocrawl -q` | **348 passed, 1 skipped, 40 deselected** in 50.24 s |
 | Scope harness, Chromium | `uv run pytest -m "nocrawl and browser" -q` | **20 passed, 20 skipped** (the Camoufox parametrisations) in 38.88 s |
 | Scope harness, Camoufox | `uv run pytest -m "nocrawl and camoufox" -q -rs` | **20 skipped**, every one printing `BrowserType.launch: spawn UNKNOWN` |
-| Browser suite | `uv run pytest -m browser -q` | **52 passed, 20 skipped** in 59.49 s |
+| Browser suite | `uv run pytest -m browser -q` | **52 passed, 20 skipped** in 59.35 s |
 | Camoufox suite | `uv run pytest -m camoufox -q` | **27 skipped**, reason printed |
-| Coverage, overall | `uv run pytest -q --cov --cov-fail-under=85` | **88.54%** — passed |
+| Coverage, overall | `uv run pytest -q --cov --cov-fail-under=85` | **88.84%** — passed |
 | Coverage, parser | `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | **98%** — passed |
 
 The gate the stage was set: *every adapter passes the network-level no-crawl harness, with the
@@ -463,6 +496,8 @@ build; Camoufox's says it did not, and why.
 | 29 | Camoufox ships implemented and documented as unproven: `availability()` says installed, `health()` prints the launch error, every test skips with it. The code is the deliverable; the host is not | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §6, `docs/LIMITATIONS.md` §2.3 |
 | 30 | Camoufox's fingerprint is fixed by seeding `random` around its own generator, not by committing the ~390 KB dict, which would be unreviewable in a diff and would silently stop matching after an upgrade | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §7 |
 | 31 | `live`, `browser` and `camoufox` are deselected by `pytest_collection_modifyitems` unless the `-m` expression names them — enforcing what `CLAUDE.md` had claimed since Stage 3. An item is kept when *any* of its markers was named, so the Camoufox rung of the scope harness appears in both browser jobs | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §8, `tests/conftest.py` |
+| 32 | Each rung's deadline is enforced by `asyncio.timeout` in the adapter, not trusted to the client library: `curl_cffi`'s `timeout=` does not bound a streaming request in 0.17.0 (measured) | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §9 |
+| 33 | A browser that will not start raises `AdapterUnavailableError` and the ladder records a skipped rung. An adapter's own failure is never reported as the origin's | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §10 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---

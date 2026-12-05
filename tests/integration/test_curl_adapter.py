@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import builtins
 import hashlib
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 
@@ -26,7 +27,12 @@ import pytest
 from robots_intel.application.inputs import plan_origins
 from robots_intel.application.ports.retrieval import RobotsFetchRequest
 from robots_intel.domain.errors import SsrfBlockedError
-from robots_intel.domain.status import AdapterName, ContentValidity, RetrievalStatus
+from robots_intel.domain.status import (
+    AdapterName,
+    ContentValidity,
+    RetrievalStatus,
+    may_escalate,
+)
 from robots_intel.infrastructure.retrieval.curl import (
     ADAPTER_VERSION,
     CurlCffiRetrievalAdapter,
@@ -41,12 +47,14 @@ PARSE_LIMIT = 500 * 1024
 TEST_UA = "RobotsIntelTest/1.0 (+https://example.invalid/robots-intelligence-bot)"
 
 
-def fetch_request(origin: str, *, max_bytes: int = 512 * 1024) -> RobotsFetchRequest:
+def fetch_request(
+    origin: str, *, max_bytes: int = 512 * 1024, timeout_seconds: float = 5.0
+) -> RobotsFetchRequest:
     resource = plan_origins([origin]).resources[0]
     return RobotsFetchRequest(
         resource=resource,
         user_agent=TEST_UA,
-        timeout_seconds=5.0,
+        timeout_seconds=timeout_seconds,
         max_bytes=max_bytes,
         max_redirects=5,
         correlation_id="corr_curl",
@@ -506,3 +514,46 @@ async def test_a_request_to_a_host_that_does_not_resolve_is_a_dns_failure(
     assert execution.status is RetrievalStatus.DNS_FAILURE
     assert execution.body is None
     assert execution.error_class is not None
+
+
+# --------------------------------------------------------------------------- #
+# The timeout, which curl does not enforce for us
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.slow
+async def test_the_configured_timeout_actually_bounds_a_slow_origin(
+    adapter: CurlCffiRetrievalAdapter,
+) -> None:
+    """The regression test for a defect a Gate 5b demonstration exposed.
+
+    ``session.request(..., timeout=0.5, stream=True)`` does not bound the
+    transfer in curl_cffi 0.17.0. Measured against this same fixture, which
+    sleeps 1.5 s before responding: with ``stream=False`` curl raised error 28
+    after 0.52 s; with ``stream=True`` it returned 200 after 1.504 s. So the
+    configured timeout was silently not enforced on this rung, and the ladder
+    reported a clean escalation that was really curl ignoring the deadline.
+
+    ``asyncio.timeout`` in ``_attempt`` is the fix, and this asserts both
+    halves: the status is ``TIMEOUT``, and the attempt took closer to the
+    deadline than to the server's sleep.
+    """
+    for server in server_in("slow"):
+        started = time.perf_counter()
+        execution = await adapter.fetch(fetch_request(server.origin, timeout_seconds=0.5))
+        elapsed = time.perf_counter() - started
+
+        assert execution.status is RetrievalStatus.TIMEOUT
+        assert execution.body is None
+        assert elapsed < 1.4, f"the deadline did not bind: {elapsed:.3f}s"
+
+
+@pytest.mark.slow
+async def test_a_timeout_does_not_stop_the_ladder(adapter: CurlCffiRetrievalAdapter) -> None:
+    """A timeout is inconclusive, so it is one of the three statuses the ladder
+    escalates past. Asserted here, next to the adapter that produces it,
+    because the pair is what makes the escalation honest: the origin refused
+    nothing."""
+    for server in server_in("slow"):
+        execution = await adapter.fetch(fetch_request(server.origin, timeout_seconds=0.5))
+        assert may_escalate(execution.status) is True

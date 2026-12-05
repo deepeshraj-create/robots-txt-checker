@@ -30,6 +30,7 @@ from robots_intel.application.use_cases.retrieve_robots import (
     AdapterLadder,
     StopReason,
 )
+from robots_intel.domain.errors import AdapterUnavailableError
 from robots_intel.domain.status import (
     ESCALATABLE_STATUSES,
     REFUSAL_STATUSES,
@@ -97,6 +98,20 @@ class FakeAdapter:
 
     async def aclose(self) -> None:  # pragma: no cover - nothing to close
         return
+
+
+@dataclass
+class FakeUnlaunchableAdapter(FakeAdapter):
+    """Passes every install check, then fails to start.
+
+    Camoufox on the development host, in miniature: the browser is installed,
+    ``availability()`` says usable, and the launch raises. The distinction this
+    exists to protect is that the origin was never contacted.
+    """
+
+    async def fetch(self, request: RobotsFetchRequest) -> AdapterExecution:
+        self.calls.append(request.resource.url)
+        raise AdapterUnavailableError(str(self.name), reason="the browser would not start")
 
 
 # --------------------------------------------------------------------------- #
@@ -284,3 +299,53 @@ async def test_availability_is_asked_once_per_ladder_not_once_per_origin() -> No
 
     assert adapter.checks == 1
     assert len(adapter.calls) == 3
+
+
+# --------------------------------------------------------------------------- #
+# An adapter that cannot start is skipped, not blamed on the origin
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_launch_failure_is_a_skipped_rung_and_not_an_attempt() -> None:
+    """Recording it as an attempt would claim a network event that never
+    happened. The first version of the browser adapter did exactly that, and
+    reported Camoufox's launch failure as ``connection_failure`` — a sentence
+    the fixture server's empty request log contradicted."""
+    broken = FakeUnlaunchableAdapter(AdapterName.CAMOUFOX, RetrievalStatus.SUCCESS)
+    ladder = AdapterLadder(
+        adapters=[
+            FakeAdapter(AdapterName.HTTP, RetrievalStatus.TIMEOUT),
+            broken,
+        ]
+    )
+
+    outcome = await ladder.retrieve(fetch_request())
+
+    assert [attempt.adapter for attempt in outcome.attempts] == [AdapterName.HTTP]
+    assert [skip.adapter for skip in outcome.skipped] == [AdapterName.CAMOUFOX]
+    assert outcome.skipped[0].reason == "the browser would not start"
+    assert outcome.chosen is not None
+    assert outcome.chosen.adapter is AdapterName.HTTP
+
+
+async def test_an_adapter_that_cannot_start_is_not_retried_for_every_origin() -> None:
+    """A run of fifty thousand origins must not pay for fifty thousand failed
+    browser launches. The ladder remembers the failure the way it remembers an
+    unusable install."""
+    broken = FakeUnlaunchableAdapter(AdapterName.CAMOUFOX, RetrievalStatus.SUCCESS)
+    ladder = AdapterLadder(adapters=[FakeAdapter(AdapterName.HTTP, RetrievalStatus.TIMEOUT), broken])
+
+    for _ in range(3):
+        outcome = await ladder.retrieve(fetch_request())
+        assert [skip.adapter for skip in outcome.skipped] == [AdapterName.CAMOUFOX]
+
+    assert len(broken.calls) == 1, broken.calls
+
+
+async def test_a_ladder_of_one_unlaunchable_rung_has_nothing_to_choose() -> None:
+    broken = FakeUnlaunchableAdapter(AdapterName.CAMOUFOX, RetrievalStatus.SUCCESS)
+    outcome = await AdapterLadder(adapters=[broken]).retrieve(fetch_request())
+
+    assert outcome.chosen is None
+    assert outcome.attempts == ()
+    assert outcome.stop_reason == StopReason.NONE_USABLE

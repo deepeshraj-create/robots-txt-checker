@@ -113,6 +113,9 @@ identification header is in any history cassette.
 Runs, the report, the CLI and the API do not call `CollectHistory` until Stage 7e; `history.enabled`
 keeps its startup warning until then. Diffs and the policy timeline are Stage 7d.
 
+*Update, Stage 7e:* wired, for input origins only, and never for an IP address or a single-label
+name; the warning is lifted ([ADR 0019](0019-history-in-runs-the-report-the-cli-and-the-api.md)).
+
 ## Consequences
 
 - An archive host is reachable only through these shapes, and the origin never through this

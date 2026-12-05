@@ -304,17 +304,20 @@ window ("changed between A and B"), never a date. Snapshots that are not a robot
 archived HTML page) are skipped rather than read as permission, so a timeline can have gaps the
 report does not yet show. Proven with written texts and the live fixture; the recorded archive
 bodies are proven readable, but no recorded archive history has a policy change in it (example.com
-and www.iana.org each showed one readable version). Not reachable from a run, report, CLI or API
-until Stage 7e.
+and www.iana.org each showed one readable version). Reachable from runs, the JSON report, the CLI
+and the API since Stage 7e (ADR 0019); the end-to-end run tests use constructed archive answers,
+because the fixture origin is an IP address and is never sent to an archive.
 
-### 2.16e History: collected and stored, not yet reachable from a run
+### 2.16e History: collected, stored and wired, from one dated recording
 
 The Wayback Machine and Common Crawl history sources, the selection rule and storage exist
 (Stage 7c, ADR 0017). What is and is not proven:
 
-- **Not wired.** No run, report, CLI command or API route calls `CollectHistory` until Stage 7e;
-  `history.enabled` still produces a startup warning and does nothing. Diffs and the policy
-  timeline (brief §7.6) are Stage 7d.
+- **Wired in Stage 7e (ADR 0019), with constructed archives.** A run collects history for input
+  origins only, never for a discovered origin, an IP address or a single-label name. No run with
+  history on has been made against a real archive end to end: the archive adapters are proven by
+  cassette replay, the run, report, CLI and API paths by constructed archive answers. History is
+  collected sequentially inside the run, so an archive's slow or failing answers lengthen the run.
 - **One dated recording.** The replay tests use cassettes recorded live once, on 2026-12-05:
   Wayback for `example.com`, Common Crawl for `example.com` (404 captures only) and for
   `www.iana.org`. The `www.iana.org` recording asks only the newest Common Crawl index, because

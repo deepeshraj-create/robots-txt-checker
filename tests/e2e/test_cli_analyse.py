@@ -464,3 +464,47 @@ def test_a_source_flag_asks_that_source_and_says_why_an_ip_was_not_asked(
 def test_an_unknown_source_is_refused_by_the_parser() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args(["analyse", "example.com", "--source", "dns-bruteforce"])
+
+
+# --------------------------------------------------------------------------- #
+# history (Stage 7e)
+# --------------------------------------------------------------------------- #
+
+
+def test_history_flag_says_why_a_loopback_origin_was_not_sent_to_an_archive(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The fixture is 127.0.0.1, so no archive is contacted; the CLI and the report say why."""
+    report = tmp_path / "report.json"
+    for server in server_in():
+        assert main(["analyse", server.origin, "--history", "--output", str(report)]) == EXIT_OK
+        assert server.log.paths == ("/robots.txt",)
+    out = capsys.readouterr().out
+    assert "history: not_requested, 0 snapshot(s) kept" in out
+    assert "archive wayback: not asked: 127.0.0.1 is an IP address" in out
+    (origin,) = json.loads(report.read_text(encoding="utf-8"))["origins"]
+    assert origin["history"]["status"] == "not_requested"
+    assert origin["history"]["snapshots"] == []
+
+
+def test_an_archive_flag_asks_only_that_archive(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for server in server_in():
+        assert main(["analyse", server.origin, "--archive", "cc"]) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "archive common_crawl: not asked" in out
+    assert "archive wayback" not in out
+
+
+def test_without_history_no_history_line_is_printed(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for server in server_in():
+        assert main(["analyse", server.origin]) == EXIT_OK
+    assert "history:" not in capsys.readouterr().out
+
+
+def test_an_unknown_archive_is_refused_by_the_parser() -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["analyse", "example.com", "--archive", "google-cache"])

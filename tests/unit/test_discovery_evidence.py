@@ -329,8 +329,8 @@ def test_the_threshold_is_configurable() -> None:
 # --------------------------------------------------------------------------- #
 
 
-def test_an_unbuilt_discovery_or_history_switch_is_warned_about_not_silently_ignored() -> None:
-    """Passive DNS and history are not built (ADR 0015, ADR 0016); CT and the CC index are, since 7b."""
+def test_an_unbuilt_discovery_switch_is_warned_about_not_silently_ignored() -> None:
+    """Passive DNS is not built (ADR 0016); CT and the CC index are since 7b, history since 7e (ADR 0019)."""
     quiet = Settings(environment="ci")
     assert not any("not implemented yet" in w for w in quiet.startup_warnings())
     loud = Settings(
@@ -347,7 +347,7 @@ def test_an_unbuilt_discovery_or_history_switch_is_warned_about_not_silently_ign
     assert "discovery.passive_dns" in warning
     assert "certificate_transparency" not in warning
     assert "common_crawl_index" not in warning
-    assert "history.enabled" in warning
+    assert "history.enabled" not in warning  # wired into runs in Stage 7e
 
 
 # --------------------------------------------------------------------------- #

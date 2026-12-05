@@ -28,7 +28,9 @@ from typing import Any, Final
 from robots_intel.application.ports.retrieval import AdapterExecution
 from robots_intel.application.use_cases.analyse_origin import AgentAssessment, OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
+from robots_intel.application.use_cases.collect_history import HistoryOutcome
 from robots_intel.application.use_cases.discover_hosts import DiscoveryOutcome
+from robots_intel.application.use_cases.history_changes import HistoryChanges
 from robots_intel.domain.origins.models import DiscoveredHost
 from robots_intel.domain.robots.models import EncodingReport, ParseResult
 from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
@@ -108,6 +110,8 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
                 analysis,
                 result.origin_ids.get(analysis.resource.origin.key, ""),
                 result.discovery.get(analysis.resource.origin.key),
+                result.history.get(analysis.resource.origin.key),
+                result.history_changes.get(analysis.resource.origin.key),
             )
             for analysis in result.analyses
         ],
@@ -117,7 +121,13 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 
 
-def _origin(analysis: OriginAnalysis, origin_id: str, discovery: DiscoveryOutcome | None) -> dict[str, Any]:
+def _origin(
+    analysis: OriginAnalysis,
+    origin_id: str,
+    discovery: DiscoveryOutcome | None,
+    history: HistoryOutcome | None = None,
+    changes: HistoryChanges | None = None,
+) -> dict[str, Any]:
     return {
         "origin_id": origin_id,
         "origin": analysis.resource.origin.key,
@@ -140,6 +150,7 @@ def _origin(analysis: OriginAnalysis, origin_id: str, discovery: DiscoveryOutcom
         if analysis.resource.discovered_from is not None
         else None,
         "discovery": _discovery(discovery) if discovery is not None else None,
+        "history": _history(history, changes) if history is not None else None,
         "limits_note": LIMITS_NOTE,
     }
 
@@ -188,6 +199,75 @@ def _discovery(outcome: DiscoveryOutcome) -> dict[str, Any]:
             for report in outcome.sources
         ],
     }
+
+
+def _history(outcome: HistoryOutcome, changes: HistoryChanges | None) -> dict[str, Any]:
+    """Archived copies of the robots.txt and what they show (Stage 7e, ADR 0019).
+
+    Dated evidence beside the live result, never in place of it. A period's
+    start is a window between two snapshots, not a date; ``unreadable`` counts
+    versions that were not a robots.txt or could not be fetched.
+    """
+    return {
+        "status": str(outcome.status),
+        "note": HISTORY_NOTE,
+        "archives": [
+            {
+                "archive": report.archive,
+                "kept": report.kept,
+                "captures_seen": report.captures_seen,
+                "unavailable_reason": report.unavailable_reason,
+                "rate_limited": report.rate_limited,
+                "fetch_errors": report.fetch_errors,
+            }
+            for report in outcome.archives
+        ],
+        "snapshots": [
+            {
+                "archive": snapshot.ref.archive,
+                "timestamp": snapshot.ref.timestamp.isoformat(),
+                "original_url": snapshot.ref.original_url,
+                "archive_url": snapshot.ref.archive_url,
+                "digest": snapshot.ref.digest,
+                "raw_sha256": snapshot.raw_sha256,
+                "truncated": snapshot.truncated,
+                "error": snapshot.error,
+            }
+            for snapshot in outcome.snapshots
+        ],
+        "unreadable": changes.unreadable if changes is not None else None,
+        "diffs": [
+            {
+                "from": diff.from_time.isoformat(),
+                "to": diff.to_time.isoformat(),
+                "added_rules": [rule.describe() for rule in diff.added_rules],
+                "removed_rules": [rule.describe() for rule in diff.removed_rules],
+                "bots": [change.describe() for change in diff.bots],
+            }
+            for diff in (changes.diffs if changes is not None else ())
+        ],
+        "timeline": {
+            token: [
+                {
+                    "verdict": str(period.verdict),
+                    "first_seen": period.first_seen.isoformat(),
+                    "last_seen": period.last_seen.isoformat(),
+                    "changed_after": period.changed_after.isoformat() if period.changed_after else None,
+                    "snapshots": period.snapshots,
+                    "summary": period.describe(),
+                }
+                for period in periods
+            ]
+            for token, periods in (changes.timelines.items() if changes is not None else ())
+        },
+    }
+
+
+HISTORY_NOTE = (
+    "Archived copies are a sample and never alter the live result. A change between two kept "
+    "snapshots that was reversed before the next is invisible; a period's start is the window "
+    "between the last snapshot showing the old verdict and the first showing the new one."
+)
 
 
 def _ladder(analysis: OriginAnalysis) -> dict[str, Any]:

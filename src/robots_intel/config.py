@@ -321,19 +321,11 @@ class Settings(BaseSettings):
             warnings.append("retrieval.allow_private_addresses is enabled: the SSRF guard is relaxed.")
         if self.server.api_key is None and not self.server.is_loopback:
             warnings.append("No API key is configured.")
-        unbuilt = [
-            name
-            for name, on in (
-                ("discovery.passive_dns", self.discovery.passive_dns),
-                ("history.enabled", self.history.enabled),
-            )
-            if on
-        ]
+        unbuilt = [name for name, on in (("discovery.passive_dns", self.discovery.passive_dns),) if on]
         if unbuilt:
             warnings.append(
-                f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0015-0017; history is "
-                "collected by a use case that runs do not call until Stage 7e): "
-                "it does nothing in this version."
+                f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0016: no key and no "
+                "provider chosen): it does nothing in this version."
             )
         if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:
             warnings.append(

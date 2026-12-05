@@ -20,6 +20,7 @@ from robots_intel.domain.history.snapshots import (
     ARCHIVE_WAYBACK,
     MAX_SNAPSHOT_RANGE_BYTES,
     SnapshotRef,
+    archive_refusal,
     capture_matches_origin,
     historical_status,
     parse_archive_timestamp,
@@ -256,3 +257,31 @@ def test_a_chunked_or_gzipped_body_is_decoded_within_the_cap() -> None:
 def test_a_record_that_is_not_a_robots_response_is_refused(data: bytes, why: str) -> None:
     with pytest.raises(WarcError, match=why):
         read_robots_record(data, max_body=1024)
+
+
+# --------------------------------------------------------------------------- #
+# who is never sent to an archive (Stage 7e, ADR 0019)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("host", "reason"),
+    [
+        ("127.0.0.1", "is an IP address"),
+        ("10.1.2.3", "is an IP address"),
+        ("[::1]", "is an IP address"),
+        ("localhost", "is a single-label name"),
+        ("intranet", "is a single-label name"),
+        ("example.com", None),
+        ("www.example.co.uk", None),
+    ],
+)
+def test_ip_addresses_and_single_label_names_are_never_sent_to_an_archive(
+    host: str, reason: str | None
+) -> None:
+    refusal = archive_refusal(Origin("https", host))
+    if reason is None:
+        assert refusal is None
+    else:
+        assert refusal is not None
+        assert reason in refusal

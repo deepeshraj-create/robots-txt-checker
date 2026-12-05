@@ -58,6 +58,9 @@ never altered. Diffs are between consecutive readable versions that differ.
 
 The report, CLI and API (`/origins/{id}/history`, `/history/diff`) are Stage 7e, with Gate 7.
 
+*Update, Stage 7e:* wired; `/history/diff` diffs two of the origin's own versions by SHA-256
+([ADR 0019](0019-history-in-runs-the-report-the-cli-and-the-api.md)).
+
 ## Consequences
 
 - A change and its reversal between two samples is invisible; the timeline says when it *saw*

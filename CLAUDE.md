@@ -61,6 +61,10 @@ A snapshot is stored beside the origin and never alters the live result.
 Diffs and the per-bot timeline (`domain/history/changes.py`, ADR 0018) compare
 *rules as they apply to a bot*, never text; an unreadable version is
 `unknown`, and a period's start is a window between two snapshots, not a date.
+A run collects history only for **input** origins (ADR 0019), and
+`archive_refusal` keeps an IP address or a single-label name from ever being
+sent to an archive. `/origins/{id}/history/diff` diffs only that origin's own
+versions, by SHA-256, from storage.
 
 Every adapter passes through the single `RetrievalPolicy` guard. Browser
 adapters route **every** request through interception and `abort()` anything

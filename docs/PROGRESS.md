@@ -7,14 +7,13 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 7 in flight — **7a–7d complete** (2026-12-05): variants, discovery
-  from evidence already held, Certificate Transparency plus the Common Crawl index, robots.txt
-  history from the Wayback Machine and Common Crawl, and per-bot diffs plus the policy timeline
-  (computed from storage; none of the history is wired into runs yet). Gate 6 is still awaiting
-  review; the user asked for Stage 7.
-- **Next step:** Stage 7e — wire history into runs, the report, the CLI and the API
-  (`/origins/{id}/history`, `/history/diff`), lift the startup warning, and Gate 7. Passive DNS
-  stays deferred.
+- **Current stage:** Stage 7 **complete** — 7a–7e committed, **Gate 7 passed** (2026-12-05),
+  awaiting review: variants, discovery from evidence already held, Certificate Transparency plus
+  the Common Crawl index, robots.txt history from the Wayback Machine and Common Crawl, per-bot
+  diffs plus the policy timeline, and history wired into runs, the JSON report, the CLI and the
+  API. Gate 6 is still awaiting review too.
+- **Next step:** review of Gates 6 and 7, then Stage 8 (analysis engine) when the user asks.
+  Passive DNS stays deferred (no key, no provider).
 
 ---
 
@@ -29,7 +28,7 @@ source of truth for where the rebuild stands.
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts), 7b (CT, Common Crawl index), 7c (archive history) and 7d (diffs, timeline) complete; 7e to go |
+| 7 | Discovery + history | ✅ complete — 7a–7e committed; Gate 7 passed, awaiting review |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
@@ -471,6 +470,41 @@ build; Camoufox's says it did not, and why.
 ---
 
 ---
+
+### Stage 7e — history in runs, the report, the CLI and the API; Gate 7 (2026-12-05)
+
+Decisions: [ADR 0019](adr/0019-history-in-runs-the-report-the-cli-and-the-api.md). No external
+request: the archive adapters are proven by the 7c cassettes, everything wired here by
+constructed archive answers (labelled fakes) and the loopback fixture.
+
+| # | Task | Verified by |
+|---|---|---|
+| 7e.1 | **Runs.** `AnalyseRun` collects history for **input** origins only, after the live analysis, stores it and explains it with the run's agents, probe paths and profile; `RunResult.history` / `history_changes`. | `uv run pytest tests/integration/test_history_run.py -q` → **6 passed**: the fixture log is only `/robots.txt`, only the input origin is asked, three snapshots stored, the GPTBot timeline allowed → fully_blocked → allowed, the live verdict untouched; history off asks nothing |
+| 7e.2 | **Never an IP or a single-label name.** `archive_refusal` in `domain/history/snapshots.py`; `CollectHistory` returns `not_requested` with the reason per archive before any source is called. | `test_ip_addresses_and_single_label_names_are_never_sent_to_an_archive` (7 cases); `test_the_real_collector_never_sends_a_loopback_origin_to_an_archive` with the container's unpatched archive sources |
+| 7e.3 | **JSON report.** A per-origin `history` block (status, note, archives, snapshots, unreadable, diffs, timeline with `summary`), `null` when off; PAIRS entry with its reason. | `test_the_report_carries_the_history_block`, `tests/unit/test_json_report.py` |
+| 7e.4 | **CLI.** `analyse --history`, `--archive wayback\|cc` (repeatable, implies history), `--max-snapshots N` (≥ 1); status, archive and timeline lines. | `uv run pytest tests/unit/test_cli_history.py -q` → **6 passed**; `tests/e2e/test_cli_analyse.py -k "history or archive"` → **4 passed** (loopback says "not asked: 127.0.0.1 is an IP address", fixture log `/robots.txt` only) |
+| 7e.5 | **API.** `GET /origins/{id}/history` and `GET /origins/{id}/history/diff` (by SHA-256 of two of the origin's own versions, archived or live; `agent` repeatable); 404 for an unknown origin or version; storage only. `HistorySnapshotOut` / `HistoryDiffOut` extended; OpenAPI regenerated. | `test_the_api_lists_snapshots_and_diffs_two_versions`, `test_an_unknown_origin_or_version_is_a_404`; `uv run python scripts/export_openapi.py --check` → up to date |
+| 7e.6 | **Startup warning lifted** for `history.enabled`; passive DNS still warned. | `test_an_unbuilt_discovery_switch_is_warned_about_not_silently_ignored` |
+| 7e.7 | **CI never runs live.** No workflow names `live`; the default collection selects nothing from `tests/live`. | `grep pytest .github/workflows/*.yml` (only nocrawl/browser/camoufox/default); `uv run pytest --collect-only -q -m live` → 5 tests, all in `tests/live`, deselected by default |
+
+#### Gate 7 — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2883 passed, 2 skipped, 88 deselected** in 403.25s; **Total coverage: 93.33%** (run on the final tree, after the two direct `between` tests were added) |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **97%** |
+| `uv run pytest -m nocrawl -q` | **531 passed, 2 skipped** (run before the two `between` tests were added; they carry no marker) |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox, which will not launch on this host; same note) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 229 files already formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 196 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date, after regenerating (`HistorySnapshotOut`, `HistoryDiffOut` and the two routes changed) |
+| `uv run pytest --collect-only -q -m live` | 5 tests, all in `tests/live`; the default run and every CI job deselect them; Gate 7's "recorded responses, never live in CI" holds |
+
+Coverage of the 7e modules: `history_changes.py` 94%, `cli/main.py` 91%, `api/app.py` 80%. The
+first full run had `history_changes.py` at 77% although the API tests that drive `between` passed
+and asserted its output. Coverage did not record lines after the first `await` inside routes
+called through `httpx.ASGITransport` (open issue 30), so direct use-case tests were added.
 
 ### Stage 7d — snapshot diffs per bot and the policy timeline (2026-12-05)
 
@@ -988,6 +1022,10 @@ and has no caller yet.
 | 83 | An unreadable version is `unknown` in diffs and skipped in timelines | ADR 0018 §2 |
 | 84 | `verdict_across` / `first_crawl_delay` live in the domain matcher, shared by live and history | ADR 0018 §1 |
 | 85 | History is explained from storage only; each version parsed once per parser version; live last | ADR 0018 §3 |
+| 86 | A run collects history for input origins only, after the live analysis; never for a discovered origin | [ADR 0019](adr/0019-history-in-runs-the-report-the-cli-and-the-api.md) §1 |
+| 87 | An IP address or a single-label name is never sent to an archive; reported as `not_requested` with the reason | ADR 0019 §2 |
+| 88 | `/history/diff` diffs only the origin's own versions (archived or live), by SHA-256, from storage | ADR 0019 §3 |
+| 89 | `history.enabled` no longer warned about; passive DNS still is | ADR 0019 §4 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -1151,6 +1189,21 @@ and has no caller yet.
    test is probably not the cause. The file passed alone and the next two full runs were green.
    Not reproduced; the leaking engine or connection is not identified. Resolve by running with
    `-p no:randomly` repeatedly and `PYTHONTRACEMALLOC` to find the allocation.
+
+29. **No run with history on has been made against a real archive.** The archive adapters are
+   proven by replaying cassettes recorded live once (Stage 7c), and the run, report, CLI and API
+   paths by constructed archive answers (Stage 7e), because the fixture origin is an IP address
+   and is never sent to an archive. A single opt-in live run of `robots-intel analyse example.com
+   --history` would join the two; it is not part of any gate, and it is not run by default or in CI
+   (`docs/LIMITATIONS.md` §2.16e).
+
+30. **Coverage misses API route lines after the first `await` under `httpx.ASGITransport`.** In
+   `tests/integration/test_history_run.py` the history routes run and their responses are
+   asserted, yet `api/app.py` lines 237–240 and 273–279, and the matching lines of
+   `ExplainHistory.between`, were reported as missed until `between` was tested directly. The
+   cause has not been investigated: possibly the transport runs the app in a task or context
+   coverage does not trace. Until it is understood, a route's coverage figure understates it, and
+   the logic behind a route should be tested at the use-case level too.
 
 ---
 

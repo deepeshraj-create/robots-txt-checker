@@ -37,11 +37,18 @@ from robots_intel.application.use_cases.analyse_origin import (
     AnalysisOptions,
     OriginAnalysis,
 )
+from robots_intel.application.use_cases.collect_history import (
+    CollectHistory,
+    HistoryOptions,
+    HistoryOutcome,
+    store_history,
+)
 from robots_intel.application.use_cases.discover_hosts import (
     DiscoverHosts,
     DiscoveryOptions,
     DiscoveryOutcome,
 )
+from robots_intel.application.use_cases.history_changes import ExplainHistory, HistoryChanges
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.status import ResourceKind, RunState
 from robots_intel.domain.urls.models import InputProvenance
@@ -62,6 +69,10 @@ class RunResult:
     its database record without a second query."""
     discovery: dict[str, DiscoveryOutcome] = field(default_factory=dict)
     """Origin key to what discovery found for it (Stage 7a). Empty when off."""
+    history: dict[str, HistoryOutcome] = field(default_factory=dict)
+    """Input origin key to what the archives held (Stage 7e, ADR 0019). Empty when off."""
+    history_changes: dict[str, HistoryChanges] = field(default_factory=dict)
+    """Input origin key to the diffs and per-bot timeline, live result last. Empty when off."""
 
     @property
     def inputs(self) -> tuple[OriginAnalysis, ...]:
@@ -89,6 +100,10 @@ class AnalyseRun:
     """From configuration. A call may pass its own, for a per-run choice."""
     discover_hosts: DiscoverHosts = field(default_factory=DiscoverHosts)
     """The third-party sources (Stage 7b); none unless the container wires them."""
+    history: HistoryOptions = field(default_factory=HistoryOptions)
+    """From configuration. A call may pass its own, for a per-run choice."""
+    collect_history: CollectHistory = field(default_factory=CollectHistory)
+    """The archives (Stage 7c); none unless the container wires them."""
 
     async def __call__(
         self,
@@ -96,6 +111,7 @@ class AnalyseRun:
         options: AnalysisOptions,
         *,
         discovery: DiscoveryOptions | None = None,
+        history: HistoryOptions | None = None,
     ) -> RunResult:
         """Analyse every input origin, then the additional origins discovery planned.
 
@@ -104,12 +120,15 @@ class AnalyseRun:
         evidence is not followed (one hop, ADR 0015).
         """
         discovery = discovery or self.discovery
+        history = history or self.history
         run_id = self.ids.new_id("run")
         await self._open_run(run_id, plan, options)
 
         analyses: list[OriginAnalysis] = []
         origin_ids: dict[str, str] = {}
         outcomes: dict[str, DiscoveryOutcome] = {}
+        histories: dict[str, HistoryOutcome] = {}
+        changes: dict[str, HistoryChanges] = {}
         taken = {resource.origin.key for resource in plan.resources}
         additional: list[RobotsResourceRef] = []
 
@@ -122,6 +141,11 @@ class AnalyseRun:
             analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
             origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)
+            if history.enabled:
+                key = resource.origin.key
+                histories[key], explained = await self._history(origin_ids[key], resource, history, options)
+                if explained is not None:
+                    changes[key] = explained
 
         for resource in additional:
             analysis = await self._analyse(resource, options)
@@ -142,7 +166,31 @@ class AnalyseRun:
             plan=plan,
             origin_ids=origin_ids,
             discovery=outcomes if discovery.enabled else {},
+            history=histories,
+            history_changes=changes,
         )
+
+    async def _history(
+        self,
+        origin_id: str,
+        resource: RobotsResourceRef,
+        history: HistoryOptions,
+        options: AnalysisOptions,
+    ) -> tuple[HistoryOutcome, HistoryChanges | None]:
+        """Archived copies of an *input* origin's robots.txt, stored, then explained.
+
+        Input origins only: an additional origin is one hop from the evidence
+        and its history was not asked for (ADR 0019). The live result is never
+        altered; the explanation reads it as the last point.
+        """
+        outcome = await self.collect_history(resource.origin, history)
+        async with self.unit_of_work() as uow:
+            await store_history(uow, origin_id, outcome)
+            await uow.commit()
+        explain = ExplainHistory(
+            self.unit_of_work, tokens=options.agents, probe_paths=options.probe_paths, profile=options.profile
+        )
+        return outcome, await explain(origin_id)
 
     async def _analyse(self, resource: RobotsResourceRef, options: AnalysisOptions) -> OriginAnalysis:
         correlation_id = self.ids.new_correlation_id()

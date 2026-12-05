@@ -22,6 +22,7 @@ from typing import Annotated, NoReturn
 from fastapi import APIRouter, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, PlainTextResponse
 
+from robots_intel.application.use_cases.history_changes import UnknownVersionError
 from robots_intel.config import Settings
 from robots_intel.domain.errors import DomainError
 from robots_intel.infrastructure.observability.metrics import CONTENT_TYPE_LATEST
@@ -220,19 +221,71 @@ async def reanalyse(origin_id: str) -> AnalysisOut:
 history = APIRouter(prefix=f"{API_PREFIX}/origins", tags=["history"], responses=PROBLEM_RESPONSES)
 
 
+def _unknown_origin(origin_id: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No origin {origin_id!r}.")
+
+
 @history.get("/{origin_id}/history", response_model=list[HistorySnapshotOut], summary="Archived copies")
-async def list_snapshots(origin_id: str) -> list[HistorySnapshotOut]:
-    """Opt-in. A historical copy never overrides the live result."""
-    _not_implemented("Stage 7", origin_id=origin_id)
+async def list_snapshots(request: Request, origin_id: str) -> list[HistorySnapshotOut]:
+    """The stored archive snapshots, oldest first. Reads storage only; makes no request.
+
+    Opt-in at collection time (``history.enabled``). A historical copy never
+    overrides the live result. An origin with no history is an empty list.
+    """
+    container = _container(request)
+    async with container.unit_of_work() as uow:
+        if await uow.origins.get(origin_id) is None:
+            raise _unknown_origin(origin_id)
+        stored = await uow.origins.list_snapshots(origin_id)
+    return [
+        HistorySnapshotOut(
+            archive=s.ref.archive,
+            timestamp=s.ref.timestamp,
+            original_url=s.ref.original_url,
+            archive_url=s.ref.archive_url,
+            status=s.ref.status,
+            digest=s.ref.digest,
+            raw_sha256=s.raw_sha256,
+            truncated=s.truncated,
+            error=s.error,
+        )
+        for s in stored
+    ]
 
 
 @history.get("/{origin_id}/history/diff", response_model=HistoryDiffOut, summary="Diff two snapshots")
 async def diff_snapshots(
+    request: Request,
     origin_id: str,
     from_sha256: Annotated[str, Query()],
     to_sha256: Annotated[str, Query()],
+    agent: Annotated[list[str] | None, Query(description="Bot token to compare for; repeatable")] = None,
 ) -> HistoryDiffOut:
-    _not_implemented("Stage 7", origin_id=origin_id, from_sha256=from_sha256, to_sha256=to_sha256)
+    """Diff two of the origin's versions, each named by the SHA-256 of its bytes.
+
+    Either may be an archived snapshot's ``raw_sha256`` or the live body's. A
+    hash that is not one of this origin's versions is a 404. Reads storage only.
+    """
+    container = _container(request)
+    try:
+        explain = container.explain_history(agents=tuple(agent or ("*",)))
+        diff = await explain.between(origin_id, from_sha256, to_sha256)
+    except UnknownVersionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Not a stored version of origin {origin_id!r}: {error}",
+        ) from error
+    if diff is None:
+        raise _unknown_origin(origin_id)
+    return HistoryDiffOut(
+        from_timestamp=diff.from_time,
+        to_timestamp=diff.to_time,
+        readable=diff.readable,
+        added_rules=tuple(rule.describe() for rule in diff.added_rules),
+        removed_rules=tuple(rule.describe() for rule in diff.removed_rules),
+        changed_bots=diff.changed_bots,
+        bots=tuple(change.describe() for change in diff.bots),
+    )
 
 
 # --------------------------------------------------------------------------- #

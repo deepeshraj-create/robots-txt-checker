@@ -32,10 +32,12 @@ from typing import Final, TextIO
 from robots_intel.application.inputs import InputPlan, plan_origins
 from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
+from robots_intel.application.use_cases.collect_history import HistoryOptions, HistoryOutcome
 from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions, DiscoveryOutcome
+from robots_intel.application.use_cases.history_changes import HistoryChanges
 from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
-from robots_intel.domain.status import AdapterName, DiscoveryStatus, ParserProfile
+from robots_intel.domain.status import AdapterName, DiscoveryStatus, HistoricalStatus, ParserProfile
 from robots_intel.infrastructure.reporting.json_report import render_json
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.infrastructure.retrieval.browser_selftest import run_browser_selftest
@@ -46,6 +48,7 @@ __all__ = ["build_parser", "main"]
 EXTRA_ADAPTERS: Final = ("curl_cffi", "playwright", "camoufox")
 VARIANTS: Final = ("http", "www", "port")
 SOURCES: Final = ("ct", "cc")
+ARCHIVES: Final = ("wayback", "cc")
 """The rungs above plain HTTP, each off unless the configuration enables it."""
 
 EXIT_OK: Final = 0
@@ -158,6 +161,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="KIND",
         help="also analyse a configured variant: http (the other scheme), www, port. Repeatable.",
+    )
+    analyse.add_argument(
+        "--history",
+        action="store_true",
+        help=(
+            "also ask the archives for past copies of each input's root robots.txt, store a "
+            "sample, and print the per-bot timeline. Only the archives' servers are asked."
+        ),
+    )
+    analyse.add_argument(
+        "--archive",
+        action="append",
+        choices=list(ARCHIVES),
+        default=None,
+        metavar="NAME",
+        help=(
+            "which archive to ask: wayback (Wayback CDX and replay) or cc (Common Crawl "
+            "robots.txt records). Repeatable; replaces the configured choice. Implies --history."
+        ),
+    )
+    analyse.add_argument(
+        "--max-snapshots",
+        type=int,
+        default=None,
+        metavar="N",
+        help="keep at most N archived versions per origin, sampled evenly over time",
     )
 
     sub.add_parser("version", help="print the version and the configured User-Agent")
@@ -319,6 +348,7 @@ async def _analyse(args: argparse.Namespace, settings: Settings) -> int:
                 profile=ParserProfile(args.profile) if args.profile else None,
             ),
             discovery=_discovery_options(args, container),
+            history=_history_options(args, container),
         )
     except DomainError as error:
         print(f"the run stopped: {error}", file=sys.stderr)
@@ -347,6 +377,36 @@ def _discovery_options(args: argparse.Namespace, container: Container) -> Discov
         www_variant=configured.www_variant or "www" in variants,
         default_port_variant=configured.default_port_variant or "port" in variants,
     )
+
+
+def _history_options(args: argparse.Namespace, container: Container) -> HistoryOptions:
+    """Configuration, with ``--history``, ``--archive`` and ``--max-snapshots`` for this run."""
+    configured = container.history_options()
+    archives = set(args.archive or ())
+    if args.max_snapshots is not None:
+        configured = replace(configured, max_snapshots=max(1, args.max_snapshots))
+    if not args.history and not archives:
+        return configured
+    if not archives:
+        return replace(configured, enabled=True)
+    return replace(configured, enabled=True, wayback="wayback" in archives, common_crawl="cc" in archives)
+
+
+def _print_history(outcome: HistoryOutcome | None, changes: HistoryChanges | None, stream: TextIO) -> None:
+    if outcome is None or (outcome.status is HistoricalStatus.NOT_REQUESTED and not outcome.archives):
+        return
+    print(f"      history: {outcome.status}, {len(outcome.snapshots)} snapshot(s) kept", file=stream)
+    for report in outcome.archives:
+        state = report.unavailable_reason or f"{report.kept} of {report.captures_seen} capture(s) kept"
+        errors = f", {report.fetch_errors} not fetched" if report.fetch_errors else ""
+        print(f"      archive {report.archive}: {state}{errors}", file=stream)
+    if changes is None:
+        return
+    for periods in changes.timelines.values():
+        for period in periods:
+            print(f"      timeline: {period.describe()}", file=stream)
+    if changes.unreadable:
+        print(f"      {changes.unreadable} version(s) were not a readable robots.txt", file=stream)
 
 
 def _report_empty_plan(plan: InputPlan) -> None:
@@ -432,6 +492,8 @@ def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
             print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
         _print_diagnosis(analysis, stream)
         _print_discovery(result.discovery.get(analysis.resource.origin.key), stream)
+        key = analysis.resource.origin.key
+        _print_history(result.history.get(key), result.history_changes.get(key), stream)
         if not analysis.readable:
             print(
                 "      the rules were not read, so no verdict here is permission to crawl",

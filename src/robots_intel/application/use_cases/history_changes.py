@@ -31,9 +31,13 @@ from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.robots.parser import PARSER_VERSION
 from robots_intel.domain.status import HistoricalStatus, ParserProfile
 
-__all__ = ["LIVE", "ExplainHistory", "HistoryChanges"]
+__all__ = ["LIVE", "ExplainHistory", "HistoryChanges", "UnknownVersionError"]
 
 LIVE = "live"
+
+
+class UnknownVersionError(LookupError):
+    """A SHA-256 that is not one of this origin's stored versions (archived or live)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +86,43 @@ class ExplainHistory:
                 for token in dict.fromkeys(t.strip().lower() for t in self.tokens)
             },
             unreadable=sum(1 for p in points if p.parse is None),
+        )
+
+    async def between(self, origin_id: str, from_sha256: str, to_sha256: str) -> SnapshotDiff | None:
+        """The diff between two of the origin's own versions, named by the SHA-256 of their bytes.
+
+        ``None`` for an unknown origin. A SHA-256 that is not one of this
+        origin's snapshots or its latest live body raises ``UnknownVersionError``:
+        the endpoint never diffs arbitrary stored documents.
+        """
+        async with self.unit_of_work() as uow:
+            record = await uow.origins.get(origin_id)
+            if record is None:
+                return None
+            versions = {
+                s.raw_sha256: s.ref.timestamp
+                for s in await uow.origins.list_snapshots(origin_id)
+                if s.raw_sha256 is not None
+            }
+            if self.include_live:
+                attempt = await uow.attempts.latest_successful(origin_id)
+                if attempt is not None and attempt.execution.body is not None:
+                    versions.setdefault(attempt.execution.body.sha256, attempt.execution.finished_at)
+            missing = [sha for sha in (from_sha256, to_sha256) if sha not in versions]
+            if missing:
+                raise UnknownVersionError(", ".join(missing))
+            host = record.origin.host
+            before = await self._parse(uow, from_sha256, host)
+            after = await self._parse(uow, to_sha256, host)
+            await uow.commit()
+        return diff_versions(
+            before,
+            after,
+            from_time=versions[from_sha256],
+            to_time=versions[to_sha256],
+            tokens=self.tokens,
+            probe_paths=self.probe_paths,
+            profile=self.profile,
         )
 
     async def _parse(self, uow: UnitOfWork, sha256: str, host: str) -> ParseResult | None:

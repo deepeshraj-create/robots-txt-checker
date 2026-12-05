@@ -183,6 +183,14 @@ copy and has no diff or timeline; both are new. The verdict-across-probe-paths r
 `analyse_origin` into `domain/robots/matcher.py` (`verdict_across`, `first_crawl_delay`) so live
 analysis and history share it; behaviour unchanged (the existing analysis tests pass unchanged).
 
+### Departures recorded at Stage 7e
+
+[ADR 0019](adr/0019-history-in-runs-the-report-the-cli-and-the-api.md). The legacy tree asks the
+Wayback Machine from inside the retrieval of one URL when the live result is `UNKNOWN`, for any
+host. Here a run asks the archives for **input** origins only, when history is switched on,
+whatever the live result, and never about an IP address or a single-label name. The archive
+answer is a report block, CLI lines and two API routes that read storage only.
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

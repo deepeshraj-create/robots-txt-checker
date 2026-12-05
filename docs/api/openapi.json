@@ -889,6 +889,7 @@
       },
       "HistoryDiffOut": {
         "additionalProperties": false,
+        "description": "Rule-level and per-bot differences between two versions (ADR 0018).\n\nAn unreadable side (``readable`` false) has unknown rules, not empty ones,\nso it gives no rule changes; its bots show ``unknown``.",
         "properties": {
           "added_rules": {
             "default": [],
@@ -896,6 +897,14 @@
               "type": "string"
             },
             "title": "Added Rules",
+            "type": "array"
+          },
+          "bots": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Bots",
             "type": "array"
           },
           "changed_bots": {
@@ -910,6 +919,24 @@
             "format": "date-time",
             "title": "From Timestamp",
             "type": "string"
+          },
+          "readable": {
+            "default": [
+              true,
+              true
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "boolean"
+              }
+            ],
+            "title": "Readable",
+            "type": "array"
           },
           "removed_rules": {
             "default": [],
@@ -934,13 +961,33 @@
       },
       "HistorySnapshotOut": {
         "additionalProperties": false,
+        "description": "One stored archive capture of the origin's root robots.txt (ADR 0017).\n\n``raw_sha256`` is ``None`` when the bytes could not be fetched; ``error``\nthen says why. Pass two SHA-256 values to ``/history/diff``.",
         "properties": {
+          "archive": {
+            "title": "Archive",
+            "type": "string"
+          },
           "archive_url": {
             "title": "Archive Url",
             "type": "string"
           },
           "digest": {
             "title": "Digest",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "original_url": {
+            "title": "Original Url",
             "type": "string"
           },
           "raw_sha256": {
@@ -962,10 +1009,17 @@
             "format": "date-time",
             "title": "Timestamp",
             "type": "string"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "required": [
+          "archive",
           "timestamp",
+          "original_url",
           "archive_url",
           "status",
           "digest"
@@ -2499,7 +2553,7 @@
     },
     "/api/v1/origins/{origin_id}/history": {
       "get": {
-        "description": "Opt-in. A historical copy never overrides the live result.",
+        "description": "The stored archive snapshots, oldest first. Reads storage only; makes no request.\n\nOpt-in at collection time (``history.enabled``). A historical copy never\noverrides the live result. An origin with no history is an empty list.",
         "operationId": "list_snapshots_api_v1_origins__origin_id__history_get",
         "parameters": [
           {
@@ -2596,6 +2650,7 @@
     },
     "/api/v1/origins/{origin_id}/history/diff": {
       "get": {
+        "description": "Diff two of the origin's versions, each named by the SHA-256 of its bytes.\n\nEither may be an archived snapshot's ``raw_sha256`` or the live body's. A\nhash that is not one of this origin's versions is a 404. Reads storage only.",
         "operationId": "diff_snapshots_api_v1_origins__origin_id__history_diff_get",
         "parameters": [
           {
@@ -2623,6 +2678,27 @@
             "schema": {
               "title": "To Sha256",
               "type": "string"
+            }
+          },
+          {
+            "description": "Bot token to compare for; repeatable",
+            "in": "query",
+            "name": "agent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bot token to compare for; repeatable",
+              "title": "Agent"
             }
           }
         ],

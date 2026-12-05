@@ -23,6 +23,7 @@ from robots_intel.domain.history.snapshots import (
     ARCHIVE_COMMON_CRAWL,
     ARCHIVE_WAYBACK,
     StoredSnapshot,
+    archive_refusal,
     historical_status,
 )
 from robots_intel.domain.origins.models import Origin
@@ -98,6 +99,12 @@ class CollectHistory:
         asked = [source for source in self.sources if source.archive in wanted]
         if not asked:
             return HISTORY_OFF
+        refusal = archive_refusal(origin)
+        if refusal is not None:
+            return HistoryOutcome(
+                HistoricalStatus.NOT_REQUESTED,
+                archives=tuple(ArchiveReport(s.archive, 0, unavailable_reason=refusal) for s in asked),
+            )
         snapshots: list[StoredSnapshot] = []
         bodies: dict[str, RawBody] = {}
         reports: list[ArchiveReport] = []

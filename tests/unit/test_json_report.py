@@ -113,6 +113,8 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
             "discovered_from": "the evidenced host an additional origin came from (Stage 7a); "
             "the API will serve discovery evidence in Stage 9",
             "discovery": "what discovery found for this origin (Stage 7a); Stage 9 API",
+            "history": "archived snapshots, diffs and the per-bot timeline (Stage 7e); the API "
+            "serves snapshots from /origins/{id}/history and diffs from /history/diff",
             "limits_note": "carried per origin, as AnalysisOut carries it",
         },
     ),

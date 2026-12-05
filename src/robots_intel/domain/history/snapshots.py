@@ -20,6 +20,7 @@ compare across Wayback and Common Crawl.
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -36,11 +37,33 @@ __all__ = [
     "MAX_SNAPSHOT_RANGE_BYTES",
     "SnapshotRef",
     "StoredSnapshot",
+    "archive_refusal",
     "capture_matches_origin",
     "historical_status",
     "parse_archive_timestamp",
     "select_snapshots",
 ]
+
+
+def archive_refusal(origin: Origin) -> str | None:
+    """Why the archives are not asked about this origin, or ``None`` when they may be.
+
+    An IP address or a single-label name (``localhost``, an intranet host) is
+    never sent to a third party: a public archive holds nothing useful for it,
+    and the question itself would disclose an internal address. The same line
+    discovery's third-party sources draw (ADR 0016); ADR 0019.
+    """
+    host = origin.host.strip("[]").rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return f"not asked: {origin.host} is an IP address, which is never sent to an archive"
+    if "." not in host:
+        return f"not asked: {origin.host} is a single-label name, which is never sent to an archive"
+    return None
+
 
 ARCHIVE_WAYBACK: Final = "wayback"
 ARCHIVE_COMMON_CRAWL: Final = "common_crawl"

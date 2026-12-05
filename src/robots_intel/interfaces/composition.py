@@ -26,6 +26,7 @@ from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
 from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
+from robots_intel.application.use_cases.history_changes import ExplainHistory
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
@@ -287,6 +288,8 @@ class Container:
             ids=self.ids,
             discovery=self.discovery_options(),
             discover_hosts=DiscoverHosts(self.discovery_sources()),
+            history=self.history_options(),
+            collect_history=self.collect_history(),
         )
 
     def evidence_client(self) -> EvidenceClient:
@@ -344,6 +347,13 @@ class Container:
 
     def collect_history(self) -> CollectHistory:
         return CollectHistory(self.history_sources())
+
+    def explain_history(self, *, agents: tuple[str, ...] = ("*",)) -> ExplainHistory:
+        """Diffs and timelines from storage only (ADR 0018), with the configured probe paths and profile."""
+        options = self.analysis_options(agents=agents)
+        return ExplainHistory(
+            self.unit_of_work, tokens=agents, probe_paths=options.probe_paths, profile=options.profile
+        )
 
     def discovery_options(self) -> DiscoveryOptions:
         """Discovery from evidence already held (Stage 7a), from configuration."""

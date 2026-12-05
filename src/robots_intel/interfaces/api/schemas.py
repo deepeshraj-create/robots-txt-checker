@@ -327,19 +327,38 @@ class AnalysisOut(ApiModel):
 
 
 class HistorySnapshotOut(ApiModel):
+    """One stored archive capture of the origin's root robots.txt (ADR 0017).
+
+    ``raw_sha256`` is ``None`` when the bytes could not be fetched; ``error``
+    then says why. Pass two SHA-256 values to ``/history/diff``.
+    """
+
+    archive: str
     timestamp: datetime
+    original_url: str
     archive_url: str
     status: int
     digest: str
     raw_sha256: str | None = None
+    truncated: bool = False
+    error: str | None = None
 
 
 class HistoryDiffOut(ApiModel):
+    """Rule-level and per-bot differences between two versions (ADR 0018).
+
+    An unreadable side (``readable`` false) has unknown rules, not empty ones,
+    so it gives no rule changes; its bots show ``unknown``.
+    """
+
     from_timestamp: datetime
     to_timestamp: datetime
+    readable: tuple[bool, bool] = (True, True)
     added_rules: tuple[str, ...] = ()
     removed_rules: tuple[str, ...] = ()
     changed_bots: tuple[str, ...] = ()
+    bots: tuple[str, ...] = ()
+    """One line per changed bot: verdict, group, rules and crawl-delay changes."""
 
 
 class ExportRequestIn(ApiModel):

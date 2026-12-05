@@ -10,9 +10,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from robots_intel.application.inputs import plan_origins
 from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions, store_history
-from robots_intel.application.use_cases.history_changes import LIVE, ExplainHistory
+from robots_intel.application.use_cases.history_changes import LIVE, ExplainHistory, UnknownVersionError
 from robots_intel.domain.history.changes import RuleLine
 from robots_intel.domain.history.snapshots import ARCHIVE_WAYBACK
 from robots_intel.domain.origins.models import Origin
@@ -104,3 +106,33 @@ async def test_without_the_live_result_only_archives_are_compared(local_containe
     assert changes is not None
     assert LIVE not in {p.label for p in changes.points}
     assert len(changes.diffs) == 1
+
+
+async def test_between_diffs_two_of_the_origins_own_versions_by_sha256(local_container: Container) -> None:
+    """Stage 7e: the use case behind ``/history/diff``, called directly."""
+    origin_id, _ = await _origin_with_history(local_container)
+    async with local_container.unit_of_work() as uow:
+        old, html, gptbot = (s.raw_sha256 for s in await uow.origins.list_snapshots(origin_id))
+    assert old is not None
+    assert html is not None
+    assert gptbot is not None
+    explain = ExplainHistory(local_container.unit_of_work, tokens=("GPTBot",))
+
+    diff = await explain.between(origin_id, old, gptbot)
+    assert diff is not None
+    assert diff.added_rules == (RuleLine("gptbot", "disallow", "/"),)
+
+    unreadable = await explain.between(origin_id, old, html)
+    assert unreadable is not None
+    assert unreadable.readable == (True, False)
+    assert unreadable.added_rules == unreadable.removed_rules == ()
+
+
+async def test_between_refuses_a_hash_that_is_not_the_origins_and_an_unknown_origin(
+    local_container: Container,
+) -> None:
+    origin_id, _ = await _origin_with_history(local_container)
+    explain = ExplainHistory(local_container.unit_of_work, include_live=False)
+    assert await explain.between("no-such-origin", "a" * 64, "b" * 64) is None
+    with pytest.raises(UnknownVersionError, match=r"f{64}"):
+        await explain.between(origin_id, "f" * 64, "f" * 64)

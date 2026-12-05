@@ -30,8 +30,10 @@ from robots_intel.domain.robots.matcher import (
     GroupSelection,
     GroupSource,
     effective_policy,
+    first_crawl_delay,
     match_path,
     select_group,
+    verdict_across,
 )
 from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RuleMatch
 from robots_intel.domain.robots.parser import parse_robots
@@ -315,9 +317,9 @@ def _assess(
     return AgentAssessment(
         token=token,
         selection=selection,
-        verdict=_verdict(matches),
+        verdict=verdict_across(matches),
         matches=matches,
-        crawl_delay_seconds=_crawl_delay(selection),
+        crawl_delay_seconds=first_crawl_delay(selection),
         named_in_file=selection.source is GroupSource.NAMED,
     )
 
@@ -325,23 +327,6 @@ def _assess(
 def _match(selection: GroupSelection, probe: str) -> RuleMatch:
     path, separator, query = probe.partition("?")
     return match_path(selection, path, query if separator else "")
-
-
-def _verdict(matches: tuple[RuleMatch, ...]) -> BotVerdict:
-    """The verdict across the probe paths.
-
-    With no probe paths there is nothing to report, so the answer is ``UNKNOWN``
-    rather than ``ALLOWED``: an empty test proves nothing, and saying otherwise
-    would turn "we did not check" into "you may crawl".
-    """
-    if not matches:
-        return BotVerdict.UNKNOWN
-    allowed = sum(1 for match in matches if match.allowed)
-    if allowed == len(matches):
-        return BotVerdict.ALLOWED
-    if allowed == 0:
-        return BotVerdict.FULLY_BLOCKED
-    return BotVerdict.PARTIALLY_BLOCKED
 
 
 def _verdict_without_rules(policy_status: EffectivePolicyStatus) -> BotVerdict:
@@ -358,20 +343,3 @@ def _verdict_without_rules(policy_status: EffectivePolicyStatus) -> BotVerdict:
     if policy_status is EffectivePolicyStatus.FULL_DISALLOW:
         return BotVerdict.FULLY_BLOCKED
     return BotVerdict.UNKNOWN
-
-
-def _crawl_delay(selection: GroupSelection) -> float | None:
-    """The first numeric ``Crawl-delay`` in the selected groups.
-
-    The first rather than the smallest or the last: no specification says which
-    of several wins, so the file's own order is the only defensible choice, and
-    the parser has already warned that there is more than one.
-    """
-    for _line, raw in selection.crawl_delays:
-        try:
-            value = float(raw)
-        except ValueError:
-            continue
-        if value >= 0:
-            return value
-    return None

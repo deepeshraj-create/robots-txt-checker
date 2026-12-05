@@ -176,6 +176,13 @@ queries the Wayback CDX and raw replay for the exact robots.txt URL, only when t
 | replay redirects followed by the shared fetcher | each redirect checked against the archive allow-list; a replay that lands on another URL's capture is reported as such | `infrastructure/discovery/client.py`, `infrastructure/history/sources.py` |
 | snapshot held in the report only | bytes stored as content-addressed raw documents, a `history_snapshots` row per kept capture | `infrastructure/persistence/` |
 
+### Departures recorded at Stage 7d
+
+[ADR 0018](adr/0018-snapshot-diffs-and-the-policy-timeline.md). The legacy tree shows one archived
+copy and has no diff or timeline; both are new. The verdict-across-probe-paths rule moved from
+`analyse_origin` into `domain/robots/matcher.py` (`verdict_across`, `first_crawl_delay`) so live
+analysis and history share it; behaviour unchanged (the existing analysis tests pass unchanged).
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

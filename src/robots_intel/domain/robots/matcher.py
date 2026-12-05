@@ -36,6 +36,7 @@ from typing import Final
 from robots_intel.domain.errors import ParserProfileError
 from robots_intel.domain.robots.models import ParseResult, RobotsRule, RuleMatch, UserAgentGroup
 from robots_intel.domain.status import (
+    BotVerdict,
     EffectivePolicyStatus,
     ParserProfile,
     RetrievalStatus,
@@ -49,9 +50,11 @@ __all__ = [
     "ProfileBehaviour",
     "behaviour_for",
     "effective_policy",
+    "first_crawl_delay",
     "match_path",
     "matches_pattern",
     "select_group",
+    "verdict_across",
 ]
 
 
@@ -261,6 +264,40 @@ def match_path(
         deciding_rule=winner,
         profile=selection.profile,
     )
+
+
+def verdict_across(matches: tuple[RuleMatch, ...]) -> BotVerdict:
+    """The verdict across the probe paths.
+
+    With no probe paths there is nothing to report, so the answer is ``UNKNOWN``
+    rather than ``ALLOWED``: an empty test proves nothing, and saying otherwise
+    would turn "we did not check" into "you may crawl".
+    """
+    if not matches:
+        return BotVerdict.UNKNOWN
+    allowed = sum(1 for match in matches if match.allowed)
+    if allowed == len(matches):
+        return BotVerdict.ALLOWED
+    if allowed == 0:
+        return BotVerdict.FULLY_BLOCKED
+    return BotVerdict.PARTIALLY_BLOCKED
+
+
+def first_crawl_delay(selection: GroupSelection) -> float | None:
+    """The first numeric ``Crawl-delay`` in the selected groups.
+
+    The first rather than the smallest or the last: no specification says which
+    of several wins, so the file's own order is the only defensible choice, and
+    the parser has already warned that there is more than one.
+    """
+    for _line, raw in selection.crawl_delays:
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        if value >= 0:
+            return value
+    return None
 
 
 def matches_pattern(pattern: str, target: str, *, wildcards: bool = True) -> bool:

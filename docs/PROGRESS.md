@@ -7,12 +7,14 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 7 in flight — **7a, 7b and 7c complete** (2026-12-05): variants,
-  discovery from evidence already held, Certificate Transparency plus the Common Crawl index as
-  evidence sources, and robots.txt history from the Wayback Machine and Common Crawl (collected
-  and stored, not yet wired into runs). Gate 6 is still awaiting review; the user asked for Stage 7.
-- **Next step:** Stage 7d — directive-level snapshot diffs per bot and the policy timeline (pure),
-  then 7e wiring history into runs, report, CLI and API, and Gate 7. Passive DNS stays deferred.
+- **Current stage:** Stage 7 in flight — **7a–7d complete** (2026-12-05): variants, discovery
+  from evidence already held, Certificate Transparency plus the Common Crawl index, robots.txt
+  history from the Wayback Machine and Common Crawl, and per-bot diffs plus the policy timeline
+  (computed from storage; none of the history is wired into runs yet). Gate 6 is still awaiting
+  review; the user asked for Stage 7.
+- **Next step:** Stage 7e — wire history into runs, the report, the CLI and the API
+  (`/origins/{id}/history`, `/history/diff`), lift the startup warning, and Gate 7. Passive DNS
+  stays deferred.
 
 ---
 
@@ -27,7 +29,7 @@ source of truth for where the rebuild stands.
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts), 7b (CT, Common Crawl index) and 7c (archive history) complete; 7d–7e to go |
+| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts), 7b (CT, Common Crawl index), 7c (archive history) and 7d (diffs, timeline) complete; 7e to go |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
@@ -469,6 +471,34 @@ build; Camoufox's says it did not, and why.
 ---
 
 ---
+
+### Stage 7d — snapshot diffs per bot and the policy timeline (2026-12-05)
+
+Decisions: [ADR 0018](adr/0018-snapshot-diffs-and-the-policy-timeline.md). No external request.
+
+| # | Task | Verified by |
+|---|---|---|
+| 7d.1 | **Shared verdict rule.** `verdict_across` and `first_crawl_delay` moved from `analyse_origin` into `domain/robots/matcher.py`, so live analysis and history use one definition. | `uv run pytest tests/unit -q` → **1921 passed** straight after the move, before any 7d test was added |
+| 7d.2 | **Diffs.** `domain/history/changes.py`: stated rules as a set of `(token, directive, normalised pattern)`; per-bot state through `select_group`/`match_path` (applying rules, group source, verdict, crawl delay, deciding rule per probe path); a bot is listed only when it changed; an unreadable side gives no rule changes and `unknown` verdicts. | `uv run pytest tests/unit/test_history_changes.py -q` → **17 passed**: reordering and encoding are not changes, a named group shadowing `*` is, a Hypothesis property that a version never differs from itself |
+| 7d.3 | **Timeline.** Per-bot periods with `first_seen`, `last_seen`, count and `changed_after`; unreadable versions skipped; "gptbot fully_blocked since 2023-08 (changed between … and …)". | same file, incl. a Hypothesis property (periods cover every readable point, neighbours differ, windows chain) |
+| 7d.4 | **Archived bytes.** Only a robots.txt is parsed (`classify_content`); the recorded Wayback 2013 example.com body and the Common Crawl www.iana.org record both parse. | `test_only_a_robots_txt_is_parsed`, `test_recorded_archive_bytes_are_readable` |
+| 7d.5 | **Use case.** `ExplainHistory` reads stored snapshots plus the latest successful live attempt (labelled `live`, last), parses each version once per parser version and stores the parse, makes no request. | `uv run pytest tests/integration/test_history_changes.py -q` → **4 passed**, incl. the fixture server's log unchanged by explaining |
+
+#### Gate 7d — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2858 passed, 2 skipped, 88 deselected** in 736.27s; **Total coverage: 93.20%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **97%** (98% before: the moved crawl-delay rule's non-numeric branch, lines 296–297, is now counted in `domain/robots`) |
+| `uv run pytest -m nocrawl -q` | **531 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 225 files already formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 194 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (no API change) |
+
+New modules' coverage: `domain/history/changes.py` 100%, `history_changes.py` 93%. The coverage
+run took 12 min, against ~5 for 7c, with no new slow test identified; noted, not investigated.
 
 ### Stage 7c — robots.txt history from the Wayback Machine and Common Crawl (2026-12-05)
 
@@ -953,6 +983,11 @@ and has no caller yet.
 | 78 | A replay landing on another URL's capture is reported as such and kept without a body | ADR 0017 §4 |
 | 79 | Snapshots stored as raw documents plus `history_snapshots`; never alter attempts or the live result | ADR 0017 §5 |
 | 80 | History not wired into runs until 7e; the startup warning stays | ADR 0017 §8 |
+| 81 | Diffs compare rules as stated per token and as applied per bot, never text | [ADR 0018](adr/0018-snapshot-diffs-and-the-policy-timeline.md) §1 |
+| 82 | A timeline period starts in a window between two snapshots, never on a date | ADR 0018 §1 |
+| 83 | An unreadable version is `unknown` in diffs and skipped in timelines | ADR 0018 §2 |
+| 84 | `verdict_across` / `first_crawl_delay` live in the domain matcher, shared by live and history | ADR 0018 §1 |
+| 85 | History is explained from storage only; each version parsed once per parser version; live last | ADR 0018 §3 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---

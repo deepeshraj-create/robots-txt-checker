@@ -58,6 +58,9 @@ root robots.txt, through `infrastructure/history/requests.py`
 on. A Common Crawl WARC is read only from the `robotstxt` subset and only by a
 byte range of one record. Which captures are kept is `domain/history/snapshots.py`.
 A snapshot is stored beside the origin and never alters the live result.
+Diffs and the per-bot timeline (`domain/history/changes.py`, ADR 0018) compare
+*rules as they apply to a bot*, never text; an unreadable version is
+`unknown`, and a period's start is a window between two snapshots, not a date.
 
 Every adapter passes through the single `RetrievalPolicy` guard. Browser
 adapters route **every** request through interception and `abort()` anything

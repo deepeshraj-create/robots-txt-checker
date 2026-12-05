@@ -296,6 +296,17 @@ ADR 0016). What is and is not proven:
 - Passive DNS is not implemented: no key and no provider chosen. Its switch is warned about at
   startup and does nothing.
 
+### 2.16f Diffs and the timeline are as fine as the sample, and no finer
+
+Stage 7d (ADR 0018) compares versions and builds per-bot periods from the stored snapshots. A
+change and its reversal between two kept snapshots is invisible, and a period's start is a
+window ("changed between A and B"), never a date. Snapshots that are not a robots.txt (an
+archived HTML page) are skipped rather than read as permission, so a timeline can have gaps the
+report does not yet show. Proven with written texts and the live fixture; the recorded archive
+bodies are proven readable, but no recorded archive history has a policy change in it (example.com
+and www.iana.org each showed one readable version). Not reachable from a run, report, CLI or API
+until Stage 7e.
+
 ### 2.16e History: collected and stored, not yet reachable from a run
 
 The Wayback Machine and Common Crawl history sources, the selection rule and storage exist

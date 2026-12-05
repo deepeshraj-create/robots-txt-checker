@@ -483,7 +483,7 @@ class BrowserRetrievalAdapter:
             redirected=bool(builder.hops),
         )
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
-            retry_after = retry_after_seconds(lowered.get("retry-after"))
+            retry_after = retry_after_seconds(lowered.get("retry-after"), now=self.clock.now())
             if retry_after is not None:
                 self.rate_limiter.note_retry_after(host, retry_after)
 

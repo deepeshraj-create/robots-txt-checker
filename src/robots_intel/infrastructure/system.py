@@ -13,8 +13,12 @@ import asyncio
 import os
 import secrets
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+
+from robots_intel.application.ports.system import Clock
 
 __all__ = [
     "PrefixedIdGenerator",
@@ -99,20 +103,37 @@ class TokenBucketRateLimiter:
       a run indefinitely;
     * a per-host circuit breaker — after repeated failures the host is left
       alone rather than hammered;
+    * an in-flight cap — ``hold`` — because spacing bounds request *starts*
+      only: a five-second response at one start per second is five requests
+      open on the host at once;
     * the clock comes from the ``Clock`` port, so a test proves the waiting
       without waiting.
+
+    The interval is a floor and is never jittered: jitter belongs to
+    ``backoff_delay`` (CF-20), and a downward-jittered floor would be a request
+    sooner than promised. ADR 0012.
     """
 
     requests_per_second: float = 1.0
     max_retry_after_seconds: float = 300.0
     failure_threshold: int = 5
     breaker_seconds: float = 60.0
+    max_in_flight_per_host: int = 1
 
-    clock: SystemClock = field(default_factory=SystemClock)
+    clock: Clock = field(default_factory=SystemClock)
     _next_allowed: dict[str, float] = field(default_factory=dict, repr=False)
     _failures: dict[str, int] = field(default_factory=dict, repr=False)
     _tripped_until: dict[str, float] = field(default_factory=dict, repr=False)
     _locks: dict[str, asyncio.Lock] = field(default_factory=dict, repr=False)
+    _slots: dict[str, asyncio.Semaphore] = field(default_factory=dict, repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.requests_per_second > 0:
+            msg = f"requests_per_second must be positive, got {self.requests_per_second}"
+            raise ValueError(msg)
+        if self.max_in_flight_per_host < 1:
+            msg = f"max_in_flight_per_host must be at least 1, got {self.max_in_flight_per_host}"
+            raise ValueError(msg)
 
     @property
     def interval(self) -> float:
@@ -133,6 +154,20 @@ class TokenBucketRateLimiter:
                 await self.clock.sleep(wait)
                 now = self._monotonic()
             self._next_allowed[host] = now + self.interval
+
+    @asynccontextmanager
+    async def hold(self, host: str) -> AsyncIterator[None]:
+        """Keep at most ``max_in_flight_per_host`` requests open on this host.
+
+        Held by ``AnalyseOrigin`` around the whole ladder for one origin, not
+        by the adapters around each hop: a same-host redirect calls
+        ``acquire`` inside the hold, which takes a different lock, so the cap
+        cannot deadlock against itself. Released on cancellation like any
+        ``async with``.
+        """
+        slot = self._slots.setdefault(host, asyncio.Semaphore(self.max_in_flight_per_host))
+        async with slot:
+            yield
 
     def note_retry_after(self, host: str, seconds: float) -> None:
         """Honour a ``Retry-After``, bounded."""

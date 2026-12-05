@@ -203,7 +203,11 @@ class Container:
 
     def analyse_run(self) -> AnalyseRun:
         return AnalyseRun(
-            analyse_origin=AnalyseOrigin(ladder=self.retrieval_ladder(), clock=self.clock),
+            analyse_origin=AnalyseOrigin(
+                ladder=self.retrieval_ladder(),
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+            ),
             unit_of_work=self.unit_of_work,
             clock=self.clock,
             ids=self.ids,

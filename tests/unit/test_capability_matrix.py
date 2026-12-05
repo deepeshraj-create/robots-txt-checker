@@ -33,22 +33,6 @@ CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
 NOT_YET: Final[dict[str, str]] = {
-    "CF-16": "Stage 6c: header analysis into findings.",
-    "CF-17": "Stage 6c: the HTTP category with per-hop detail as findings.",
-    "CF-18": (
-        "Stage 6c: Retry-After. retry_after_seconds parses delta-seconds only, ignores the "
-        "HTTP-date form by design, and has no test."
-    ),
-    "CF-19": "Stage 6c: rate-limit analysis including RateLimit-* headers.",
-    "CF-20": (
-        "Stage 6c: bounded backoff with jitter. TokenBucketRateLimiter implements it and has no "
-        "test file at all."
-    ),
-    "CF-21": (
-        "Stage 6c: the per-domain scheduler - concurrency cap, cancellation, stop conditions. "
-        "Only the per-host interval exists."
-    ),
-    "CF-22": ("Stage 6c: analysing our own behaviour and advising only in the slower, politer direction."),
     "CF-23": "Stage 6d: browser diagnostics against a local probe site only.",
     "CF-24": "Stage 6d: the JavaScript capability categories.",
     "CF-25": "Stage 6d: telling a JS-only page from a challenge.",
@@ -92,10 +76,6 @@ NOT_YET: Final[dict[str, str]] = {
     "R-12": (
         "Stage 6: nothing may write run output into the source tree. var/ is gitignored and no "
         "test asserts it."
-    ),
-    "R-13": (
-        "Stage 6c: one per-origin limiter used by every adapter. True by construction - the "
-        "container owns it - and unasserted."
     ),
 }
 """Ids with no test yet, each with the reason. Must be empty at Gate 6.

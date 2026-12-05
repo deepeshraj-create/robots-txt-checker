@@ -34,6 +34,7 @@ from robots_intel.application.ports.retrieval import (
     TimingBreakdown,
     TlsInfo,
 )
+from robots_intel.domain.diagnostics.http_headers import parse_retry_after
 from robots_intel.domain.robots.models import MAX_ROBOTS_BYTES
 from robots_intel.domain.robots.validation import ContentClassification
 from robots_intel.domain.status import AdapterName, RetrievalStatus
@@ -398,14 +399,11 @@ def redact_cookie(value: str) -> str:
     return f"{name.strip()}=[redacted]{suffix}"
 
 
-def retry_after_seconds(value: str | None) -> float | None:
-    """Parse ``Retry-After`` as delta-seconds. An HTTP-date is ignored.
+def retry_after_seconds(value: str | None, *, now: datetime) -> float | None:
+    """Parse ``Retry-After`` in either RFC 9110 form, via the domain parser.
 
-    Deliberately partial: the date form needs a clock and a time-zone parse to
-    be meaningful, and getting it slightly wrong would hold a host off for
-    hours or not at all. Until the date form is implemented and tested, the
-    limiter's own per-host interval applies, which is the safe direction.
+    Delta-seconds and all three HTTP-date forms (CF-18). ``now`` comes from the
+    adapter's injected clock, never ``datetime.now()``. The value is not capped
+    here: the bound belongs to the limiter (``max_retry_after_seconds``).
     """
-    if value is None or not value.strip().isdigit():
-        return None
-    return float(value.strip())
+    return parse_retry_after(value, now=now)

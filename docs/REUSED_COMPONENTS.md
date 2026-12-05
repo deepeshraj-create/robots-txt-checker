@@ -95,6 +95,22 @@ nothing to regress against, and its marker strings are unverified
 removed in 3.12 — so `name_matches` is new code against RFC 6125 §6.4.3 rather
 than a port.
 
+### Departures recorded at Stage 6c
+
+All listed with their tests in [ADR 0012](adr/0012-http-headers-rate-limiting-and-our-own-behaviour.md).
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| `headers.js` grades *other* crawlers' request headers | a self-check on our own request configuration, every finding `OUR_OWN_BEHAVIOUR` at `CONFIRMED` | `domain/diagnostics/http_headers.py` |
+| `server`, `cf-ray`, `cf-mitigated` reported by three modules | provider identity only from `providers.py`, challenge class only from `challenges.py` | `domain/diagnostics/http_headers.py` |
+| one finding per header checked, fine or not | only problems are reported; a clean request gives an empty tuple | `domain/diagnostics/http_headers.py` |
+| `parseRetryAfter` accepts IMF-fixdate only | all three RFC 9110 date forms and delta-seconds; used by every adapter | `http_headers.parse_retry_after`, `infrastructure/retrieval/evidence.py` |
+| `analyzeRateLimit` can say "not retryable, no delay, not stopped" | `stop` is derived from the delay | `domain/diagnostics/rate_limit.py` |
+| `nextDelayMs` jitters with `Math.random()` | jitter is a parameter in `[-1, 1]` | `domain/diagnostics/rate_limit.py` |
+| `DomainScheduler`: 2 in flight per host, no start spacing, library only | one start per second per host (an unjittered floor), 1 in flight per host, bounded `Retry-After`, breaker; one instance, constructed only in the composition root (R-13) | `infrastructure/system.py` `TokenBucketRateLimiter` |
+| `behavior.js` limits: 60/min, 4 concurrent, 250 ms floor; flags endpoint concentration; parses URLs | our own limits (1/s, one at a time); concentration dropped (all our traffic is `/robots.txt`); host and path arrive split | `domain/diagnostics/behaviour.py` |
+| `x-forwarded-for` on a response is a proxy signal | not a signal; origins echo it from their own load balancer | `domain/diagnostics/http_headers.py` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

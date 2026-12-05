@@ -10,6 +10,7 @@ the legacy system's global pattern cache is the reason that is written down
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum, unique
@@ -52,6 +53,15 @@ class RateLimiter(Protocol):
 
     async def acquire(self, host: str) -> None:
         """Wait until a request to this host is allowed. Default ≤ 1 per second."""
+        ...
+
+    def hold(self, host: str) -> AbstractAsyncContextManager[None]:
+        """Cap the requests open on this host at once. Default one.
+
+        Spacing (``acquire``) bounds request starts; this bounds requests in
+        flight. A slow origin at one start per second would otherwise have
+        several requests open together.
+        """
         ...
 
     def note_retry_after(self, host: str, seconds: float) -> None:

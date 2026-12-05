@@ -10,7 +10,7 @@ needs told about.
 from __future__ import annotations
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from robots_intel.domain.robots import decoding
@@ -633,6 +633,7 @@ def test_the_byte_length_is_the_whole_response_not_the_parsed_part() -> None:
     assert result.encoding.byte_length == len(body)
 
 
+@settings(deadline=None)  # the first example pays the import and decoder warm-up; see PROGRESS issue 25
 @given(st.binary(max_size=400))
 def test_the_parser_never_raises_on_arbitrary_bytes(raw: bytes) -> None:
     """A robots.txt body is whatever a server sent.

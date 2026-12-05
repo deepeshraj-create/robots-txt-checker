@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 6b)
+## 2. Not yet proven (Stage 6c)
 
 ### 2.1 No live origin has been analysed
 
@@ -225,6 +225,25 @@ workaround existed for.
 
 Resolved by the Stage 10 validation run, with the chains actually encountered
 recorded.
+
+### 2.14 The limiter's circuit breaker is tested but not wired
+
+`TokenBucketRateLimiter` has a per-host breaker — `note_failure`, `note_success`,
+`is_tripped` — and `tests/integration/test_rate_limiter.py` proves it trips at
+the threshold and recovers after its window. Nothing outside the tests calls
+any of the three, so today a host that keeps failing is *not* left alone by the
+breaker; it is only spaced by the one-per-second floor and held off by any
+`Retry-After` it sends. Open issue 26 in `docs/PROGRESS.md`; resolved when the
+ladder records outcomes against the breaker (Stage 6e).
+
+### 2.15 Run-level concurrency settings are inert
+
+`retrieval.global_concurrency` and `retrieval.browser_concurrency` are validated
+by `config.py` and read by nothing: `AnalyseRun` analyses origins one at a time.
+The per-host in-flight cap (`RateLimiter.hold`, default 1) holds regardless,
+because `AnalyseOrigin` takes it around the ladder. The global and browser caps
+become live when the job worker runs origins concurrently (Stage 9, open issue
+27).
 
 ---
 

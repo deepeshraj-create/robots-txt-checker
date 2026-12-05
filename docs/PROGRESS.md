@@ -7,15 +7,13 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 6b complete (network, DNS and TLS). Stage 6 is in flight.
-- **Next step:** Stage 6c — HTTP, headers, rate limiting and our own behaviour
-  (CF-16 … CF-22, R-13), including the HTTP-date form of `Retry-After` and the first tests for
-  `TokenBucketRateLimiter`. The capability ledger is machine-checked:
-  `tests/unit/test_capability_matrix.py` holds the uncovered ids with the sub-stage that will
-  clear each, and currently reports **28 of 59 covered** (CF-01 … CF-46 plus R-01 … R-13).
-  Then 6d (browser and JavaScript) and 6e (orchestration, root cause, recovery planning,
-  reports, IP intelligence) — which is also where the diagnostics core finally gets wired to a
-  report (open issue 24). The `ladder` block still wants an API projection
+- **Current stage:** Stage 6c **complete** (2026-12-05), resumed from `HANDOFF.md` by a new
+  session and finished there. Stage 6 continues with 6d.
+- **Next step:** Stage 6d — browser and JavaScript diagnostics (CF-23, CF-24, CF-25, CF-27,
+  CF-28, CF-29). Then 6e (orchestration, root cause, recovery planning, reports, IP
+  intelligence), which also wires the diagnostics core to a report (open issue 24) and the
+  limiter's circuit breaker to the ladder (open issue 26). The capability ledger now reports
+  **36 of 59 covered**. The `ladder` block still wants an API projection
   (`docs/LIMITATIONS.md` §2.6, open issue 18).
 
 ---
@@ -30,12 +28,22 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | 🟡 in flight — 6a (diagnostics core) and 6b (network/TLS) complete; 6c … 6e to go |
+| 6 | Master Agent | 🟡 in flight — 6a (diagnostics core), 6b (network/TLS) and 6c (HTTP, headers, rate limiting, our own behaviour) complete and committed; 6d and 6e to go |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
 | 11 | Release | ⬜ not started |
+
+---
+
+## Handover state — 2026-12-05, mid Stage 6c (resolved)
+
+The session that wrote the pure half of Stage 6c was stopped for handover before it could finish
+or commit. `HANDOFF.md` and `docs/CONTINUATION_PROMPT.md` record that moment and are kept as
+history. A new session resumed from them on 2026-12-05: it found `git status` exactly as
+`HANDOFF.md` §2 lists it (HEAD `7194701`, the same twelve paths), finished the checklist in
+`HANDOFF.md` §6, and committed the stage. See "Stage 6c" below.
 
 ---
 
@@ -464,6 +472,51 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 6c — HTTP, headers, rate limiting and our own behaviour (2026-12-05)
+
+Pure half written by the handed-over session; infrastructure half, the adapter repoint, the
+docs and the commit by the resuming one. Decisions: [ADR 0012](adr/0012-http-headers-rate-limiting-and-our-own-behaviour.md).
+
+| # | Task | Verified by |
+|---|---|---|
+| 6c.1 | **CF-16 header analysis as a self-check** on our own request configuration; the response half reports framing only and never who is in front of the origin. | `uv run pytest tests/unit/test_header_analysis.py -q` → **51 passed** (handover session) |
+| 6c.2 | **CF-17 the HTTP layer** — status, timing, size and the redirect chain hop by hop; 404/410 are information, a redirect away from `/robots.txt` is an error. | `tests/unit/test_http_layer.py` → **42 passed** (handover session) |
+| 6c.3 | **CF-18 `Retry-After`** in delta-seconds and all three HTTP-date forms, in the domain. | `tests/unit/test_retry_after.py` → **22 passed** (handover session) |
+| 6c.4 | **CF-19, CF-20 retry policy** — `RetryPolicy`, bounded backoff with injected jitter, a refusal never retried, `stop` derived from the delay. | `tests/unit/test_rate_limit.py` → **60 passed** (handover session) |
+| 6c.5 | **CF-22 our own behaviour**, judged against our own policy, with a closed set of remediations. | `tests/unit/test_own_behaviour.py` → **25 passed** (handover session) |
+| 6c.6 | **CF-18 reaches the adapters.** `evidence.retry_after_seconds` delegated to the domain parser with the adapter's injected clock; the three call sites (`http.py`, `curl.py`, `browser.py`) pass `now=self.clock.now()`. An HTTP-date `Retry-After` used to be dropped by every adapter. | `tests/unit/test_retry_after.py::test_the_adapter_helper_reads_an_http_date` |
+| 6c.7 | **CF-21 the limiter, tested for the first time.** `tests/integration/test_rate_limiter.py`: serialised and spaced acquires on one host, independent hosts, the interval as an unjittered floor, bounded and non-shortening `Retry-After`, the breaker tripping and recovering, and cancellation while sleeping, while queued and while holding a slot. The limiter's `clock` is now the `Clock` port rather than `SystemClock`, and it refuses a non-positive rate. | `uv run pytest tests/integration/test_rate_limiter.py -q` → **24 passed** |
+| 6c.8 | **CF-21 an in-flight cap, added.** Spacing bounds request starts only. `TokenBucketRateLimiter.hold(host)` (`max_in_flight_per_host`, default 1) is a new `RateLimiter` port method, held by `AnalyseOrigin` around the whole ladder for the origin's host. | `test_cf_21_the_in_flight_cap_holds_per_host`, `test_cf_21_cancelling_a_held_request_releases_its_slot` |
+| 6c.9 | **R-13 one limiter.** Every rung of a four-rung ladder and `AnalyseOrigin` hold `container.rate_limiter`; an AST scan finds `TokenBucketRateLimiter(` called only in `interfaces/composition.py`. | `test_r_13_every_rung_of_the_ladder_shares_the_containers_limiter`, `test_r_13_the_limiter_is_constructed_in_exactly_one_place` |
+| 6c.10 | **Open issue 25 resolved:** `@settings(deadline=None)` on the cold-start-flaky parser property test. | full suite below |
+
+#### Gate 6c — commands run by the resuming session
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **1957 passed, 19 skipped, 79 deselected** in 247.01s; **Total coverage: 91.86%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run coverage report --include="*/domain/diagnostics/*"` | http_headers 100%, rate_limit 100%, observation 100%, behaviour 99%, http 93%; package **99%** |
+| `uv run pytest -m nocrawl -q` | **413 passed, 1 skipped** |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 140 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date |
+
+The first full run in the resuming session (before any change, with the new limiter test file
+written mid-run) gave **1930 passed, 1 failed**: the failure was
+`test_nothing_on_the_not_yet_list_is_actually_covered`, because the new file named CF-21 and
+R-13 while they were still on `NOT_YET`. It cleared when they were removed from the list.
+
+Not run: `-m "nocrawl and browser"` and `-m "nocrawl and camoufox"`. The R-13 wiring test builds
+all four rungs without launching a browser (browsers start lazily).
+
+#### What this stage deliberately did not do
+
+- The circuit breaker is tested but nothing calls `note_failure`, `note_success` or
+  `is_tripped` outside the tests (open issue 26, Stage 6e).
+- `global_concurrency` and `browser_concurrency` are still unread (open issue 27, Stage 9).
+
 ### Stage 6b — network, DNS and TLS (2026-12-05)
 
 The failures that happen *before* an origin decides anything. A DNS name that does not resolve, a
@@ -682,6 +735,11 @@ and has no caller yet.
 | 39 | Hostname matching is implemented in this tree (RFC 6125 §6.4.3), because `ssl.match_hostname` was removed in Python 3.12. OpenSSL stays the authority during a verifying handshake; this exists to *explain* a mismatch and to answer at all after the non-verifying diagnostic handshake | `domain/diagnostics/certificates.py`, 16 parametrised cases |
 | 40 | `cryptography` is a runtime dependency, and `trustme` a dev one. The probe parses DER directly because `ssl.getpeercert()` is empty on a non-verifying handshake — the one whose certificate must be explained. No private key is committed anywhere in this repository | [ADR 0011](adr/0011-trustme-for-the-tls-fixture-matrix.md) |
 | 41 | A generic `certificate_chain_untrusted` finding fires only when nothing specific explains the refusal. Expired, not-yet-valid, wrong-host and self-issued certificates are all unverified too, and reporting both reads as two problems — sending an operator after a proxy that is not there | `tests/integration/test_network_probe.py::test_the_four_failures_are_told_apart` |
+| 42 | The limiter's interval is a floor and is never jittered; jitter lives only in `backoff_delay` | [ADR 0012](adr/0012-http-headers-rate-limiting-and-our-own-behaviour.md) §16 |
+| 43 | Spacing and an in-flight cap are separate promises. `RateLimiter.hold(host)` caps requests open per host (default 1), held once by `AnalyseOrigin` around the ladder rather than per hop in each adapter | ADR 0012 §17 |
+| 44 | R-13 is asserted by construction site (AST scan), not only by wiring | ADR 0012 §19 |
+| 45 | The adapters' `Retry-After` helper delegates to the domain parser with the injected clock; the value is not capped in the parser, only in the limiter | ADR 0012 §5, §6 |
+| 46 | `@settings(deadline=None)` on the one cold-start-flaky property test, rather than a project-wide profile, so every other property test keeps its deadline | open issue 25 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -804,12 +862,12 @@ and has no caller yet.
    assumed about their interception behaviour. Resolve by installing them and running
    `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
 
-23. **31 of the 59 capability and defect ids are still uncovered.** Each is listed in
-   `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the sub-stage that will clear it, and
-   skips with that reason printed. The remaining defects are R-02, R-08, R-10 … R-13; the
-   remaining capabilities are CF-16 … CF-25, CF-27 … CF-29 and CF-32 … CF-45. Resolve by finishing
-   Stages 6c … 6e; the ledger fails the build if an id is dropped from the audit or quietly marked
-   done.
+23. **23 of the 59 capability and defect ids are still uncovered** (25 at handover, 31 before
+   Stage 6c). Each is listed in `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the
+   sub-stage that will clear it, and skips with that reason printed. The remaining defects are
+   R-02, R-08, R-10, R-11 and R-12; the remaining capabilities are CF-23 … CF-25, CF-27 … CF-29
+   and CF-32 … CF-45. Resolve by finishing Stages 6d and 6e; the ledger fails the build if an id
+   is dropped from the audit or quietly marked done.
 
 24. **The diagnostics core is unreachable from outside the tests.** Nothing in `application/`,
    `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge`,
@@ -818,6 +876,27 @@ and has no caller yet.
    nothing calls, and `should_probe` guards a call site that does not exist. The Stage 6a and 6b
    demonstrations had to assemble their own inputs. Stage 6e owns the wiring, and that is also
    when `ParseResult.cloudflare_managed_lines` stops being an unused field.
+
+25. ~~A Hypothesis deadline flake on a cold run.~~ **Resolved in Stage 6c** with
+   `@settings(deadline=None)` on the test (decision 46); the full suite then ran 1957 passed.
+   Original report:
+   `tests/unit/test_robots_parser.py::test_the_parser_never_raises_on_arbitrary_bytes` failed once
+   on 2026-12-05 with `FlakyFailure` / `DeadlineExceeded`: "Test took 333.89ms, which exceeds the
+   deadline of 200.00ms … on a subsequent run it took 1.14 ms". It is a cold-start timing effect,
+   not a logic failure, and it did not recur in the same session's final full run (1931 passed).
+   It is pre-existing and unrelated to Stage 6c. A flake that only fires on a cold machine is
+   exactly the kind CI finds first, so resolve it before a remote exists — `@settings(deadline=None)`
+   on that test, or a project-wide Hypothesis profile that disables deadlines.
+
+26. **The limiter's circuit breaker is not wired.** `TokenBucketRateLimiter.note_failure`,
+   `note_success` and `is_tripped` are tested (`tests/integration/test_rate_limiter.py`) but no
+   adapter or use case calls them, so a host that fails repeatedly is not yet left alone. The
+   ladder is the natural caller; Stage 6e owns it with the rest of the orchestration.
+
+27. **`retrieval.global_concurrency` and `retrieval.browser_concurrency` are read by nothing.**
+   `AnalyseRun` processes origins sequentially, so actual concurrency is one; the settings become
+   live when the job worker runs origins concurrently (Stage 9). The per-host cap (decision 43)
+   already holds regardless.
 
 ---
 

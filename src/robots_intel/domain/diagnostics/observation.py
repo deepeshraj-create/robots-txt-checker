@@ -24,6 +24,8 @@ __all__ = [
     "BODY_EXCERPT_LIMIT",
     "REDACTED",
     "Observation",
+    "RedirectHop",
+    "RequestObservation",
     "ResponseObservation",
     "cookie_names",
     "excerpt",
@@ -78,6 +80,47 @@ def cookie_names(headers: tuple[tuple[str, str], ...]) -> tuple[str, ...]:
 
 
 @dataclass(frozen=True, slots=True)
+class RedirectHop:
+    """One step of a redirect chain: the answer that redirected, and where to.
+
+    Per-hop rather than a list of destinations, because the status is the
+    interesting half. A 301 from ``/robots.txt`` to ``/`` is a permanent
+    soft-404 and the body at the end is a homepage; a 307 to the same path on
+    another host is a CDN doing its job. The chain's shape is the same in both
+    cases and only the statuses tell them apart (``docs/AUDIT.md`` CF-17).
+    """
+
+    status: int
+    location: str
+
+
+@dataclass(frozen=True, slots=True)
+class RequestObservation:
+    """What *we* sent. The subject of a self-check, not of a diagnosis of them.
+
+    This system is the client, so request-header analysis (``docs/AUDIT.md``
+    CF-16) reads our own configuration and reports where it is dishonest,
+    impolite or broken. Every finding it can produce is about something we
+    control and would have to fix.
+
+    Headers are lower-cased name/value pairs, as a response's are, and a
+    ``cookie`` value is as unwelcome here as a ``set-cookie`` value is there —
+    ``validate_observation`` refuses both.
+    """
+
+    source: str
+    headers: tuple[tuple[str, str], ...] = ()
+    method: str = "GET"
+
+    def header(self, name: str) -> str | None:
+        wanted = name.lower()
+        return next((value for header, value in self.headers if header == wanted), None)
+
+    def has(self, name: str) -> bool:
+        return self.header(name) is not None
+
+
+@dataclass(frozen=True, slots=True)
 class ResponseObservation:
     """One answer, as it was observed. Headers are already lower-cased and redacted.
 
@@ -92,8 +135,17 @@ class ResponseObservation:
     headers: tuple[tuple[str, str], ...] = ()
     body: str = ""
     error: str | None = None
-    redirect_locations: tuple[str, ...] = ()
+    redirect_hops: tuple[RedirectHop, ...] = ()
     webdriver: bool | None = None
+    elapsed_ms: float | None = None
+    """How long the attempt took, as the adapter measured it."""
+    body_bytes: int | None = None
+    """The size of the body on the wire, before the excerpt was taken.
+
+    Separate from ``len(body)`` because ``body`` is a lower-cased, truncated,
+    lossily decoded excerpt for marker matching. A size claim has to come from
+    the adapter that counted the bytes, not from the excerpt.
+    """
 
     def header(self, name: str) -> str | None:
         """The first value of a header, or ``None``.
@@ -127,6 +179,16 @@ class ResponseObservation:
         return tuple(sorted({header for header, _ in self.headers if header.startswith(prefix)}))
 
     @property
+    def redirect_locations(self) -> tuple[str, ...]:
+        """Just the destinations, in order — what marker matching needs.
+
+        Challenge classification looks for ``/cdn-cgi/challenge-platform`` in a
+        hop target and does not care which status carried it, so it reads this
+        rather than unpacking the hops itself.
+        """
+        return tuple(hop.location for hop in self.redirect_hops)
+
+    @property
     def cookie_names(self) -> tuple[str, ...]:
         return cookie_names(self.headers)
 
@@ -151,6 +213,10 @@ class Observation:
     browser: ResponseObservation | None = None
     reported_error: str | None = None
     notes: tuple[str, ...] = field(default_factory=tuple)
+    request: RequestObservation | None = None
+    """What we sent, when the adapter recorded it. ``None`` means not recorded,
+    which is different from "we sent nothing": the request self-check reports
+    nothing at all rather than guessing."""
 
     @property
     def responses(self) -> tuple[ResponseObservation, ...]:
@@ -173,15 +239,30 @@ def validate_observation(observation: Observation) -> None:
     if observation.is_empty:
         msg = "an observation with no response and no reported error says nothing"
         raise ObservationRejectedError(observation.url, reason=msg)
-    for response in observation.responses:
-        for name, value in response.headers:
-            if name.lower() not in COOKIE_HEADERS:
-                continue
-            _, separator, rest = value.partition("=")
-            if separator and not rest.startswith(REDACTED):
-                msg = (
-                    f"the {name!r} header from {response.source!r} still carries a cookie value. "
-                    "Redact it before diagnosing: a value is a credential, and a finding is "
-                    "stored and reported"
-                )
-                raise ObservationRejectedError(observation.url, reason=msg)
+    sides: list[tuple[str, tuple[tuple[str, str], ...]]] = [
+        (response.source, response.headers) for response in observation.responses
+    ]
+    if observation.request is not None:
+        sides.append((observation.request.source, observation.request.headers))
+    for source, headers in sides:
+        _refuse_cookie_values(observation.url, source=source, headers=headers)
+
+
+def _refuse_cookie_values(url: str, *, source: str, headers: tuple[tuple[str, str], ...]) -> None:
+    """The one rule, applied to both sides.
+
+    Both, because a request ``Cookie`` is as much a credential as a response
+    ``Set-Cookie`` — more so, since it is one the client decided to send. The
+    request self-check reports how *many* cookies went out and never which.
+    """
+    for name, value in headers:
+        if name.lower() not in COOKIE_HEADERS:
+            continue
+        _, separator, rest = value.partition("=")
+        if separator and not rest.startswith(REDACTED):
+            msg = (
+                f"the {name!r} header from {source!r} still carries a cookie value. "
+                "Redact it before diagnosing: a value is a credential, and a finding is "
+                "stored and reported"
+            )
+            raise ObservationRejectedError(url, reason=msg)

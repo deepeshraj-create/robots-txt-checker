@@ -27,7 +27,11 @@ from robots_intel.domain.diagnostics.challenges import (
     classify_challenge,
     gate_page_reason,
 )
-from robots_intel.domain.diagnostics.observation import Observation, ResponseObservation
+from robots_intel.domain.diagnostics.observation import (
+    Observation,
+    RedirectHop,
+    ResponseObservation,
+)
 from robots_intel.domain.status import ChallengeClass, Confidence, EvidenceBasis
 
 JUST_A_MOMENT = (
@@ -81,7 +85,7 @@ def response(
         status=status,
         headers=headers,
         body=body.lower(),
-        redirect_locations=redirects,
+        redirect_hops=tuple(RedirectHop(status=302, location=target) for target in redirects),
     )
 
 

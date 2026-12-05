@@ -14,13 +14,14 @@ the legacy system got right and is worth keeping exactly.
 
 from __future__ import annotations
 
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 
 from robots_intel.application.ports.retrieval import (
     AdapterExecution,
     RobotsFetchRequest,
 )
-from robots_intel.application.ports.system import Clock
+from robots_intel.application.ports.system import Clock, RateLimiter
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, SkippedAdapter
 from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
@@ -144,6 +145,11 @@ class AnalyseOrigin:
 
     ladder: AdapterLadder
     clock: Clock
+    rate_limiter: RateLimiter | None = None
+    """The run's one limiter (AUDIT R-13). Held around the whole ladder so at
+    most ``max_in_flight_per_host`` requests are open on the origin's host,
+    whichever rung is making them. ``None`` only in tests that need no
+    politeness."""
 
     async def __call__(
         self,
@@ -152,16 +158,17 @@ class AnalyseOrigin:
         *,
         correlation_id: str = "",
     ) -> OriginAnalysis:
-        outcome = await self.ladder.retrieve(
-            RobotsFetchRequest(
-                resource=resource,
-                user_agent=options.user_agent,
-                timeout_seconds=options.timeout_seconds,
-                max_bytes=options.max_bytes,
-                max_redirects=options.max_redirects,
-                correlation_id=correlation_id,
+        async with self._hold(resource.origin.host):
+            outcome = await self.ladder.retrieve(
+                RobotsFetchRequest(
+                    resource=resource,
+                    user_agent=options.user_agent,
+                    timeout_seconds=options.timeout_seconds,
+                    max_bytes=options.max_bytes,
+                    max_redirects=options.max_redirects,
+                    correlation_id=correlation_id,
+                )
             )
-        )
         if outcome.chosen is None:
             raise NoUsableAdapterError(resource.url, reason=outcome.stop_reason)
         analysis = self.interpret(resource, outcome.chosen, options, correlation_id=correlation_id)
@@ -171,6 +178,11 @@ class AnalyseOrigin:
             skipped_adapters=outcome.skipped,
             stop_reason=outcome.stop_reason,
         )
+
+    def _hold(self, host: str) -> AbstractAsyncContextManager[None]:
+        if self.rate_limiter is None:
+            return nullcontext()
+        return self.rate_limiter.hold(host)
 
     def interpret(
         self,

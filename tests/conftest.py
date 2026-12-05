@@ -197,7 +197,7 @@ def local_settings(tmp_path: Path) -> Settings:
     exists: loopback is refused everywhere else, and ``Settings`` warns about it
     outside a test environment. The rate limit is raised so a test that makes
     several requests to one host does not spend a second per request proving
-    politeness that ``test_rate_limiting`` proves directly.
+    politeness that ``tests/integration/test_rate_limiter.py`` proves directly.
     """
     return Settings(
         environment="ci",

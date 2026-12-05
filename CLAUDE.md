@@ -153,6 +153,15 @@ tree, its logs, tests, fixtures or reports. Use sanitised templates. Cookie
 *values* are redacted from stored evidence; only cookie *names* may appear, and
 `Finding` raises if a `cookie_name` basis carries a `=`.
 
+## Analysis (Stage 8)
+
+Per-rule analysis (`domain/robots/rules.py`), the bot catalogue (`domain/bots/bots.yaml`, every
+entry unverified until checked and dated) and extension readings (`domain/robots/extensions.py`)
+are pure and recomputed from stored bytes. Only Allow/Disallow decide a verdict. `covers` must
+stay **sound**: a rule may be reported live when it is dead, never dead when it is live. The
+protego differential allows exactly the two disagreements in `docs/LIMITATIONS.md` §3.8; do not
+widen it to make a test pass. [ADR 0020](docs/adr/0020-the-analysis-engine-rules-bots-and-rfc-conformance.md).
+
 ## Architecture
 
 Hexagonal, dependencies inward only:

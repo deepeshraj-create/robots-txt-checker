@@ -191,6 +191,17 @@ host. Here a run asks the archives for **input** origins only, when history is s
 whatever the live result, and never about an IP address or a single-label name. The archive
 answer is a report block, CLI lines and two API routes that read storage only.
 
+### Departures recorded at Stage 8
+
+[ADR 0020](adr/0020-the-analysis-engine-rules-bots-and-rfc-conformance.md). The legacy tree
+judges every bot with one matcher and a hard-coded list of AI crawler tokens. Here the catalogue
+is a data file (`domain/bots/bots.yaml`), loaded strictly, with every entry marked unverified;
+each bot is judged under its own parser profile, and a profile that disagrees is listed beside
+the answer. The legacy tree has no per-rule analysis; shadowed, redundant and unreachable rules
+are new, decided by a sound and incomplete containment check. Two RFC 9309 encoding fixes
+(literal `*`/`$` in a URL, `:`/`/` in a query) were found by the official example fixtures,
+not taken from the legacy matcher, and bumped the parser to 1.1.0.
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

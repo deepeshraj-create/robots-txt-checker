@@ -8,7 +8,7 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 5b, 2026-12-05.
+Last updated: Stage 8, 2026-12-05.
 
 ---
 
@@ -354,6 +354,47 @@ live application shell answering `/robots.txt` has been observed. The failure mo
 reported as `possible` rather than `likely`; a challenge is never affected, because challenge
 classification runs first.
 
+### 2.19 The bot catalogue is unverified
+
+`src/robots_intel/domain/bots/bots.yaml` seeds the 20 bots the brief names, with tokens,
+operators, purposes, documentation URLs and crawl-delay support written from knowledge. None was
+checked against the operator's own page, so every entry is `verified: false` with no
+`last_verified` date, and the report lists them as unverified. Verdicts are computed from the
+robots.txt and the token and do not depend on that verification; the facts beside them do.
+Resolved entry by entry: check the operator's page, set `verified: true` and the date.
+
+### 2.20 Dead-rule detection is sound and incomplete
+
+`covers` (`domain/robots/rules.py`) proves "rule A matches every path rule B matches" only for a
+plain-prefix A or identical patterns. A rule beaten only by a covering pattern with a `*` in the
+middle, or by a combination of several rules, is reported as live. That is the safe direction (a
+rule wrongly called dead invites deleting a rule that matters), and a Hypothesis property checks
+that a rule reported dead never decides a path, under every profile. A complete check would need
+pattern-language containment; not planned.
+
+### 2.21 Rule analysis speed is measured on generated files only
+
+The Stage 8 index (ADR 0020 §1) replaced a scan of every rule against every other. On this host,
+on generated single-group files: 5000 rules (107 KiB) 0.049 s, 20000 rules (438 KiB) 0.23 s; 2500
+repeated `Allow: /a` lines plus 2500 longer rules 0.35 s; 5000 identical lines 0.1–0.5 s. Before
+the index, 5000 rules took 24.35 s on a different generated file. No large real-world robots.txt
+was measured. Output size bounds the cost from below: `conflicts_with` lists every opposite rule
+with the identical pattern, so a file of thousands of identical opposite pairs produces a
+quadratic amount of output by design. Stage 10 benchmarks it.
+
+### 2.22 Analysis results are recomputed, not stored, and no API route serves them yet
+
+Per-rule analysis, per-bot policies and extension readings reach the JSON report and the CLI.
+They are pure functions of stored bytes, parse and catalogue, recomputed on demand; the
+normalised groups/rules/bot-policy/findings tables ADR 0007 §6 planned are deferred to Stage 9,
+which also adds the API routes (ADR 0020 §6, §7).
+
+### 2.23 Extension directives are read, never applied
+
+Clean-param, Content-Usage (AIPREF draft, read tolerantly), Request-rate and Visit-time are
+parsed and reported; none changes a verdict, which RFC 9309 leaves to Allow/Disallow alone.
+Content-Usage follows a draft that may change; unknown keys are kept rather than refused.
+
 ---
 
 ## 3. Known narrow behaviours worth knowing about
@@ -415,3 +456,23 @@ queue rather than inside an adapter.
 crt.sh, passive DNS, Wayback CDX and the Common Crawl index are rate-limited,
 flaky, or need keys. They are disabled by default, are never called in CI, and
 nothing in a report depends on them unless a run asks for them.
+
+### 3.8 Two documented disagreements with protego
+
+The differential test against protego 0.7.0 (`tests/unit/test_protego_differential.py`) allows
+exactly two kinds of disagreement, pinned by count (12 and 0 in a seeded 7500-decision corpus)
+and by example:
+
+- an empty query (`/page?`): this matcher compares `/page`, protego `/page?`;
+- `:` or `/` in a query: this matcher percent-encodes them as RFC 9309 Figure 4 does, protego
+  does not.
+
+Any other disagreement fails the test. Real-world robots.txt bodies were limited to those held in
+this repository (the sample fixture and the recorded archive captures).
+
+### 3.9 Parser 1.1.0 changes some verdicts on literal `*`, `$` and query `:`/`/`
+
+Stage 8 fixed two RFC 9309 encoding defects (ADR 0020 §3). A URL containing a literal `*` or `$`,
+or `:`/`/` in its query, can now get a different verdict from a parse stored at 1.0.0. Stored
+parses are reparsed from stored bytes, without a request, when `documents_needing_reparse` finds
+them.

@@ -50,6 +50,16 @@ Precedence is the matcher's own: longest match, then Allow on a tie, then the ea
 first match for `legacy_1994`. A Hypothesis property checks, for every profile, that a rule
 reported dead is never the rule `match_path` picks.
 
+**Speed.** The first version compared every rule with every other in its group: measured on this
+host, 500 rules 0.11 s, 2000 rules 1.71 s, 5000 rules 24.35 s. The rules of a group are now indexed
+by exactly what `covers` compares: an identical-pattern bucket, and the outer stem (the pattern
+without trailing `*`) looked up at each distinct stem length as a prefix of the inner rule's
+literal prefix. At most two copies of one (pattern, kind) are kept per bucket, since a later copy
+beats a rule only where an earlier one does. The earliest beating rule across buckets is the one a
+scan in file order found, and a Hypothesis property (500 examples, every profile) compares the
+index with the full scan. Measured after: 5000 generated rules 0.049 s, 20000 rules 0.23 s
+(`docs/LIMITATIONS.md` §2.21).
+
 ### 2. The catalogue is data, unverified, and each bot uses its own parser
 
 - **The file:** `src/robots_intel/domain/bots/bots.yaml` seeds the 20 bots the brief names. It is
@@ -114,7 +124,8 @@ Stored parses hold normalised patterns, so `PARSER_VERSION` is now `1.1.0`.
 
 ADR 0007 §6 deferred the normalised groups, rules, bot-policy and findings tables to Stage 8.
 Every Stage 8 output is a pure function of the stored bytes, the stored parse and the catalogue,
-and is recomputed on demand, as the diagnosis report is (ADR 0014); its speed is unmeasured. Tables would be
+and is recomputed on demand, as the diagnosis report is (ADR 0014); its speed is measured only on
+generated files (§1). Tables would be
 a second copy of derived data, and they are only needed for querying across origins. That need
 belongs to the Stage 9 API and dashboard, which will define the queries. They move to Stage 9.
 

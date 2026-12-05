@@ -7,28 +7,19 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Stage 8 — IN PROGRESS, PARKED at a tested checkpoint (2026-12-05).** Committed: 8a per-rule
-  analysis (`03d3ad0`), 8b bot catalogue + per-bot policies + report/CLI (`97fbe61`), 8c official
-  RFC 9309/Google fixtures, reference-matcher and protego-differential properties, two RFC 9309
-  encoding fixes (PARSER_VERSION 1.1.0), extension directives, ADR 0020 (see the 8c commit).
-  Verified at the checkpoint: `pytest tests/unit tests/integration tests/e2e` → 2462 passed
-  (an earlier identical run had 1 failure in `test_metrics_serves_the_prometheus_text_format`,
-  open issue 28, which passed alone and in the re-run); ruff, mypy (208 files), lint-imports,
-  OpenAPI check clean; unit suite 2085 passed after the last change.
-  **NOT done — Gate 8 has NOT been run:** (1) `analyse_rules` is quadratic: measured 0.11 s for
-  500 rules, 1.71 s for 2000, 24.35 s for 5000 (96 KiB) on this host — must be indexed by stem
-  before Gate 8 (plan: index covering rules by stem and by identical pattern; check only stems
-  that are prefixes of each rule's literal prefix); (2) full coverage gate + `domain/robots` ≥ 95%
-  gate, `-m nocrawl`, `-m browser`; (3) PROGRESS Stage 8 section, decisions 90+, LIMITATIONS
-  (catalogue unverified, `covers` incomplete, protego differences, analysis tables deferred to
-  Stage 9, Content-Signal "use" field not implemented); (4) memory update. Stage 9 must not
-  start until Gate 8 passes and Gates 6–8 are reviewed.
+- **Current stage:** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
+  awaiting review: per-rule analysis (shadowed, redundant, unreachable, conflicts), the 20-bot
+  catalogue (all entries unverified) with per-bot policies under each bot's own profile, RFC 9309
+  and Google example fixtures, reference-matcher and protego-differential properties, two RFC 9309
+  encoding fixes (parser 1.1.0), extension directives, and an indexed rule analysis (5000 rules:
+  24.35 s → 0.049 s). **The project is parked** after Stage 8 at the user's request.
 - **Previous stage:** Stage 7 **complete** — 7a–7e committed, **Gate 7 passed** (2026-12-05),
   awaiting review: variants, discovery from evidence already held, Certificate Transparency plus
   the Common Crawl index, robots.txt history from the Wayback Machine and Common Crawl, per-bot
   diffs plus the policy timeline, and history wired into runs, the JSON report, the CLI and the
   API. Gate 6 is still awaiting review too.
-- **Next step:** review of Gates 6 and 7, then Stage 8 (analysis engine) when the user asks.
+- **Next step:** the user reviews Gates 6, 7 and 8. Stage 9 (application: API routes for the
+  analysis, the analysis child tables, jobs, dashboard) starts **only** when the user asks.
   Passive DNS stays deferred (no key, no provider).
 
 ---
@@ -45,7 +36,7 @@ source of truth for where the rebuild stands.
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
 | 7 | Discovery + history | ✅ complete — 7a–7e committed; Gate 7 passed, awaiting review |
-| 8 | Analysis engine | ⬜ not started |
+| 8 | Analysis engine | ✅ complete — 8a–8d committed; Gate 8 passed, awaiting review |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
 | 11 | Release | ⬜ not started |
@@ -486,6 +477,42 @@ build; Camoufox's says it did not, and why.
 ---
 
 ---
+
+### Stage 8 — the analysis engine; Gate 8 (2026-12-05)
+
+Decisions: [ADR 0020](adr/0020-the-analysis-engine-rules-bots-and-rfc-conformance.md). Pure domain
+work: no new request of any kind. Fixtures are the RFC 9309 and Google published examples and the
+robots.txt bodies already held in this repository; protego is the dev dependency already declared.
+
+| # | Task | Verified by |
+|---|---|---|
+| 8a | **Per-rule analysis** (`domain/robots/rules.py`): meaning, pattern kind, applicable bots, conflicts, the rule that beats it; `shadowed_rule`, `redundant_rule`, `unreachable_rule`. Commit `03d3ad0`. | `uv run pytest tests/unit/test_rule_analysis.py -q` → **18 passed**, incl. `test_covers_is_sound` and `test_a_rule_reported_dead_never_decides` (every profile) |
+| 8b | **Bot catalogue and per-bot policies**: `bots.yaml` (20 bots, all `verified: false`), strict loader, `assess_bot` under each bot's own profile with disagreeing profiles listed; `profile_disagreement`; report 1.1.0 (`bot_catalogue`, `catalogue_bots`, rule analysis); CLI catalogue line. Commit `97fbe61`. | `tests/unit/test_bot_catalogue.py` (29) and `tests/unit/test_analysis_report_stage8.py` (6) pass |
+| 8c | **Official fixtures and properties**: RFC 9309 §5.1/§5.2/Fig. 4/Fig. 6, Google path-matching and precedence tables; a backtracking reference matcher; protego differential (7500 seeded decisions, 12 + 0 documented disagreements, none unexplained). Two encoding defects fixed, `PARSER_VERSION` 1.1.0. Extension directives read (`extensions.py`, `extension_value_invalid`). Commit `e405ad7`. | `test_official_examples.py` **48 passed**; `test_matcher_reference.py` 5; `test_protego_differential.py` 3; `test_robots_extensions.py` 23 |
+| 8d | **Rule analysis made sub-quadratic**: the group's rules indexed by identical pattern and by stem; conflicts by (pattern, kind). Identical output to the scan. | `test_the_index_gives_exactly_what_the_full_scan_gave` (500 examples, every profile, against the old algorithm kept in the test); measured, this host, generated files: 5000 rules 24.35 s before → **0.049 s**, 20000 rules 0.23 s, repeated-line cases 0.1–0.5 s (`docs/LIMITATIONS.md` §2.21) |
+
+The seven Stage 8 test files together: **132 passed**.
+
+#### Gate 8 — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **3035 passed, 2 skipped, 88 deselected** in 738.11s; **Total coverage: 94.12%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** (`rules.py` 99%, `extensions.py` 100%) |
+| RFC/Google example fixtures | `tests/unit/test_official_examples.py` → 48 passed (inside the run above) |
+| Property tests | reference matcher, covers soundness, dead-never-decides, index equals scan, extension reading, protego differential: all pass (inside the run above) |
+| `uv run pytest -m nocrawl -q` | **547 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox does not launch on this host, as at Gate 7) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / all files formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 208 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (regenerated in 8c for the new `WarningCode`) |
+
+What each result rests on: **verified** — everything in the table, on this host. **Fixtures
+only** — RFC/Google examples (published text, transcribed), protego (a second implementation, not
+ground truth), archive bodies (recorded cassettes). **Not live-tested** — no Stage 8 code makes a
+request; no real-world robots.txt beyond those held here was analysed. **Blocked by the
+environment** — Camoufox launch (LIMITATIONS §2.3). **Open** — issues 28–33 below.
 
 ### Stage 7e — history in runs, the report, the CLI and the API; Gate 7 (2026-12-05)
 
@@ -1042,6 +1069,14 @@ and has no caller yet.
 | 87 | An IP address or a single-label name is never sent to an archive; reported as `not_requested` with the reason | ADR 0019 §2 |
 | 88 | `/history/diff` diffs only the origin's own versions (archived or live), by SHA-256, from storage | ADR 0019 §3 |
 | 89 | `history.enabled` no longer warned about; passive DNS still is | ADR 0019 §4 |
+| 90 | Dead-rule detection is sound and incomplete: a missed dead rule is reported live, never the reverse | [ADR 0020](adr/0020-the-analysis-engine-rules-bots-and-rfc-conformance.md) §1 |
+| 91 | Rule analysis indexed by identical pattern and stem; output identical to a scan in file order | ADR 0020 §1 |
+| 92 | The bot catalogue is a data file; every seeded entry unverified; each bot judged under its own profile | ADR 0020 §2 |
+| 93 | Several `Crawl-delay` lines in a group: the first valid value wins; all lines kept (closes open issue 16's open question) | ADR 0020 §2 |
+| 94 | Literal `*`/`$` in a URL and `:`/`/` in a query are percent-encoded per RFC 9309; parser 1.1.0 | ADR 0020 §3 |
+| 95 | Extension directives are read and reported, never applied to a verdict | ADR 0020 §4 |
+| 96 | protego differences allowed: exactly empty query and query `:`/`/`, pinned by count | ADR 0020 §5 |
+| 97 | Analysis child tables and API routes deferred to Stage 9 | ADR 0020 §6–7 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -1117,8 +1152,8 @@ and has no caller yet.
 16. **`GroupOut.crawl_delay` is singular; the report's is a list.** A group may carry more than one
    `Crawl-delay` line, so the report has `crawl_delay_lines` (line number and value for each) while
    the API projects one value. Named differently on purpose, since one spelling for two meanings is
-   how the two documents would drift. The projection rule — which line wins — is Stage 8's to
-   decide and is not implemented.
+   how the two documents would drift. **Decided at Stage 8** (decision 93): the first valid value
+   wins, `first_crawl_delay`; the per-bot policy uses it. The API projection itself is Stage 9.
 
 17. **The integration suite spends most of its time on fixture-server setup.** Two measured fixes
    went in at Stage 5a: the serving thread's `poll_interval` dropped from the 0.5 s default, since
@@ -1220,6 +1255,17 @@ and has no caller yet.
    cause has not been investigated: possibly the transport runs the app in a task or context
    coverage does not trace. Until it is understood, a route's coverage figure understates it, and
    the logic behind a route should be tested at the use-case level too.
+
+31. **The bot catalogue is unverified.** All 20 entries are `verified: false`: tokens, operators,
+   purposes, URLs and crawl-delay support were written from knowledge, not checked against each
+   operator's page (`docs/LIMITATIONS.md` §2.19). Resolve entry by entry and date each.
+
+32. **Rule-analysis speed is measured on generated files only** (`docs/LIMITATIONS.md` §2.21).
+   `conflicts_with` is quadratic in output for thousands of identical opposite pairs, by design.
+   Stage 10 benchmarks on real large files.
+
+33. **Stage 8 results reach the report and the CLI, not the API.** Per-rule analysis, per-bot
+   policies and extension readings have no API route and no table yet (ADR 0020 §6–7); Stage 9.
 
 ---
 

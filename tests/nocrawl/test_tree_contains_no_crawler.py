@@ -206,3 +206,65 @@ def test_no_module_calls_a_browser_navigation_api_outside_the_retrieval_adapters
             if needle in text:
                 offenders.append(f"{path.relative_to(SRC.parent.parent)}: {needle}")
     assert offenders == [], offenders
+
+
+# --------------------------------------------------------------------------- #
+# No circumvention, asserted on the source
+# --------------------------------------------------------------------------- #
+
+CIRCUMVENTION_APIS: dict[str, str] = {
+    "humanize=True": "simulated human input, which exists to defeat behavioural detection",
+    "generate_fingerprint(": "a fresh identity per call; the one identity comes from fixed_fingerprint()",
+    "randbits": "randomness in an identity is rotation",
+    "fingerprint_preset": "a sampled real-device preset is still a per-launch identity",
+    "navigator.webdriver": "overriding the automation flag is lying about being automated",
+    "solve_captcha": "CAPTCHA solving",
+    "proxy=": "proxy rotation",
+    "residential": "residential proxies",
+    "stealth": "a stealth plugin is fingerprint spoofing by another name",
+}
+"""Fragments that would mean the no-circumvention rule had been broken.
+
+Text fragments rather than an AST walk, deliberately: these are keyword
+arguments, dotted attribute strings and library entry points, and the thing
+worth catching is any of them appearing at all. ADR 0003 section 4 promises a
+test for this; this is it.
+"""
+
+CIRCUMVENTION_EXEMPT: frozenset[str] = frozenset(
+    {
+        "infrastructure/retrieval/camoufox.py",
+    }
+)
+"""The one module allowed to name them, because it is where they are refused.
+
+``camoufox.py`` passes ``humanize=False`` and calls ``generate_fingerprint``
+once under a committed seed. Its own tests assert both, which is a stronger
+check than absence of the words would be.
+"""
+
+
+@pytest.mark.parametrize("path", source_files(), ids=lambda path: str(path.name))
+def test_no_module_reaches_for_a_circumvention_api(path: Path) -> None:
+    relative = path.relative_to(SRC).as_posix()
+    if f"infrastructure/{relative}" in CIRCUMVENTION_EXEMPT or relative in CIRCUMVENTION_EXEMPT:
+        pytest.skip(f"{relative} is where these are refused; its own tests assert that")
+    text = path.read_text(encoding="utf-8")
+    found = [f"{needle} ({why})" for needle, why in CIRCUMVENTION_APIS.items() if needle in text]
+    assert found == [], f"{relative}: {found}"
+
+
+def test_the_exempt_module_refuses_rather_than_uses_them() -> None:
+    """The exemption is not a hole: what it names, it names in order to say no.
+
+    ``humanize`` appears only as ``False``, the fingerprint only under the
+    committed seed, and ``geoip`` only as off. Asserted here so a future edit
+    to the exempt module cannot turn the exemption into permission.
+    """
+    text = (SRC / "infrastructure" / "retrieval" / "camoufox.py").read_text(encoding="utf-8")
+    assert '"humanize": False' in text
+    assert "humanize=True" not in text
+    assert '"geoip": False' in text
+    assert '"fingerprint": fixed_fingerprint()' in text
+    assert "random.seed(FIXED_FINGERPRINT_SEED)" in text
+    assert "fingerprint_preset" not in text

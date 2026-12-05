@@ -14,8 +14,11 @@ schema and needs a schema version bump.
 from __future__ import annotations
 
 from enum import StrEnum, unique
+from typing import Final
 
 __all__ = [
+    "ESCALATABLE_STATUSES",
+    "REFUSAL_STATUSES",
     "AdapterName",
     "BotPurpose",
     "BotVerdict",
@@ -39,6 +42,7 @@ __all__ = [
     "RunState",
     "Severity",
     "WarningCode",
+    "may_escalate",
 ]
 
 
@@ -433,3 +437,69 @@ class WarningCode(StrEnum):
     NON_ASCII_UNENCODED_PATH = "non_ascii_unencoded_path"
     CLOUDFLARE_MANAGED_SECTION = "cloudflare_managed_section"
     PROFILE_DISAGREEMENT = "profile_disagreement"
+
+
+# --------------------------------------------------------------------------- #
+# when another adapter may be tried
+# --------------------------------------------------------------------------- #
+# A pure rule over RetrievalStatus, here rather than in the ladder that applies
+# it, because it is the single place where "we do not escalate past a refusal"
+# is either true or false. ADR 0003 section 3.
+
+REFUSAL_STATUSES: Final[frozenset[RetrievalStatus]] = frozenset(
+    {
+        RetrievalStatus.CHALLENGE_DETECTED,
+        RetrievalStatus.ACCESS_DENIED,
+        RetrievalStatus.RATE_LIMITED,
+    }
+)
+"""The origin answered, and the answer was no.
+
+These have no outgoing edge in the adapter ladder. Trying a different client
+after one of them is not a compatibility retry, it is an attempt to get a
+different answer to a question already answered — which is the thing this
+system does not do. AUDIT.md CF-31.
+"""
+
+ESCALATABLE_STATUSES: Final[frozenset[RetrievalStatus]] = frozenset(
+    {
+        RetrievalStatus.TIMEOUT,
+        RetrievalStatus.CONNECTION_FAILURE,
+        RetrievalStatus.TLS_FAILURE,
+    }
+)
+"""The server gave no answer at all, and a different client might get one.
+
+Exactly the legacy ``EDGE_ELIGIBLE`` set in spirit (``src/robots/fetch.js``:
+``ETIMEDOUT``, ``ECONNRESET``, ``EPROTO``, ``ERR_SSL_*``,
+``UNABLE_TO_VERIFY_LEAF_SIGNATURE``), and it keeps that list's deliberate
+exclusions: a DNS failure, a blocked address, a redirect limit and a cancelled
+attempt are not things a second TLS stack can fix.
+
+Three absences are worth naming, because each is a judgement rather than an
+oversight:
+
+``DNS_FAILURE`` — the name does not resolve. Every adapter asks the same
+resolver, so a second attempt is a second identical failure.
+
+``SERVER_ERROR`` — a 500 is an answer. The origin was reached and its server
+failed; another client reaches the same server.
+
+``INVALID_CONTENT`` — an HTML body served for ``/robots.txt``. ADR 0003 allows
+escalating "a JS-only response that is not a challenge", and a browser is
+exactly what would render one. But the browser adapter classifies the bytes it
+captured *before* rendering, so it would reach the same verdict from the same
+bytes: escalation cannot change this one as the system is built.
+Rendering-dependent retrieval is recorded as a gap in docs/LIMITATIONS.md
+rather than implemented as an escalation that could not help.
+"""
+
+
+def may_escalate(status: RetrievalStatus) -> bool:
+    """Is this a failure a different client could legitimately fix?
+
+    Allow-list, not deny-list, and deliberately so: a new ``RetrievalStatus``
+    is non-escalatable until somebody argues otherwise in a commit, which is
+    the safe direction for a rule about not pushing past refusals.
+    """
+    return status in ESCALATABLE_STATUSES

@@ -148,6 +148,80 @@ def _beats(winner: RobotsRule, loser: RobotsRule, behaviour: ProfileBehaviour, o
     return earlier
 
 
+class _CoverIndex:
+    """The rules of one group, indexed by what :func:`covers` compares. Stage 8 performance fix.
+
+    ``covers(outer, inner)`` is true only when the two patterns are identical, or
+    when ``outer``'s stem (its pattern without trailing ``*``; the whole pattern
+    without wildcards) is a prefix of ``inner``'s literal prefix. So the rules
+    that can cover ``inner`` are the identical-pattern bucket plus, for each
+    distinct stem length, the bucket of that prefix of ``inner``'s literal
+    prefix. Within a bucket rules are in file order; the first that beats is
+    the bucket's answer and the earliest across buckets is the answer, which is
+    exactly what scanning every rule in file order returned. Cost per rule is
+    bounded by the number of distinct stem lengths, not the number of rules.
+    """
+
+    __slots__ = ("_by_pattern", "_by_stem", "_same_text", "_stem_lengths", "_wildcards")
+
+    def __init__(self, rules: Sequence[RobotsRule], *, wildcards: bool) -> None:
+        self._wildcards = wildcards
+        self._by_pattern: dict[str, list[RobotsRule]] = {}
+        self._by_stem: dict[str, list[RobotsRule]] = {}
+        self._same_text: dict[tuple[str, bool], list[RobotsRule]] = {}
+        seen: dict[tuple[str, bool], int] = {}
+        for rule in rules:
+            if not rule.empty_value:
+                self._same_text.setdefault((rule.normalized_pattern, rule.allow), []).append(rule)
+            if not can_match_any_path(rule, wildcards=wildcards):
+                continue
+            # A later copy of the same (pattern, kind) can beat a rule only where an earlier
+            # copy also does (they differ only in line order), so two copies are enough: the
+            # second stands in when the first is the rule being analysed. Without this cap
+            # a file of repeated lines is quadratic again.
+            key = (rule.normalized_pattern, rule.allow)
+            seen[key] = seen.get(key, 0) + 1
+            if seen[key] > 2:  # noqa: PLR2004 - "the first copy, and one in case it is the rule itself"
+                continue
+            self._by_pattern.setdefault(rule.normalized_pattern, []).append(rule)
+            stem = self._stem(rule)
+            if stem is not None:
+                self._by_stem.setdefault(stem, []).append(rule)
+        self._stem_lengths = sorted({len(stem) for stem in self._by_stem})
+
+    def _stem(self, rule: RobotsRule) -> str | None:
+        if not self._wildcards:
+            return rule.normalized_pattern
+        if rule.is_anchored:
+            return None
+        stem = rule.normalized_pattern.rstrip("*")
+        return None if "*" in stem else stem
+
+    def conflicts(self, rule: RobotsRule) -> tuple[RobotsRule, ...]:
+        """Non-empty rules of the opposite kind with the identical pattern, in file order."""
+        return tuple(self._same_text.get((rule.normalized_pattern, not rule.allow), ()))
+
+    def first_beating(
+        self, rule: RobotsRule, behaviour: ProfileBehaviour, order: dict[int, int]
+    ) -> RobotsRule | None:
+        """The earliest rule that covers ``rule`` and beats it, as a scan in file order finds it."""
+        prefix = _literal_prefix(rule, wildcards=self._wildcards)
+        buckets = [self._by_pattern.get(rule.normalized_pattern, [])]
+        for length in self._stem_lengths:
+            if length > len(prefix):
+                break
+            buckets.append(self._by_stem.get(prefix[:length], []))
+        best: RobotsRule | None = None
+        for bucket in buckets:
+            for other in bucket:
+                if best is not None and order[id(other)] >= order[id(best)]:
+                    break
+                if other is not rule and _beats(other, rule, behaviour, order):
+                    best = other
+                    break
+        return best
+
+
 def _label(rule: RobotsRule) -> str:
     return f"line {rule.line} ({'Allow' if rule.allow else 'Disallow'}: {rule.pattern})"
 
@@ -161,8 +235,9 @@ def analyse_rules(parse: ParseResult, *, profile: ParserProfile = ParserProfile.
 
     for group in parse.groups:
         order = {id(rule): index for index, rule in enumerate(group.rules)}
+        index = _CoverIndex(group.rules, wildcards=wildcards)
         for rule in group.rules:
-            analysis = _analyse(rule, group.rules, group.tokens, behaviour, order)
+            analysis = _analyse(rule, group.tokens, behaviour, order, index)
             analyses.append(analysis)
             warnings.extend(_warnings_for(analysis))
 
@@ -197,21 +272,14 @@ def _meaning(rule: RobotsRule, *, wildcards: bool) -> str:
 
 def _analyse(
     rule: RobotsRule,
-    rules: Sequence[RobotsRule],
     tokens: tuple[str, ...],
     behaviour: ProfileBehaviour,
     order: dict[int, int],
+    index: _CoverIndex,
 ) -> RuleAnalysis:
     wildcards = behaviour.supports_wildcards
     meaning = _meaning(rule, wildcards=wildcards)
-    conflicts = tuple(
-        other
-        for other in rules
-        if other is not rule
-        and other.allow != rule.allow
-        and not other.empty_value
-        and other.normalized_pattern == rule.normalized_pattern
-    )
+    conflicts = index.conflicts(rule)
     base = RuleAnalysis(
         rule=rule, meaning=meaning, matching=pattern_kind(rule), applies_to=tokens, conflicts_with=conflicts
     )
@@ -224,17 +292,7 @@ def _analyse(
             explanation="It can never match: URL paths always start with '/'. Did you mean "
             f"'/{rule.normalized_pattern}'?",
         )
-    beaten_by = next(
-        (
-            other
-            for other in rules
-            if other is not rule
-            and not other.empty_value
-            and covers(other, rule, wildcards=wildcards)
-            and _beats(other, rule, behaviour, order)
-        ),
-        None,
-    )
+    beaten_by = index.first_beating(rule, behaviour, order)
     if beaten_by is None:
         return replace(
             base,

@@ -7,14 +7,18 @@ shadowed, redundant or unreachable is never the rule ``match_path`` picks.
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from robots_intel.domain.robots.matcher import match_path, matches_pattern, select_group
+from robots_intel.domain.robots.matcher import behaviour_for, match_path, matches_pattern, select_group
+from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.robots.parser import parse_robots_text
 from robots_intel.domain.robots.rules import (
     RulesReport,
+    _beats,
     analyse_rules,
     can_match_any_path,
     covers,
@@ -178,3 +182,69 @@ def test_a_rule_reported_dead_never_decides(
     for target in targets:
         decided = match_path(selection, target).deciding_rule
         assert decided is None or decided.line not in dead
+
+
+def _naive_beaten_by_and_conflicts(
+    parse: ParseResult, profile: ParserProfile
+) -> dict[int, tuple[int | None, tuple[int, ...]]]:
+    """The pre-index algorithm: every rule against every other, in file order (quadratic)."""
+    behaviour = behaviour_for(profile)
+    wildcards = behaviour.supports_wildcards
+    out: dict[int, tuple[int | None, tuple[int, ...]]] = {}
+    for group in parse.groups:
+        order = {id(rule): index for index, rule in enumerate(group.rules)}
+        for rule in group.rules:
+            conflicts = tuple(
+                o.line
+                for o in group.rules
+                if o is not rule
+                and o.allow != rule.allow
+                and not o.empty_value
+                and o.normalized_pattern == rule.normalized_pattern
+            )
+            beaten = None
+            if not rule.empty_value and can_match_any_path(rule, wildcards=wildcards):
+                beaten = next(
+                    (
+                        o.line
+                        for o in group.rules
+                        if o is not rule
+                        and not o.empty_value
+                        and covers(o, rule, wildcards=wildcards)
+                        and _beats(o, rule, behaviour, order)
+                    ),
+                    None,
+                )
+            out[rule.line] = (beaten, conflicts)
+    return out
+
+
+@settings(max_examples=500, deadline=None)
+@given(
+    st.lists(st.tuples(st.booleans(), patterns), min_size=1, max_size=10),
+    st.sampled_from(list(ParserProfile)),
+)
+def test_the_index_gives_exactly_what_the_full_scan_gave(
+    rules: list[tuple[bool, str]], profile: ParserProfile
+) -> None:
+    """Stage 8 performance fix: the indexed search returns the same rule a scan in file order did."""
+    text = "User-agent: bot\n" + "".join(f"{'Allow' if allow else 'Disallow'}: {p}\n" for allow, p in rules)
+    parse = parse_robots_text(text)
+    expected = _naive_beaten_by_and_conflicts(parse, profile)
+    for analysis in analyse_rules(parse, profile=profile).analyses:
+        beaten = analysis.beaten_by.line if analysis.beaten_by else None
+        conflicts = tuple(o.line for o in analysis.conflicts_with)
+        assert (beaten, conflicts) == expected[analysis.rule.line]
+
+
+def test_five_thousand_rules_analyse_in_well_under_a_second_per_thousand() -> None:
+    """Regression for the quadratic scan (5000 rules took 24.35 s on 2026-12-05). A loose bound."""
+    lines = "".join(
+        f"{'Allow' if i % 3 == 0 else 'Disallow'}: /section{i % 97}/page{i}\n" for i in range(5000)
+    )
+    parse = parse_robots_text("User-agent: *\nDisallow: /private/\n" + lines)
+    started = time.perf_counter()
+    result = analyse_rules(parse)
+    elapsed = time.perf_counter() - started
+    assert len(result.analyses) == 5001
+    assert elapsed < 5.0, elapsed

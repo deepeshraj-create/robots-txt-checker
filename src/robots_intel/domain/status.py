@@ -187,6 +187,8 @@ class EvidenceBasis(StrEnum):
     TIMING = "timing"
     ADAPTER_ERROR = "adapter_error"
     OUR_OWN_BEHAVIOUR = "our_own_behaviour"
+    IP_INTELLIGENCE = "ip_intelligence"
+    """Asserted by an IP-information provider about our own address, and attributed to it."""
 
 
 @unique
@@ -248,6 +250,13 @@ class RootCause(StrEnum):
     REDIRECT_PROBLEM = "redirect_problem"
     CONTENT_NOT_ROBOTS = "content_not_robots"
     BLOCKED_BY_OUR_POLICY = "blocked_by_our_policy"
+    GEOGRAPHIC_RESTRICTION = "geographic_restriction"
+    """The origin restricts by location. Never answered with a location change."""
+    IP_REPUTATION = "ip_reputation"
+    """The refusal correlates with what an IP-information provider says about
+    our address. Only ever a correlation: no origin says why it refused."""
+    CLIENT_DEFECT = "client_defect"
+    """A defect in this system's own request, client or conduct — ours to fix."""
     UNKNOWN = "unknown"
 
 

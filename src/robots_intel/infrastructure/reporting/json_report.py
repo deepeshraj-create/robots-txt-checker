@@ -29,6 +29,7 @@ from robots_intel.application.ports.retrieval import AdapterExecution
 from robots_intel.application.use_cases.analyse_origin import AgentAssessment, OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
 from robots_intel.domain.robots.models import EncodingReport, ParseResult
+from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
 
 __all__ = ["LIMITS_NOTE", "REPORT_VERSION", "build_report", "render_json"]
 
@@ -128,6 +129,7 @@ def _origin(analysis: OriginAnalysis, origin_id: str) -> dict[str, Any]:
         "analysis": _analysis(analysis.parse),
         "bots": [_bot(agent, analysis) for agent in analysis.agents],
         "notes": list(analysis.notes),
+        "diagnosis": diagnosis_document(analysis.diagnosis) if analysis.diagnosis is not None else None,
         "limits_note": LIMITS_NOTE,
     }
 

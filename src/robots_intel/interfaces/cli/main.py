@@ -26,9 +26,10 @@ import sys
 from collections.abc import Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Final
+from typing import Final, TextIO
 
 from robots_intel.application.inputs import InputPlan, plan_origins
+from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
 from robots_intel.application.use_cases.analyse_run import RunResult
 from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
@@ -319,6 +320,22 @@ def _write_report(args: argparse.Namespace, result: RunResult, container: Contai
     print(f"report written to {destination}", file=sys.stderr)
 
 
+def _print_diagnosis(analysis: OriginAnalysis, stream: TextIO) -> None:
+    """The Master Agent's conclusion in two lines, when something failed or a defect showed."""
+    result = analysis.diagnosis
+    if result is None:
+        return
+    root = result.diagnosis.root_cause
+    if root is not None:
+        cause = f"{root.cause} ({root.score:.2f})" if root.is_confident else f"unknown: {root.reason}"
+        print(f"      diagnosis: {cause}", file=stream)
+    if result.plan is not None:
+        first = result.plan.recommendations[0]
+        print(f"      next: {first.action} - {first.next_step}", file=stream)
+    for found in result.diagnosis.defects:
+        print(f"      defect: {found.defect} ({found.evidence})", file=stream)
+
+
 def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
     """One line per origin, then the totals.
 
@@ -344,6 +361,7 @@ def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
         for warning in analysis.warnings:
             where = f"line {warning.line}" if warning.line is not None else "file"
             print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
+        _print_diagnosis(analysis, stream)
         if not analysis.readable:
             print(
                 "      the rules were not read, so no verdict here is permission to crawl",

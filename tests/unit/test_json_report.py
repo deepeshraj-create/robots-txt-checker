@@ -108,6 +108,8 @@ PAIRS: list[tuple[str, type[BaseModel], dict[str, str]]] = [
             "analysis": "the parse, inlined; the API serves it from /analysis",
             "bots": "inlined for the same reason",
             "notes": "what normalisation changed about the input",
+            "diagnosis": "the Master Agent's diagnosis, built by the same function as the "
+            "on-demand report; the API will serve it from /diagnosis (Stage 9)",
             "limits_note": "carried per origin, as AnalysisOut carries it",
         },
     ),

@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 6d)
+## 2. Not yet proven (Stage 6e)
 
 ### 2.1 No live origin has been analysed
 
@@ -233,8 +233,9 @@ recorded.
 the threshold and recovers after its window. Nothing outside the tests calls
 any of the three, so today a host that keeps failing is *not* left alone by the
 breaker; it is only spaced by the one-per-second floor and held off by any
-`Retry-After` it sends. Open issue 26 in `docs/PROGRESS.md`; resolved when the
-ladder records outcomes against the breaker (Stage 6e).
+`Retry-After` it sends. Stage 6e deferred the wiring to Stage 9: runs are
+sequential with one ladder per origin, so no host can accumulate failures, and
+wiring it needs an "origin skipped" analysis shape (ADR 0014 §12, open issue 26).
 
 ### 2.15 Run-level concurrency settings are inert
 
@@ -245,12 +246,26 @@ because `AnalyseOrigin` takes it around the ladder. The global and browser caps
 become live when the job worker runs origins concurrently (Stage 9, open issue
 27).
 
-### 2.16 Browser and JavaScript findings reach no report
+### 2.16 The diagnosis reaches the report and the CLI, not the API
 
-`browser_findings` (CF-27) and `diagnose_javascript` (CF-25) are tested and called by nothing
-outside the tests; no report, CLI run or API response carries them yet. The browser self-test
-(CF-23, CF-24) is reachable through `robots-intel adapters --selftest` and nowhere else. Open
-issue 24; Stage 6e owns the wiring.
+Stage 6e wired the Master Agent: every origin in a run gets a diagnosis (root cause, plan, patch
+proposals) in the JSON report's `origins[].diagnosis` and in `robots-intel analyse` output, and
+`ReportDiagnosis` recomputes one from storage. The API's diagnosis endpoints are still Stage 9
+stubs, so an API consumer sees none of it. The root-cause weights and thresholds (ADR 0014 §1)
+were chosen against constructed observations, not measured on live origins (§2.10).
+
+### 2.16a IP intelligence has never asked a real provider
+
+The `http` provider is proven through `httpx.MockTransport` only. No real provider's answer
+shape has been seen; `normalise_provider_record` accepts the shapes the legacy code handled.
+The default is `none`, which reports an explicit unknown.
+
+### 2.16b One intermittent thread-exception warning
+
+One full-suite run on 2026-12-05 failed `test_metrics_serves_the_prometheus_text_format` with
+`PytestUnhandledThreadExceptionWarning: Exception in thread … (_connection_worker_thread)` — an
+aiosqlite worker thread raising after its test, surfaced in whichever test the collector ran next.
+The test passed alone and the next full run was green (2601 passed). Open issue 28.
 
 ### 2.17 The Camoufox gate is proven without a launch
 

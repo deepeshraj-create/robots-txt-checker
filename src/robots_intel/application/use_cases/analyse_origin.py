@@ -22,6 +22,7 @@ from robots_intel.application.ports.retrieval import (
     RobotsFetchRequest,
 )
 from robots_intel.application.ports.system import Clock, RateLimiter
+from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, RetrievalDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, SkippedAdapter
 from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
@@ -120,6 +121,14 @@ class OriginAnalysis:
     stop_reason: str = ""
     """Why the ladder stopped, in words a report can print."""
 
+    diagnosis: RetrievalDiagnosis | None = None
+    """The Master Agent's diagnosis of this retrieval (Stage 6e).
+
+    Present for every origin when the use case was given a diagnoser, success
+    included — a challenge page mistaken for content is a defect found on a
+    "success". ``diagnosis.diagnosis.root_cause`` is ``None`` exactly when
+    nothing failed. It explains the result and never changes it."""
+
     @property
     def escalated(self) -> bool:
         return len(self.attempts) > 1
@@ -150,6 +159,10 @@ class AnalyseOrigin:
     most ``max_in_flight_per_host`` requests are open on the origin's host,
     whichever rung is making them. ``None`` only in tests that need no
     politeness."""
+    diagnose: DiagnoseRetrieval | None = None
+    """Runs after the ladder, outside the host hold: the probe it may run is
+    its own connection, and holding the slot across it would delay the next
+    origin on the same host for a diagnosis. ``None`` in tests that need none."""
 
     async def __call__(
         self,
@@ -172,11 +185,22 @@ class AnalyseOrigin:
         if outcome.chosen is None:
             raise NoUsableAdapterError(resource.url, reason=outcome.stop_reason)
         analysis = self.interpret(resource, outcome.chosen, options, correlation_id=correlation_id)
+        diagnosis = (
+            await self.diagnose(
+                resource,
+                outcome.attempts or (outcome.chosen,),
+                status=analysis.retrieval_status,
+                correlation_id=correlation_id,
+            )
+            if self.diagnose is not None
+            else None
+        )
         return replace(
             analysis,
             attempts=outcome.attempts,
             skipped_adapters=outcome.skipped,
             stop_reason=outcome.stop_reason,
+            diagnosis=diagnosis,
         )
 
     def _hold(self, host: str) -> AbstractAsyncContextManager[None]:

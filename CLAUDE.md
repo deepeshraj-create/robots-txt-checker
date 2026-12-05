@@ -104,6 +104,19 @@ browser-signature blocks carry `NO_LOCATION_WORKAROUND` and
 answered with a location, identity or client change.
 [ADR 0010](docs/adr/0010-diagnostics-confidence-and-the-managed-robots-block.md).
 
+## Root cause and recovery
+
+`domain/diagnostics/rootcause.py` names a cause only when the evidence supports
+it; otherwise the answer is `RootCause.UNKNOWN` with the reason. Do not lower the
+thresholds to make a cause appear — an unsupported cause is worse than none.
+`domain/diagnostics/recovery.py` plans only from `ALLOWED_METHODS`, and every
+plan text is tested against the refused vocabulary in
+`domain/diagnostics/safety.py`. `HumanTask` is data for a person, never an
+action. The probe runs only after a no-answer status; a diagnosis report is
+recomputed from storage and never makes a request. IP intelligence asks about
+the operator-configured `diagnostics.egress_ip` and never discovers it.
+[ADR 0014](docs/adr/0014-root-cause-recovery-and-the-wired-master-agent.md).
+
 ## No secrets
 
 Never put real `.env` values, API keys, tokens, cookies or credentials into this

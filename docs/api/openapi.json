@@ -1429,6 +1429,9 @@
           "redirect_problem",
           "content_not_robots",
           "blocked_by_our_policy",
+          "geographic_restriction",
+          "ip_reputation",
+          "client_defect",
           "unknown"
         ],
         "title": "RootCause",

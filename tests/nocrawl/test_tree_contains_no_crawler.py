@@ -234,13 +234,18 @@ test for this; this is it.
 CIRCUMVENTION_EXEMPT: frozenset[str] = frozenset(
     {
         "infrastructure/retrieval/camoufox.py",
+        "domain/diagnostics/safety.py",
     }
 )
-"""The one module allowed to name them, because it is where they are refused.
+"""The two modules allowed to name them, because they are where they are refused.
 
 ``camoufox.py`` passes ``humanize=False`` and calls ``generate_fingerprint``
 once under a committed seed. Its own tests assert both, which is a stronger
 check than absence of the words would be.
+
+``safety.py`` is the refusal vocabulary for recovery plans and patch proposals
+(CF-35, CF-38): it must name a technique to recognise a request for it.
+``test_the_refusal_vocabulary_only_refuses`` holds it to that.
 """
 
 
@@ -268,3 +273,23 @@ def test_the_exempt_module_refuses_rather_than_uses_them() -> None:
     assert '"fingerprint": fixed_fingerprint()' in text
     assert "random.seed(FIXED_FINGERPRINT_SEED)" in text
     assert "fingerprint_preset" not in text
+
+
+def test_the_refusal_vocabulary_only_refuses() -> None:
+    """``safety.py`` may name the techniques only inside its refusal list.
+
+    Everything after the list is the one function that applies it. No other
+    definition, no import beyond ``re`` and ``typing``: a module that grew a
+    second use for these words would no longer be a refusal list.
+    """
+    text = (SRC / "domain" / "diagnostics" / "safety.py").read_text(encoding="utf-8")
+    tree = ast.parse(text)
+    imported = {
+        alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names
+    } | {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    assert imported <= {"re", "typing", "__future__"}, imported
+    functions = [node.name for node in tree.body if isinstance(node, ast.FunctionDef)]
+    assert functions == ["circumvention_terms"]
+    body = text.split("def circumvention_terms", 1)[1]
+    found = [needle for needle in CIRCUMVENTION_APIS if needle in body]
+    assert found == []

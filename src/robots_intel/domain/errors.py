@@ -19,6 +19,7 @@ __all__ = [
     "ConfigurationError",
     "DomainError",
     "EmailAddressInputError",
+    "FindingSchemaError",
     "HostNotAllowedError",
     "HostResolutionError",
     "InputRejectedError",
@@ -27,6 +28,7 @@ __all__ = [
     "OutOfScopeUrlError",
     "ParserProfileError",
     "PolicyViolationError",
+    "RefusedProposalError",
     "RetrievalPolicyError",
     "SsrfBlockedError",
     "TooManyRedirectsError",
@@ -206,6 +208,37 @@ class ObservationRejectedError(DomainError):
         super().__init__(f"The observation of {url} was refused: {reason}.", detail=reason)
         self.url = url
         self.reason = reason
+
+
+class FindingSchemaError(DomainError):
+    """A diagnostic module produced something that is not a well-formed finding.
+
+    The orchestrator checks every module's output at the boundary (CF-34), so
+    a module that drifted from the shared shape fails loudly where it drifted
+    rather than confusing the root-cause analysis three steps later.
+    """
+
+    code = "finding_schema_violation"
+
+    def __init__(self, module: str, *, reason: str) -> None:
+        super().__init__(f"Module {module!r} produced an invalid finding: {reason}.", detail=reason)
+        self.module = module
+        self.reason = reason
+
+
+class RefusedProposalError(DomainError):
+    """A recovery method or a patch proposal was refused (CF-36, CF-38).
+
+    ``reasons`` names every check that failed — a refused proposal says why.
+    """
+
+    code = "proposal_refused"
+
+    def __init__(self, subject: str, *, reasons: tuple[str, ...]) -> None:
+        joined = "; ".join(reasons)
+        super().__init__(f"{subject} was refused: {joined}.", detail=joined)
+        self.subject = subject
+        self.reasons = reasons
 
 
 # --------------------------------------------------------------------------- #

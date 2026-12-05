@@ -19,11 +19,15 @@ from __future__ import annotations
 
 import re
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from robots_intel.domain.diagnostics.browser import normalise_allowed_hosts
+from robots_intel.domain.diagnostics.ip import ip_basics
+from robots_intel.domain.diagnostics.recovery import Authorization, permitted_methods
+from robots_intel.domain.errors import RefusedProposalError
 
 __all__ = ["Settings", "get_settings"]
 
@@ -212,6 +216,56 @@ class AnalysisSettings(BaseModel):
     max_input_rows: Annotated[int, Field(ge=1)] = 50_000
 
 
+class DiagnosticsSettings(BaseModel):
+    """The Master Agent's diagnosis of each retrieval (Stage 6e, ADR 0014)."""
+
+    enabled: bool = True
+    network_probe: bool = True
+    """DNS + TCP + TLS, no HTTP, and only after a status meaning no answer arrived."""
+    probe_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 5.0
+    egress_ip: str | None = None
+    """This system's public address. Configured, never discovered; absent means unknown."""
+    ip_intel_provider: Literal["none", "mock", "http"] = "none"
+    ip_intel_mock_file: str | None = None
+    ip_intel_url_template: str | None = None
+    """An HTTPS URL template containing ``{ip}``, for a service the operator is authorised to use."""
+    ip_intel_token: str | None = None
+    ip_intel_timeout_seconds: Annotated[float, Field(gt=0, le=30)] = 3.0
+    ip_intel_cache_seconds: Annotated[int, Field(ge=0)] = 3600
+    authorization_reference: str | None = None
+    """The operator's pointer to the site owner's agreement: a ticket, an email."""
+    recovery_methods: tuple[str, ...] = ()
+    """Owner-authorised recovery methods. Refused at startup if any is not permitted."""
+
+    @field_validator("egress_ip")
+    @classmethod
+    def _egress_ip_is_an_address(cls, value: str | None) -> str | None:
+        if value is not None and ip_basics(value).ip is None:
+            msg = f"diagnostics.egress_ip is not an IP address: {value!r}"
+            raise ValueError(msg)
+        return value
+
+    @model_validator(mode="after")
+    def _provider_is_configured(self) -> DiagnosticsSettings:
+        if self.ip_intel_provider == "mock" and not self.ip_intel_mock_file:
+            msg = "diagnostics.ip_intel_provider=mock needs diagnostics.ip_intel_mock_file"
+            raise ValueError(msg)
+        if self.ip_intel_provider == "http":
+            template = self.ip_intel_url_template or ""
+            if urlsplit(template).scheme != "https" or "{ip}" not in template:
+                msg = "diagnostics.ip_intel_provider=http needs an HTTPS ip_intel_url_template with {ip}"
+                raise ValueError(msg)
+        try:
+            permitted_methods(self.authorization)
+        except RefusedProposalError as refused:
+            raise ValueError(str(refused)) from refused
+        return self
+
+    @property
+    def authorization(self) -> Authorization:
+        return Authorization(self.authorization_reference, self.recovery_methods)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="ROBOTS_INTEL__",
@@ -230,6 +284,7 @@ class Settings(BaseSettings):
     history: HistorySettings = HistorySettings()
     observability: ObservabilitySettings = ObservabilitySettings()
     analysis: AnalysisSettings = AnalysisSettings()
+    diagnostics: DiagnosticsSettings = DiagnosticsSettings()
 
     @model_validator(mode="after")
     def _private_addresses_only_locally(self) -> Settings:

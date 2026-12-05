@@ -124,6 +124,22 @@ All listed with their tests in [ADR 0013](adr/0013-browser-and-javascript-diagno
 | a JavaScript-only page is answered with "render it in a browser for extraction" | `NOTHING_TO_RENDER`: rendered output would be site content, never a robots.txt | `domain/diagnostics/javascript.py` |
 | markup stripped by a lazy regex, quadratic on unclosed tags | linear `readable_text` | `domain/diagnostics/markup.py` |
 
+### Departures recorded at Stage 6e
+
+All listed with their tests in [ADR 0014](adr/0014-root-cause-recovery-and-the-wired-master-agent.md).
+The planned targets in the table above (`application/diagnostics/`, `domain/diagnostics/detector.py`,
+`infrastructure/reporting/diagnostics.py`) were placed as the ADR's table records.
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| any non-zero score names a cause, so a bare 403 is "WAF" (R-08) | weighted evidence with contradictions; `UNKNOWN` with a reason below 2.5 points, on a 90% tie or under 0.6 confidence; a bare 403 is `UNKNOWN` with WAF as an alternative | `domain/diagnostics/rootcause.py` |
+| Cloudflare error codes are text in an explanation | 1009 names `GEOGRAPHIC_RESTRICTION`, 1015 names `RATE_LIMITED`, and either discounts the generic WAF reading | `domain/diagnostics/rootcause.py` |
+| recovery methods include `approved_api`, `approved_feed`, `authorized_browser` | refused as unrecognised: each fetched page content through another channel. Allowed: owner-supplied copy, owner allow-listing, human verification (each with a reference), backoff, stop | `domain/diagnostics/recovery.py`, `config.py` |
+| the refused technique list is checked where a plan is executed | every plan text is checked against one refused vocabulary, in tests, for every cause | `domain/diagnostics/safety.py` |
+| IP intelligence may look up the local egress address through a discovery service | the operator configures `diagnostics.egress_ip`; nothing discovers it; private addresses are never looked up | `domain/diagnostics/ip.py`, `infrastructure/network/ip_intel.py` |
+| `patternCache`, a module-level map cleared at 20,000 entries (R-02) | no module-level mutable state in `domain/robots` or `domain/diagnostics`, asserted by an AST scan | `tests/unit/test_no_global_state.py` |
+| patch proposals may target any path | only this tree's `src/robots_intel/`, `tests/`, `docs/`, `alembic/`; never the legacy repository; a human approves | `domain/diagnostics/defects.py` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

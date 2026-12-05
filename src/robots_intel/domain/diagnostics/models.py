@@ -172,6 +172,8 @@ class RootCauseAnalysis:
     contradicting: tuple[Finding, ...]
     alternatives: tuple[tuple[RootCause, float], ...] = field(default_factory=tuple)
     min_confidence: float = 0.6
+    reason: str = ""
+    """Why the answer is ``UNKNOWN``, when it is. Empty when a cause was named."""
 
     @property
     def is_confident(self) -> bool:

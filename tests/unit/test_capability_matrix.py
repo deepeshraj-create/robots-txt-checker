@@ -33,44 +33,17 @@ CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
 NOT_YET: Final[dict[str, str]] = {
-    "CF-32": ("Stage 6e: orchestration of every module for one failure, with a recorded diagnostic version."),
-    "CF-33": "Stage 6e: root-cause scoring with contradicting evidence and UNKNOWN on a tie.",
-    "CF-34": (
-        "Stage 6e: the common finding shape enforced at the boundary. Finding exists and is "
-        "unused and untested."
-    ),
-    "CF-35": "Stage 6e: recovery planning, and the refusal list it must never propose.",
-    "CF-36": "Stage 6e: allowed-method checking against the caller's authorization reference.",
-    "CF-37": "Stage 6e: human verification as a task, never an automated action.",
-    "CF-38": "Stage 6e: configuration-patch proposals, validated.",
-    "CF-41": "Stage 6e: a human explanation and a machine code for every failure class.",
-    "CF-42": "Stage 6e: the known-defect catalogue.",
-    "CF-43": "Stage 6e: reports built on demand, so deleting the record removes its report.",
-    "CF-44": "Stage 6e: IP intelligence with none/mock/http providers and an honest unknown.",
-    "CF-45": "Stage 6e: diagnosing a failed retrieval, probing only after a network failure.",
-    "R-02": (
-        "Stage 6: no global mutable state. The matcher is stateless by construction and no test asserts it."
-    ),
-    "R-08": "Stage 6e: the root-cause weights, with UNKNOWN below the threshold.",
     "R-10": (
         "Stage 10: the adapter benchmark must not assume a browser is better. LIMITATIONS 2.3 "
         "carries the honest Camoufox entry already."
     ),
-    "R-11": (
-        "Stage 6: the JSON store is replaced by SQLAlchemy and a DB-backed queue, which "
-        "tests/integration/test_repositories.py and test_job_queue.py exercise without naming "
-        "R-11."
-    ),
-    "R-12": (
-        "Stage 6: nothing may write run output into the source tree. var/ is gitignored and no "
-        "test asserts it."
-    ),
 }
-"""Ids with no test yet, each with the reason. Must be empty at Gate 6.
+"""Ids with no test yet, each with the reason.
 
-Populated as Stage 6 proceeds and emptied before the gate; an entry here is a
-statement in the gate report that the capability is not covered, not a way to
-make this file pass.
+Emptied at Gate 6 except R-10, which is a property of the Stage 10 adapter
+benchmark and cannot be tested before that benchmark exists; the Gate 6 report
+names it. An entry here is a statement that the capability is not covered, not
+a way to make this file pass.
 """
 
 SKIP_DIRS: Final = frozenset({"__pycache__", "fixtures"})

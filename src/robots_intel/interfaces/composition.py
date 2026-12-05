@@ -13,16 +13,25 @@ way out.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from robots_intel.application.ports.ip import IpIntelligence
 from robots_intel.application.ports.retrieval import RetrievalAdapter
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
+from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
+from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
 from robots_intel.domain.status import ParserProfile
+from robots_intel.infrastructure.network.ip_intel import (
+    HttpIpIntelligence,
+    MockIpIntelligence,
+    NoIpIntelligence,
+)
 from robots_intel.infrastructure.network.policy import RobotsOnlyPolicy
 from robots_intel.infrastructure.network.probe import SocketNetworkProbe
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
@@ -99,6 +108,7 @@ class Container:
     serves the API only, which is a valid deployment and is reported as such."""
     _adapters: list[RetrievalAdapter] = field(default_factory=list, repr=False)
     _ladder: AdapterLadder | None = field(default=None, repr=False)
+    _ip_intelligence: IpIntelligence | None = field(default=None, repr=False)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -207,12 +217,58 @@ class Container:
             allowed_hosts=allowed_hosts,
         )
 
+    def ip_intelligence(self) -> IpIntelligence:
+        """The configured IP-information provider (CF-44). ``none`` by default."""
+        if self._ip_intelligence is None:
+            diagnostics = self.settings.diagnostics
+            provider: IpIntelligence
+            if diagnostics.ip_intel_provider == "mock" and diagnostics.ip_intel_mock_file:
+                provider = MockIpIntelligence(Path(diagnostics.ip_intel_mock_file))
+            elif diagnostics.ip_intel_provider == "http" and diagnostics.ip_intel_url_template:
+                provider = HttpIpIntelligence(
+                    url_template=diagnostics.ip_intel_url_template,
+                    clock=self.clock,
+                    token=diagnostics.ip_intel_token,
+                    timeout_seconds=diagnostics.ip_intel_timeout_seconds,
+                    cache_seconds=float(diagnostics.ip_intel_cache_seconds),
+                    user_agent=self.settings.retrieval.user_agent,
+                )
+            else:
+                provider = NoIpIntelligence()
+            self._ip_intelligence = provider
+        return self._ip_intelligence
+
+    def diagnose_retrieval(self) -> DiagnoseRetrieval | None:
+        """The Master Agent, wired (Stage 6e). ``None`` when diagnostics are off."""
+        diagnostics = self.settings.diagnostics
+        if not diagnostics.enabled:
+            return None
+        return DiagnoseRetrieval(
+            clock=self.clock,
+            probe=self.network_probe(),
+            ip_intelligence=self.ip_intelligence(),
+            options=DiagnosisOptions(
+                network_probe=diagnostics.network_probe,
+                probe_timeout_seconds=diagnostics.probe_timeout_seconds,
+                egress_ip=diagnostics.egress_ip,
+                authorization=diagnostics.authorization,
+            ),
+        )
+
+    def report_diagnosis(self) -> ReportDiagnosis:
+        """The on-demand diagnosis report (CF-43): recomputed from stored attempts."""
+        return ReportDiagnosis(
+            unit_of_work=self.unit_of_work,
+            authorization=self.settings.diagnostics.authorization,
+        )
+
     def analyse_run(self) -> AnalyseRun:
         return AnalyseRun(
             analyse_origin=AnalyseOrigin(
                 ladder=self.retrieval_ladder(),
                 clock=self.clock,
                 rate_limiter=self.rate_limiter,
+                diagnose=self.diagnose_retrieval(),
             ),
             unit_of_work=self.unit_of_work,
             clock=self.clock,
@@ -290,6 +346,9 @@ class Container:
             await adapter.aclose()
         self._adapters = []
         self._ladder = None
+        if self._ip_intelligence is not None:
+            await self._ip_intelligence.aclose()
+            self._ip_intelligence = None
         await self.engine.dispose()
 
     async def __aenter__(self) -> Self:

@@ -7,12 +7,11 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 6d **complete** (2026-12-05). Stage 6 continues with 6e.
-- **Next step:** Stage 6e — orchestration and reporting: CF-32 … CF-38, CF-41 … CF-45 and R-08,
-  plus the cheap R-02, R-11 and R-12. 6e also wires the diagnostics core to a report (open issue
-  24, which now includes the 6d browser and JavaScript findings) and the limiter's breaker to the
-  ladder (open issue 26). The capability ledger reports **42 of 59 covered**. Then the Gate 6
-  report. The `ladder` block still wants an API projection (`docs/LIMITATIONS.md` §2.6, issue 18).
+- **Current stage:** Stage 6 **complete** — 6e and Gate 6 passed (2026-12-05), awaiting review.
+- **Next step:** review Gate 6, then Stage 7 (discovery + history). The capability ledger covers
+  every audited id except R-10, which belongs to the Stage 10 benchmark. Carried forward: the
+  breaker wiring (open issue 26) and the run-level concurrency settings (27) to Stage 9, the API's
+  diagnosis and `ladder` projections (issue 18, `docs/LIMITATIONS.md` §2.6, §2.16) to Stage 9.
 
 ---
 
@@ -26,7 +25,7 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | 🟡 in flight — 6a, 6b, 6c and 6d (browser and JavaScript) complete and committed; 6e to go |
+| 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
@@ -470,6 +469,50 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 6e — root cause, recovery and the wired Master Agent (2026-12-05)
+
+Decisions: [ADR 0014](adr/0014-root-cause-recovery-and-the-wired-master-agent.md).
+
+| # | Task | Verified by |
+|---|---|---|
+| 6e.1 | **CF-33, CF-41, R-08 root cause.** `domain/diagnostics/rootcause.py`: weighted evidence by confidence and severity, contradiction rules (an answer arrived; a probe resolved; a confirmed challenge), Cloudflare 1009/1015 as causes, `UNKNOWN` with a reason on no, weak, tied or low-confidence evidence. A bare 403 is `UNKNOWN` with WAF as an alternative. Every cause and failing status has a human explanation and a machine code. | `uv run pytest tests/unit/test_root_cause.py -q` → **54 passed** |
+| 6e.2 | **CF-35, CF-36, CF-37 recovery.** `recovery.py` plans from the cause, an authorisation and the rate-limit diagnosis; `safety.py` holds the one refused vocabulary; legacy `approved_api`/`approved_feed`/`authorized_browser` refused as unrecognised; `HumanTask` is data with no methods. Settings refuse a bad method list at startup. | `uv run pytest tests/unit/test_recovery_planning.py -q` → **195 passed** |
+| 6e.3 | **CF-42, CF-38 defects and patches.** The legacy defect names, recognised from findings and by name; a template per defect targeting files that exist here; five validation checks. | `uv run pytest tests/unit/test_defects_and_patches.py -q` → **39 passed** |
+| 6e.4 | **CF-44 IP intelligence.** `none`/`mock`/`http` providers (HTTPS template, no redirects, TTL cache, failures as answers); operator-configured `diagnostics.egress_ip`, never discovered; provider facts attributed, inferences `POSSIBLE`. | `uv run pytest tests/unit/test_ip_intelligence.py -q` → **38 passed** (the `http` provider through `httpx.MockTransport` only) |
+| 6e.5 | **CF-32, CF-34 orchestrator.** `diagnose` runs every module in `MODULE_ORDER`, records `DIAGNOSTIC_VERSION` and each skip reason, and checks every module's output at the boundary (`FindingSchemaError` names the module). | `uv run pytest tests/unit/test_diagnosis_orchestrator.py -q` → **24 passed** |
+| 6e.6 | **CF-45 wiring (open issue 24).** `DiagnoseRetrieval` runs after the ladder for every origin; the probe only after a no-answer status, the skip recorded otherwise; the diagnosis reaches `OriginAnalysis`, the JSON report (`origins[].diagnosis`) and `robots-intel analyse`. | `uv run pytest tests/integration/test_diagnose_retrieval.py -q` → **19 passed**, including a real probe against a closed loopback port and a fixture challenge whose server log shows only `/robots.txt` |
+| 6e.7 | **CF-43 on-demand reports.** `ReportDiagnosis` recomputes from stored attempts, never re-runs the probe or the IP lookup, and returns `None` once the run is deleted. | same file, `test_cf_43_*` |
+| 6e.8 | **R-02, R-11, R-12.** AST scan of `domain/robots` and `domain/diagnostics` for module-level mutable state plus a 20,001-pattern behavioural check; the store is `SqlUnitOfWork`; the default database is under the ignored `var/` and a run adds no file to `src/`, `tests/` or `docs/`. | `uv run pytest tests/unit/test_no_global_state.py -q` → **30 passed**; `test_r_11_*`, `test_r_12_*` |
+| 6e.9 | **Ledger closed.** `NOT_YET` holds only R-10 (Stage 10 benchmark). | `uv run pytest tests/unit/test_capability_matrix.py -q` → **52 passed** |
+
+#### Gate 6 — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q` (first run) | **1 failed, 2600 passed, 2 skipped** — `test_metrics_serves_the_prometheus_text_format` with `PytestUnhandledThreadExceptionWarning` from an aiosqlite `_connection_worker_thread`; passed alone (16 passed in that file). Open issue 28 |
+| `uv run pytest -q` (second run) | **2601 passed, 2 skipped, 81 deselected** in 277.04s |
+| `uv run pytest -q --cov --cov-fail-under=85` | **2601 passed, 2 skipped, 81 deselected** in 751.27s; **Total coverage: 92.61%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run pytest -m nocrawl -q` | **477 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **54 passed, 20 skipped** (Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 194 files already formatted |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 168 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (regenerated for the three new `RootCause` values) |
+
+New modules' coverage in that run: `rootcause.py` 99%, `ip.py` 97%, `probe.py` 90%, `ip_intel.py`
+94%; `orchestrator.py`, `recovery.py`, `defects.py`, `safety.py`, `diagnose_retrieval.py` and
+`report_diagnosis.py` 100%.
+
+#### Gate 6 report
+
+- **Ledger:** 58 of 59 audited ids are named by a passing test. R-10 is not: it is a property of
+  the Stage 10 adapter benchmark, which does not exist yet.
+- **Proven against constructed and loopback inputs only.** No live origin has been diagnosed
+  (`docs/LIMITATIONS.md` §2.1, §2.10); the root-cause weights are judgement, not measurement.
+- **Deliberately not done:** the breaker (issue 26, Stage 9); the API's diagnosis endpoints
+  (Stage 9 stubs); IP-address self-discovery (never, ADR 0014 §8).
+
 ### Stage 6d — browser and JavaScript diagnostics (2026-12-05)
 
 Decisions: [ADR 0013](adr/0013-browser-and-javascript-diagnostics.md).
@@ -782,6 +825,14 @@ and has no caller yet.
 | 50 | The browser self-test takes no URL and serves its own loopback pages; its probe page reads no fingerprint surface | ADR 0013 §8 |
 | 51 | A JavaScript-only answer at `/robots.txt` is never advice to render; challenge classification runs first | ADR 0013 §9–10 |
 | 52 | Readable text is extracted in linear time (`markup.readable_text`), replacing a quadratic regex in `challenges.py` | ADR 0013 §11 |
+| 53 | Root cause is weighted evidence with contradictions; `UNKNOWN` below 2.5 points, on a 90% tie or under 0.6 confidence; 0.95 ceiling; a bare 403 is `UNKNOWN` | [ADR 0014](adr/0014-root-cause-recovery-and-the-wired-master-agent.md) §1–2 |
+| 54 | Recovery methods: owner-supplied copy, owner allow-listing, human verification (with a reference), backoff, stop; the legacy page-fetching methods are refused | ADR 0014 §3–4 |
+| 55 | `HumanTask` is data with no methods and cannot be built as automated; only for a `CHALLENGE` | ADR 0014 §5 |
+| 56 | The refused vocabulary is one module, `safety.py`, exempt from the circumvention text scan and guarded by its own test | ADR 0014 §6 |
+| 57 | Patch proposals target this tree only and require approval, a test plan and a rollback | ADR 0014 §7 |
+| 58 | IP intelligence asks about an operator-configured egress address; never discovered, private addresses never looked up | ADR 0014 §8 |
+| 59 | Diagnosis reports are recomputed on demand and never make a request | ADR 0014 §10 |
+| 60 | The breaker stays unwired until the concurrent worker (Stage 9) | ADR 0014 §12, open issue 26 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -904,21 +955,15 @@ and has no caller yet.
    assumed about their interception behaviour. Resolve by installing them and running
    `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
 
-23. **17 of the 59 capability and defect ids are still uncovered** (23 after Stage 6c). Each is
-   listed in `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the sub-stage that will clear
-   it, and skips with that reason printed. The remaining defects are R-02, R-08, R-10, R-11 and
-   R-12; the remaining capabilities are CF-32 … CF-38 and CF-41 … CF-45. Resolve by finishing
-   Stage 6e; the ledger fails the build if an id is dropped from the audit or quietly marked done.
+23. ~~17 of the 59 capability and defect ids are still uncovered.~~ **Resolved in Stage 6e**
+   except R-10: `NOT_YET` holds only R-10, a property of the Stage 10 benchmark, and the ledger
+   skips it with that reason (`uv run pytest tests/unit/test_capability_matrix.py -q` → 52 passed).
 
-24. **The diagnostics core is unreachable from outside the tests.** Nothing in `application/`,
-   `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge`,
-   `split_managed_block`, `diagnose_reported_error` or `certificate_findings`, so no report, CLI
-   run or API response carries a diagnosis yet. `Container.network_probe()` builds a probe that
-   nothing calls, and `should_probe` guards a call site that does not exist. The Stage 6a and 6b
-   demonstrations had to assemble their own inputs. Stage 6e owns the wiring, and that is also
-   when `ParseResult.cloudflare_managed_lines` stops being an unused field. Stage 6d added `browser_findings`, `diagnose_javascript` and the
-   browser self-test to the same list: the self-test is reachable through `robots-intel adapters
-   --selftest`, the other two only from tests.
+24. ~~The diagnostics core is unreachable from outside the tests.~~ **Resolved in Stage 6e:**
+   `DiagnoseRetrieval` runs after every ladder, so the providers, challenge, HTTP, header, network,
+   rate-limit, JavaScript, probe and IP modules reach `OriginAnalysis.diagnosis`, the JSON report and
+   `robots-intel analyse`. The API's diagnosis endpoints remain Stage 9 stubs
+   (`docs/LIMITATIONS.md` §2.16).
 
 25. ~~A Hypothesis deadline flake on a cold run.~~ **Resolved in Stage 6c** with
    `@settings(deadline=None)` on the test (decision 46); the full suite then ran 1957 passed.
@@ -934,12 +979,23 @@ and has no caller yet.
 26. **The limiter's circuit breaker is not wired.** `TokenBucketRateLimiter.note_failure`,
    `note_success` and `is_tripped` are tested (`tests/integration/test_rate_limiter.py`) but no
    adapter or use case calls them, so a host that fails repeatedly is not yet left alone. The
-   ladder is the natural caller; Stage 6e owns it with the rest of the orchestration.
+   ladder is the natural caller. **Stage 6e deferred it to Stage 9** (ADR 0014 §12): runs are
+   sequential with one ladder per origin, so no host can accumulate failures, and wiring it needs
+   an "origin skipped by the breaker" analysis shape.
 
 27. **`retrieval.global_concurrency` and `retrieval.browser_concurrency` are read by nothing.**
    `AnalyseRun` processes origins sequentially, so actual concurrency is one; the settings become
    live when the job worker runs origins concurrently (Stage 9). The per-host cap (decision 43)
    already holds regardless.
+
+28. **An intermittent aiosqlite thread exception.** One full-suite run on 2026-12-05 failed
+   `tests/integration/test_operational_routes.py::test_metrics_serves_the_prometheus_text_format`
+   with `PytestUnhandledThreadExceptionWarning: Exception in thread Thread-514
+   (_connection_worker_thread)`. With `filterwarnings = ["error"]`, a worker thread raising after
+   some earlier test is reported against whichever test runs when it is collected, so the named
+   test is probably not the cause. The file passed alone and the next two full runs were green.
+   Not reproduced; the leaking engine or connection is not identified. Resolve by running with
+   `-p no:randomly` repeatedly and `PYTHONTRACEMALLOC` to find the allocation.
 
 ---
 

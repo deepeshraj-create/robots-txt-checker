@@ -19,6 +19,7 @@ from typing import Final
 __all__ = [
     "ESCALATABLE_STATUSES",
     "REFUSAL_STATUSES",
+    "TRANSIENT_STATUSES",
     "AdapterName",
     "BotPurpose",
     "BotVerdict",
@@ -68,60 +69,17 @@ class RetrievalStatus(StrEnum):
     TOO_MANY_REDIRECTS = "too_many_redirects"
     OVERSIZE = "oversize"
 
-    @property
-    def is_refusal(self) -> bool:
-        """Does this status mean the origin refused us?
-
-        A refusal ends work on that origin. Escalating to another adapter after
-        one would be circumvention, which this system does not do, so the
-        orchestrator has no edge out of these three states.
-        """
-        return self in _REFUSALS
-
-    @property
-    def is_transient(self) -> bool:
-        """May this status be retried, with backoff?
-
-        Rate limiting is excluded on purpose: it is a refusal, honoured through
-        ``Retry-After`` by not asking again in this run, not by retrying.
-        """
-        return self in _TRANSIENT
-
-    @property
-    def may_escalate(self) -> bool:
-        """May another adapter legitimately be tried after this status?
-
-        Only for a technical failure a different client could fix: a TLS or
-        protocol stack incompatibility, or a connection that never produced an
-        answer. Never after any answer from the origin.
-        """
-        return self in _ESCALATABLE
-
-
-_REFUSALS: frozenset[RetrievalStatus] = frozenset(
-    {
-        RetrievalStatus.CHALLENGE_DETECTED,
-        RetrievalStatus.ACCESS_DENIED,
-        RetrievalStatus.RATE_LIMITED,
-    }
-)
-
-_TRANSIENT: frozenset[RetrievalStatus] = frozenset(
-    {
-        RetrievalStatus.TIMEOUT,
-        RetrievalStatus.CONNECTION_FAILURE,
-        RetrievalStatus.SERVER_ERROR,
-    }
-)
-
-_ESCALATABLE: frozenset[RetrievalStatus] = frozenset(
-    {
-        RetrievalStatus.TLS_FAILURE,
-        RetrievalStatus.CONNECTION_FAILURE,
-        RetrievalStatus.TIMEOUT,
-        RetrievalStatus.INVALID_CONTENT,
-    }
-)
+    # No ``is_refusal`` / ``may_escalate`` property here, deliberately.
+    #
+    # There used to be both: three properties backed by their own frozensets,
+    # next to the module-level ``REFUSAL_STATUSES`` / ``ESCALATABLE_STATUSES``
+    # below. The two copies disagreed — the property's set also held
+    # ``INVALID_CONTENT``, which the documented rule rules out (decision 24,
+    # ``docs/LIMITATIONS.md`` section 3.4) — and only the module-level sets were
+    # tested or called. ``status.may_escalate`` is the spelling a reader would
+    # reach for, and it gave the more permissive answer.
+    #
+    # One mechanism: the sets below, and ``may_escalate(status)``.
 
 
 @unique
@@ -505,6 +463,25 @@ captured *before* rendering, so it would reach the same verdict from the same
 bytes: escalation cannot change this one as the system is built.
 Rendering-dependent retrieval is recorded as a gap in docs/LIMITATIONS.md
 rather than implemented as an escalation that could not help.
+"""
+
+
+TRANSIENT_STATUSES: Final[frozenset[RetrievalStatus]] = frozenset(
+    {
+        RetrievalStatus.TIMEOUT,
+        RetrievalStatus.CONNECTION_FAILURE,
+        RetrievalStatus.SERVER_ERROR,
+    }
+)
+"""Failures a later run may legitimately retry, with bounded backoff.
+
+Not the same question as escalation, and not a superset of it: ``SERVER_ERROR``
+is worth asking again tomorrow but not worth asking again now with a different
+client, and ``TLS_FAILURE`` is the reverse — another TLS stack may succeed
+immediately, while a repeat of the same handshake will not.
+
+``RATE_LIMITED`` is excluded on purpose. It is a refusal, honoured by not
+asking again in this run and respecting ``Retry-After``, never by retrying.
 """
 
 

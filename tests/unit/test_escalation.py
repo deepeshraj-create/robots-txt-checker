@@ -34,6 +34,7 @@ from robots_intel.domain.errors import AdapterUnavailableError
 from robots_intel.domain.status import (
     ESCALATABLE_STATUSES,
     REFUSAL_STATUSES,
+    TRANSIENT_STATUSES,
     AdapterName,
     RetrievalStatus,
     may_escalate,
@@ -142,6 +143,42 @@ def test_the_escalatable_set_is_exactly_the_no_answer_failures() -> None:
         RetrievalStatus.CONNECTION_FAILURE,
         RetrievalStatus.TLS_FAILURE,
     } == ESCALATABLE_STATUSES
+
+
+def test_there_is_only_one_way_to_ask_whether_a_status_escalates() -> None:
+    """The rule must have exactly one implementation.
+
+    ``RetrievalStatus`` used to carry ``is_refusal``, ``is_transient`` and
+    ``may_escalate`` properties backed by their own frozensets, beside the
+    module-level sets. The copies had drifted: the property's set also held
+    ``INVALID_CONTENT``, which the documented rule excludes (decision 24,
+    ``docs/LIMITATIONS.md`` section 3.4). Nothing called the properties, so
+    nothing failed — but ``status.may_escalate`` is the spelling a reader
+    reaches for first, and it answered more permissively than the ladder does.
+
+    Asserted as the absence of an attribute, because that is what went wrong.
+    """
+    for name in ("is_refusal", "is_transient", "may_escalate"):
+        assert not hasattr(RetrievalStatus.TIMEOUT, name), (
+            f"RetrievalStatus.{name} is a second copy of a rule that already has one home in this module"
+        )
+
+
+def test_transient_is_a_different_question_from_escalatable() -> None:
+    """Neither set contains the other, and the difference is the point.
+
+    ``SERVER_ERROR`` is worth asking again later and not worth asking again now
+    with a different client; ``TLS_FAILURE`` is the reverse.
+    """
+    assert RetrievalStatus.SERVER_ERROR in TRANSIENT_STATUSES
+    assert RetrievalStatus.SERVER_ERROR not in ESCALATABLE_STATUSES
+    assert RetrievalStatus.TLS_FAILURE in ESCALATABLE_STATUSES
+    assert RetrievalStatus.TLS_FAILURE not in TRANSIENT_STATUSES
+
+
+def test_a_refusal_is_never_transient() -> None:
+    """Rate limiting is honoured by waiting out ``Retry-After``, not retrying."""
+    assert not (REFUSAL_STATUSES & TRANSIENT_STATUSES)
 
 
 @pytest.mark.parametrize(

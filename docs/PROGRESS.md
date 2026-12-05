@@ -462,6 +462,28 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Defect found while opening Stage 6b (2026-12-05)
+
+Found by reading `domain/status.py` for the network statuses, not by a failing test.
+
+`RetrievalStatus` carried `is_refusal`, `is_transient` and `may_escalate` **properties**, each backed
+by its own frozenset, directly above the module-level `REFUSAL_STATUSES` / `ESCALATABLE_STATUSES`
+and `may_escalate(status)` that the ladder actually calls. The two copies had drifted: the
+property's set also held `INVALID_CONTENT`, which decision 24 and `docs/LIMITATIONS.md` §3.4
+explicitly rule out, with a paragraph in the same file explaining why.
+
+Nothing called the properties, in `src/` or `tests/`, so nothing failed and coverage said nothing —
+`status.may_escalate` is dead code. It is also the spelling a reader reaches for first, and it
+answered *more permissively* than the rule it shadowed: a caller who wrote the obvious thing would
+have escalated past an `INVALID_CONTENT`, which is the one direction this system must not drift in.
+
+| # | Task | Verified by |
+|---|---|---|
+| 6b.0 | **The three properties and their frozensets are gone**, leaving one mechanism. `TRANSIENT_STATUSES` was added beside the other two sets so the retry question keeps a home — it is not a superset of escalation, and the difference is asserted: `SERVER_ERROR` is worth asking again later but not now with a different client; `TLS_FAILURE` is the reverse. | `uv run pytest tests/unit/test_escalation.py -q` → **31 passed**, including `test_there_is_only_one_way_to_ask_whether_a_status_escalates`, which asserts the *absence* of the attributes |
+
+The new test asserts an absence, because that is what went wrong. A test of the sets' contents
+would have passed throughout.
+
 ### Stage 6a — the pure diagnostics core (2026-12-05)
 
 The part of the Cloudflare Master Agent that has no I/O: an `Observation` of what a response looked

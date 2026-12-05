@@ -48,6 +48,7 @@ __all__ = [
     "CONFIDENCE",
     "DiscoveryPlan",
     "PlannedOrigin",
+    "hosts_from_names",
     "hosts_from_redirects",
     "hosts_from_robots",
     "non_standard_candidates",
@@ -69,6 +70,11 @@ CONFIDENCE: Final[dict[tuple[DiscoverySource, bool], float]] = {
     (DiscoverySource.HOST_DIRECTIVE, False): 0.5,
     (DiscoverySource.SITEMAP_DIRECTIVE, True): 0.8,
     (DiscoverySource.SITEMAP_DIRECTIVE, False): 0.3,
+    # Third-party evidence (Stage 7b). Asked about the site root, so a name
+    # that is not under it is dropped rather than scored.
+    (DiscoverySource.COMMON_CRAWL_INDEX, True): 0.75,
+    (DiscoverySource.CERTIFICATE_TRANSPARENCY, True): 0.7,
+    (DiscoverySource.PASSIVE_DNS, True): 0.6,
 }
 """Why these numbers, in one line each:
 
@@ -76,7 +82,10 @@ CONFIDENCE: Final[dict[tuple[DiscoverySource, bool], float]] = {
 * ``Host:`` is the site declaring its main mirror (a Yandex extension), a
   deliberate statement about identity;
 * a ``Sitemap:`` on another domain is very often a hosting service, so it is
-  recorded and not analysed by default.
+  recorded and not analysed by default;
+* a Common Crawl capture means a robots.txt was actually served at that host;
+  a certificate name means a certificate was issued for it, which is weaker,
+  since names are issued for hosts that never serve anything.
 
 Judgement, not measurement, and documented as such in ADR 0015.
 """
@@ -302,6 +311,48 @@ def hosts_from_redirects(
                 DiscoverySource.REDIRECT_TARGET,
                 f"redirect hop {hop}: Location: {location}",
                 now,
+            )
+        )
+    return _first_per_host(found)
+
+
+def hosts_from_names(
+    names: Sequence[tuple[str, str]],
+    origin: Origin,
+    *,
+    source: DiscoverySource,
+    now: datetime,
+) -> tuple[DiscoveredHost, ...]:
+    """Hosts named by a third-party source: ``(name or URL, evidence)`` pairs.
+
+    A wildcard certificate name (``*.example.com``) names no host and is
+    skipped. A name outside the origin's site root, or the origin itself, is
+    dropped: the source was asked about this site and nothing else.
+    """
+    found: list[DiscoveredHost] = []
+    for name, evidence in names:
+        value = name.strip().lower().rstrip(".")
+        if not value or "*" in value:
+            continue
+        scheme = origin.scheme
+        if "://" in value:
+            scheme = value.split("://", 1)[0]
+        named = _normalised(value, default_scheme=scheme)
+        if named is None or named.host == origin.host or not related_hosts(named.host, origin.host):
+            continue
+        hint = (
+            Origin(named.scheme, named.host, named.port)
+            if "://" in value
+            else Origin(origin.scheme, named.host)
+        )
+        found.append(
+            DiscoveredHost(
+                host=named.host,
+                source=source,
+                evidence=evidence[:500],
+                discovered_at=now,
+                confidence=CONFIDENCE[(source, True)],
+                origin_hint=hint,
             )
         )
     return _first_per_host(found)

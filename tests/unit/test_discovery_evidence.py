@@ -13,10 +13,12 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from robots_intel.application.use_cases.discover_hosts import SourceReport, _status
 from robots_intel.config import DiscoverySettings, HistorySettings, Settings
 from robots_intel.domain.origins.discovery import (
     ANALYSE_THRESHOLD,
     CONFIDENCE,
+    hosts_from_names,
     hosts_from_redirects,
     hosts_from_robots,
     non_standard_candidates,
@@ -328,14 +330,63 @@ def test_the_threshold_is_configurable() -> None:
 
 
 def test_an_unbuilt_discovery_or_history_switch_is_warned_about_not_silently_ignored() -> None:
-    """CT, passive DNS, the CC index and history arrive in 7b-7e (ADR 0015)."""
+    """Passive DNS and history are not built (ADR 0015, ADR 0016); CT and the CC index are, since 7b."""
     quiet = Settings(environment="ci")
     assert not any("not implemented yet" in w for w in quiet.startup_warnings())
     loud = Settings(
         environment="ci",
-        discovery=DiscoverySettings(certificate_transparency=True),
+        discovery=DiscoverySettings(
+            certificate_transparency=True,
+            common_crawl_index=True,
+            passive_dns=True,
+            passive_dns_api_key="placeholder-not-a-key",
+        ),
         history=HistorySettings(enabled=True),
     )
     (warning,) = [w for w in loud.startup_warnings() if "not implemented yet" in w]
-    assert "discovery.certificate_transparency" in warning
+    assert "discovery.passive_dns" in warning
+    assert "certificate_transparency" not in warning
+    assert "common_crawl_index" not in warning
     assert "history.enabled" in warning
+
+
+# --------------------------------------------------------------------------- #
+# third-party names (Stage 7b)
+# --------------------------------------------------------------------------- #
+
+
+def test_names_from_a_source_keep_only_related_hosts() -> None:
+    origin = Origin("https", "www.example.com")
+    found = hosts_from_names(
+        [
+            ("*.example.com", "wildcard"),
+            ("www.example.com", "the origin itself"),
+            ("shop.example.com", "a sibling"),
+            ("example.org", "another site"),
+            ("http://example.com/robots.txt", "a capture"),
+            ("", "empty"),
+        ],
+        origin,
+        source=DiscoverySource.CERTIFICATE_TRANSPARENCY,
+        now=datetime(2026, 12, 5, tzinfo=UTC),
+    )
+    assert [(h.host, h.evidence) for h in found] == [
+        ("shop.example.com", "a sibling"),
+        ("example.com", "a capture"),
+    ]
+    assert found[1].origin_hint == Origin("http", "example.com")
+    assert found[0].origin_hint == Origin("https", "shop.example.com")
+
+
+@pytest.mark.parametrize(
+    ("reports", "status"),
+    [
+        ((), "no_evidence"),
+        ((("a", False),), "source_unavailable"),
+        ((("a", True), ("b", False)), "rate_limited"),
+        (((None, False),), "no_evidence"),
+    ],
+)
+def test_nothing_found_says_why(reports: tuple[tuple[str | None, bool], ...], status: str) -> None:
+    built = [SourceReport(DiscoverySource.CERTIFICATE_TRANSPARENCY, 0, False, r, rl) for r, rl in reports]
+    assert _status((), (), built).value == status

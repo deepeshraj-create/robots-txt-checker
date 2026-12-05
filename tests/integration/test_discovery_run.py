@@ -137,3 +137,33 @@ async def test_an_origin_already_in_the_input_is_not_analysed_twice(local_contai
         result = await local_container.analyse_run()(plan, local_container.analysis_options(), discovery=ON)
         assert server.log.paths == ("/robots.txt", "/robots.txt")
     assert all(a.resource.kind is ResourceKind.AUTHORITATIVE for a in result.analyses)
+
+
+async def test_third_party_sources_are_not_asked_about_an_ip_origin(local_container: Container) -> None:
+    """Stage 7b: the container's real CT and CC sources, switched on, against the loopback fixture.
+
+    ``127.0.0.1`` is not a domain name, so neither source sends a request (the
+    allow-list would refuse one anyway); each says why, and the run is unaffected.
+    """
+    sources_on = DiscoveryOptions(enabled=True, certificate_transparency=True, common_crawl_index=True)
+    with FixtureServer(root_mode="discovery") as server:
+        result = await local_container.analyse_run()(
+            plan_origins([server.origin]), local_container.analysis_options(), discovery=sources_on
+        )
+        paths = server.log.paths
+        port = server.port
+    assert paths == ("/robots.txt", "/robots.txt")
+    first = result.discovery[f"http://127.0.0.1:{port}"]
+    assert first.status is DiscoveryStatus.FOUND
+    assert [r.source for r in first.sources] == [
+        DiscoverySource.CERTIFICATE_TRANSPARENCY,
+        DiscoverySource.COMMON_CRAWL_INDEX,
+    ]
+    for report in first.sources:
+        assert report.hosts == 0
+        assert report.unavailable_reason == "127.0.0.1 is not a domain name, so this source was not asked"
+    built = build_report(result, generated_at="2026-12-05T00:00:00+00:00")
+    assert [s["source"] for s in built["origins"][0]["discovery"]["sources"]] == [
+        "certificate_transparency",
+        "common_crawl_index",
+    ]

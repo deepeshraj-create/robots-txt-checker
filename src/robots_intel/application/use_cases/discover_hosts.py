@@ -6,16 +6,19 @@ operator's variant switches, and decides which additional origins the run
 should analyse. ``domain.origins.discovery`` holds the rules; this module only
 gathers their inputs from the analysis and names the outcome.
 
-Third-party sources (Certificate Transparency, passive DNS, the Common Crawl
-index) are a later sub-stage and arrive through ``HostDiscoverySource``.
+Third-party sources (Stage 7b: Certificate Transparency and the Common Crawl
+index) arrive through ``HostDiscoverySource`` and ``DiscoverHosts``. They are
+asked only about input origins, only when switched on, and a source that fails
+is reported as unavailable rather than ending the run.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 
+from robots_intel.application.ports.sources import DiscoveryResult, HostDiscoverySource
 from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
 from robots_intel.domain.errors import InputRejectedError
 from robots_intel.domain.origins.discovery import (
@@ -28,10 +31,17 @@ from robots_intel.domain.origins.discovery import (
     variants_for,
 )
 from robots_intel.domain.origins.models import DiscoveredHost, OriginVariant, RobotsResourceRef
-from robots_intel.domain.status import DiscoveryStatus, ResourceKind
+from robots_intel.domain.status import DiscoverySource, DiscoveryStatus, ResourceKind
 from robots_intel.domain.urls.normalization import normalize_url
 
-__all__ = ["DiscoveryOptions", "DiscoveryOutcome", "delivered_origin_keys", "discover_from_evidence"]
+__all__ = [
+    "DiscoverHosts",
+    "DiscoveryOptions",
+    "DiscoveryOutcome",
+    "SourceReport",
+    "delivered_origin_keys",
+    "discover_from_evidence",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +54,38 @@ class DiscoveryOptions:
     default_port_variant: bool = False
     analyse_threshold: float = ANALYSE_THRESHOLD
     max_hosts_per_origin: int = 50
+    certificate_transparency: bool = False
+    common_crawl_index: bool = False
+
+    @property
+    def third_party(self) -> frozenset[DiscoverySource]:
+        wanted: set[DiscoverySource] = set()
+        if self.certificate_transparency:
+            wanted.add(DiscoverySource.CERTIFICATE_TRANSPARENCY)
+        if self.common_crawl_index:
+            wanted.add(DiscoverySource.COMMON_CRAWL_INDEX)
+        return frozenset(wanted)
+
+
+@dataclass(frozen=True, slots=True)
+class SourceReport:
+    """What one third-party source answered, for the report."""
+
+    source: DiscoverySource
+    hosts: int
+    truncated: bool = False
+    unavailable_reason: str | None = None
+    rate_limited: bool = False
+
+    @classmethod
+    def of(cls, result: DiscoveryResult) -> SourceReport:
+        return cls(
+            result.source,
+            len(result.hosts),
+            result.truncated,
+            result.unavailable_reason,
+            result.rate_limited,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +98,7 @@ class DiscoveryOutcome:
     candidates: tuple[RobotsResourceRef, ...] = ()
     plan: DiscoveryPlan = field(default_factory=lambda: DiscoveryPlan((), ()))
     note: str = ""
+    sources: tuple[SourceReport, ...] = ()
 
     @property
     def additional(self) -> tuple[RobotsResourceRef, ...]:
@@ -98,8 +141,12 @@ def discover_from_evidence(
     *,
     now: datetime,
     already: Iterable[str] = (),
+    external: Sequence[DiscoveryResult] = (),
 ) -> DiscoveryOutcome:
-    """Variants, evidenced hosts, candidates and the plan for one input origin."""
+    """Variants, evidenced hosts, candidates and the plan for one input origin.
+
+    ``external`` holds what third-party sources answered, already gathered.
+    """
     if not options.enabled:
         return NOT_REQUESTED
     if analysis.resource.kind is not ResourceKind.AUTHORITATIVE:
@@ -110,6 +157,8 @@ def discover_from_evidence(
     hosts: tuple[DiscoveredHost, ...] = hosts_from_redirects(locations, origin, now=now)
     if analysis.parse is not None:
         hosts += hosts_from_robots(analysis.parse, origin, now=now)
+    for result in external:
+        hosts += result.hosts
     variants = variants_for(
         origin,
         scheme_variant=options.scheme_variant,
@@ -125,5 +174,51 @@ def discover_from_evidence(
         threshold=options.analyse_threshold,
         limit=options.max_hosts_per_origin,
     )
-    status = DiscoveryStatus.FOUND if hosts or candidates else DiscoveryStatus.NO_EVIDENCE
-    return DiscoveryOutcome(status, hosts, variants, candidates, plan)
+    reports = tuple(SourceReport.of(result) for result in external)
+    return DiscoveryOutcome(
+        _status(hosts, candidates, reports), hosts, variants, candidates, plan, sources=reports
+    )
+
+
+def _status(
+    hosts: Sequence[DiscoveredHost],
+    candidates: Sequence[RobotsResourceRef],
+    reports: Sequence[SourceReport],
+) -> DiscoveryStatus:
+    """``found`` when anything was found; otherwise why nothing was.
+
+    "No evidence" is only claimed when every source asked actually answered: a
+    source that was rate limited or down cannot be said to have found nothing.
+    """
+    if hosts or candidates:
+        return DiscoveryStatus.FOUND
+    if any(report.rate_limited for report in reports):
+        return DiscoveryStatus.RATE_LIMITED
+    if any(report.unavailable_reason for report in reports):
+        return DiscoveryStatus.SOURCE_UNAVAILABLE
+    return DiscoveryStatus.NO_EVIDENCE
+
+
+@dataclass(slots=True)
+class DiscoverHosts:
+    """Ask the configured third-party sources, then decide from all the evidence."""
+
+    sources: tuple[HostDiscoverySource, ...] = ()
+
+    async def __call__(
+        self,
+        analysis: OriginAnalysis,
+        options: DiscoveryOptions,
+        *,
+        now: datetime,
+        already: Iterable[str] = (),
+    ) -> DiscoveryOutcome:
+        external: list[DiscoveryResult] = []
+        if options.enabled and analysis.resource.kind is ResourceKind.AUTHORITATIVE:
+            wanted = options.third_party
+            for source in self.sources:
+                if source.source in wanted and await source.is_configured():
+                    external.append(
+                        await source.discover(analysis.resource.origin, limit=options.max_hosts_per_origin)
+                    )
+        return discover_from_evidence(analysis, options, now=now, already=already, external=external)

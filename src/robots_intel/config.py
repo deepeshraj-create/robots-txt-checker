@@ -188,6 +188,10 @@ class DiscoverySettings(BaseModel):
     analyse_threshold: Annotated[float, Field(ge=0.0, le=1.0)] = 0.5
     """Evidenced hosts below this confidence are recorded and not analysed (ADR 0015)."""
     max_hosts_per_origin: Annotated[int, Field(ge=1, le=1000)] = 50
+    evidence_timeout_seconds: Annotated[float, Field(gt=0, le=300)] = 60.0
+    """crt.sh routinely takes 20 s to answer (measured 2026-12-05)."""
+    evidence_cache_seconds: Annotated[float, Field(ge=0)] = 86_400.0
+    common_crawl_max_captures: Annotated[int, Field(ge=1, le=5000)] = 500
 
     @model_validator(mode="after")
     def _passive_dns_needs_a_key(self) -> DiscoverySettings:
@@ -316,16 +320,14 @@ class Settings(BaseSettings):
         unbuilt = [
             name
             for name, on in (
-                ("discovery.certificate_transparency", self.discovery.certificate_transparency),
                 ("discovery.passive_dns", self.discovery.passive_dns),
-                ("discovery.common_crawl_index", self.discovery.common_crawl_index),
                 ("history.enabled", self.history.enabled),
             )
             if on
         ]
         if unbuilt:
             warnings.append(
-                f"{', '.join(unbuilt)} is on, and is not implemented yet (Stage 7b-7e, ADR 0015): "
+                f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0015, ADR 0016): "
                 "it does nothing in this version."
             )
         if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:

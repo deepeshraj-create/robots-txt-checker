@@ -36,6 +36,8 @@ class DiscoveryResult:
     queried_at: datetime
     truncated: bool = False
     unavailable_reason: str | None = None
+    rate_limited: bool = False
+    """The source answered 429. Recorded so discovery can say so (``RATE_LIMITED``)."""
 
     @property
     def available(self) -> bool:

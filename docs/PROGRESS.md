@@ -7,12 +7,11 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 7 in flight — **7a complete** (2026-12-05): variants and discovery from
-  evidence already held. Gate 6 is still awaiting review; the user asked for Stage 7 to start.
-- **Next step:** Stage 7b — Certificate Transparency and the Common Crawl URL index (and passive
-  DNS behind a key) as `HostDiscoverySource` adapters with recorded cassettes. Needs a decision
-  first: whether cassettes may be recorded from live services on this machine (ADR 0015 plan).
-  Then 7c history, 7d diffs and timeline, 7e wiring and Gate 7.
+- **Current stage:** Stage 7 in flight — **7a and 7b complete** (2026-12-05): variants, discovery
+  from evidence already held, and Certificate Transparency plus the Common Crawl index as evidence
+  sources (live-recorded cassettes). Gate 6 is still awaiting review; the user asked for Stage 7.
+- **Next step:** Stage 7c — robots.txt history from the Wayback CDX API and Common Crawl (ADR 0015
+  plan), then 7d diffs and timeline, 7e wiring and Gate 7. Passive DNS stays deferred (no key).
 
 ---
 
@@ -27,7 +26,7 @@ source of truth for where the rebuild stands.
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts) complete; 7b–7e to go |
+| 7 | Discovery + history | 🟡 in flight — 7a (variants, evidence-based hosts) and 7b (CT, Common Crawl index) complete; 7c–7e to go |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
@@ -470,6 +469,38 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 7b — Certificate Transparency and the Common Crawl index (2026-12-05)
+
+Decisions: [ADR 0016](adr/0016-certificate-transparency-and-the-common-crawl-index.md). The user
+chose to record the cassettes from the live services once ("Record live once").
+
+| # | Task | Verified by |
+|---|---|---|
+| 7b.1 | **Evidence client.** `infrastructure/discovery/client.py`: `EvidenceClient` with an exact allow-list (`check_evidence_request`), https only, no redirects, 4 MiB cap, TTL cache, the container's one rate limiter, `Retry-After` on 429. | `uv run pytest tests/integration/test_discovery_sources.py -q` → allow-list (4 allowed, 13 refused shapes), refusal before any request, cache, 429, redirect, oversize |
+| 7b.2 | **Sources.** `CertificateTransparencySource` (crt.sh, confidence 0.7) and `CommonCrawlIndexSource` (newest collection, robots.txt-only filter, confidence 0.75); failures become `unavailable_reason`; an IP is never asked. | same file, replaying `tests/cassettes/discovery/*.json` → **36 passed** in total |
+| 7b.3 | **Cassettes, recorded live.** `tests/live/test_record_discovery_cassettes.py` (`live` marker) recorded crt.sh and Common Crawl answers for `example.com` on 2026-12-05 (attempt 3 of 4 each); the real crt.sh 502 and Common Crawl 504 seen that day are kept as failure cassettes. Headers kept: `content-type`, `retry-after`; no cookie or bearer string present. | `uv run pytest -m live tests/live/test_record_discovery_cassettes.py` (run once, deliberately); the replay tests above |
+| 7b.4 | **Use case.** `DiscoverHosts` asks switched-on sources about input origins only; `discovery_status` is `rate_limited` / `source_unavailable` when nothing was found and a source did not answer, never `no_evidence`. | `test_sources_are_asked_only_when_switched_on`, `test_a_failing_source_makes_nothing_found_say_unavailable`, `test_nothing_found_says_why` (4 cases) |
+| 7b.5 | **Run, report, CLI.** Report `origins[].discovery.sources`; `robots-intel analyse --source ct|cc`; against the loopback fixture both real sources decline to ask about `127.0.0.1` and the run is unaffected. | `test_third_party_sources_are_not_asked_about_an_ip_origin`; `uv run pytest tests/e2e/test_cli_analyse.py -q -k source` |
+| 7b.6 | **Honest switches.** The startup warning now covers only `discovery.passive_dns` and `history.enabled`. `.env.example` documents the CT/CC switches, that they send the domain to a third party, and the three new keys. | `test_an_unbuilt_discovery_or_history_switch_is_warned_about_not_silently_ignored`; `test_env_template.py` |
+
+#### Gate 7b — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2734 passed, 2 skipped, 85 deselected** in 338.21s; **Total coverage: 93.28%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run pytest -m nocrawl -q` | **498 passed, 2 skipped** |
+| `uv run pytest -m browser -q` | **55 passed, 21 skipped** (Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / clean |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 179 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (no API change) |
+
+New modules' coverage: `infrastructure/discovery/client.py` 96%, `sources.py` 86% (the uncovered
+lines are malformed-answer branches: not JSON, not a list, a bad collection list), `discover_hosts.py`
+96%. The no-crawl name scan now exempts the proper name `commoncrawl` (ADR 0016), with the reason
+in the test. The aiosqlite flake (open issue 28) did not recur.
+
 ### Stage 7a — variants and discovery from evidence already held (2026-12-05)
 
 Decisions: [ADR 0015](adr/0015-discovery-from-evidence-and-the-stage-7-plan.md), which also plans
@@ -872,6 +903,12 @@ and has no caller yet.
 | 64 | Discovery is one hop: additional origins are analysed and their evidence is not followed | ADR 0015 §5 |
 | 65 | Non-standard candidates are recorded as resources and never fetched | ADR 0015 §7 |
 | 66 | Run state and CLI exit code are judged on input origins only | ADR 0015 §8 |
+| 67 | Third-party evidence goes through its own `EvidenceClient` with an exact allow-list, not `RobotsOnlyPolicy` | [ADR 0016](adr/0016-certificate-transparency-and-the-common-crawl-index.md) §1 |
+| 68 | The Common Crawl query is robots.txt-only by construction: the allow-list requires the index filter and `fl=url,status` | ADR 0016 §2 |
+| 69 | Sources are asked about the site root of input origins only, never about an IP; off by default | ADR 0016 §3 |
+| 70 | Confidences: Common Crawl 0.75, Certificate Transparency 0.7 | ADR 0016 §4 |
+| 71 | Cassettes recorded live once, with real failure answers kept; constructed MockTransport only for 429, redirect, oversize | ADR 0016 §6 |
+| 72 | Passive DNS deferred: no key, no provider, no guessed API | ADR 0016 §7 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---

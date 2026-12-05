@@ -275,11 +275,26 @@ domain without the Public Suffix List, so hosts under a private suffix such as `
 related to each other and get the higher number. ADR 0015 §3. Resolved only by measuring against
 real discovery results, which Stage 10 may do.
 
-### 2.16d Only evidence already held is used for discovery
+### 2.16d Third-party discovery: two sources, proven against one dated snapshot
 
-Certificate Transparency, passive DNS and the Common Crawl URL index (brief §7.2) are not
-implemented yet; the switches for them exist in `DiscoverySettings` and do nothing. Planned as
-Stage 7b (ADR 0015). History (brief §7.6) is not implemented yet either: Stage 7c–7e.
+Certificate Transparency (crt.sh) and the newest Common Crawl index are implemented (Stage 7b,
+ADR 0016). What is and is not proven:
+
+- The replay tests use cassettes recorded from the live services **once**, on 2026-12-05, for
+  `example.com`. They prove the parsing of those answers, not that the services still answer
+  that way. Re-running `uv run pytest -m live tests/live/test_record_discovery_cassettes.py` is
+  the check; it is not run by default or in CI.
+- Both services were unreliable when measured: crt.sh took ~20 s and sometimes answered 502; the
+  Common Crawl index answered 502/504 repeatedly. In a run this shows as `source_unavailable`,
+  not as an error and never as `no_evidence`. Recording needed three attempts for each.
+- No live run has discovered hosts for a real origin end to end; the end-to-end runs use the
+  loopback fixture, where both sources correctly decline to ask about an IP address.
+- Switching a source on sends the input's site-root domain name to that third party.
+- Only the newest Common Crawl collection is asked, and only for robots.txt captures.
+- `site_root` approximates the registrable domain without the Public Suffix List (ADR 0015 §3),
+  so for some suffixes the query is wider or narrower than the real site.
+- Passive DNS is not implemented: no key and no provider chosen. Its switch is warned about at
+  startup and does nothing. History (brief §7.6) is not implemented yet either: Stage 7c–7e.
 
 ### 2.17 The Camoufox gate is proven without a launch
 

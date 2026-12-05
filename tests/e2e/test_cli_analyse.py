@@ -447,3 +447,20 @@ def test_a_variant_flag_turns_discovery_on_for_that_variant_only(migrated_databa
 def test_an_unknown_variant_is_refused_by_the_parser() -> None:
     with pytest.raises(SystemExit):
         build_parser().parse_args(["analyse", "example.com", "--variant", "subdomains"])
+
+
+def test_a_source_flag_asks_that_source_and_says_why_an_ip_was_not_asked(
+    migrated_database: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Stage 7b. The fixture is 127.0.0.1, so crt.sh is never contacted; the CLI says so."""
+    for server in server_in("discovery"):
+        assert main(["analyse", server.origin, "--source", "ct"]) == EXIT_OK
+        assert server.log.paths == ("/robots.txt", "/robots.txt")
+    out = capsys.readouterr().out
+    assert "source certificate_transparency: 127.0.0.1 is not a domain name" in out
+    assert "common_crawl_index" not in out
+
+
+def test_an_unknown_source_is_refused_by_the_parser() -> None:
+    with pytest.raises(SystemExit):
+        build_parser().parse_args(["analyse", "example.com", "--source", "dns-bruteforce"])

@@ -151,6 +151,17 @@ discovery module; its only host evidence is `archive.js` `archiveHosts`.
 | no variants | scheme, www and default-port variants, each a configured switch, never combined | `domain/origins/discovery.py` `variants_for` |
 | no record of robots.txt files below the root | recorded as `non_standard_candidate` resources when evidence mentions them; never fetched | `domain/origins/discovery.py` `non_standard_candidates` |
 
+### Departures recorded at Stage 7b
+
+[ADR 0016](adr/0016-certificate-transparency-and-the-common-crawl-index.md). The legacy tree has
+no third-party host source (Stage 7a: its only host evidence is `archive.js` `archiveHosts`).
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| no Certificate Transparency | crt.sh asked about the site root, unexpired certificates, names filtered to related hosts (confidence 0.7) | `infrastructure/discovery/sources.py` `CertificateTransparencySource` |
+| no Common Crawl index query | the newest collection, restricted to robots.txt captures by the index's own filter and `fl=url,status` (confidence 0.75) | `infrastructure/discovery/sources.py` `CommonCrawlIndexSource` |
+| — | a separate `EvidenceClient` with its own exact allow-list, no redirects, a byte cap, a TTL cache and the one shared rate limiter | `infrastructure/discovery/client.py` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

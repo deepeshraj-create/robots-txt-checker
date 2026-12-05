@@ -44,6 +44,7 @@ BANNED_IMPORTS: dict[str, str] = {
 ALLOWED_NAME_SUBSTRINGS: tuple[str, ...] = (
     "crawl_delay",
     "crawldelay",
+    "commoncrawl",
 )
 """Robots.txt vocabulary that legitimately contains a banned fragment.
 
@@ -51,6 +52,11 @@ ALLOWED_NAME_SUBSTRINGS: tuple[str, ...] = (
 ``crawl_delays`` are the right names for the code that handles it. These
 substrings are removed from a name before it is checked, so ``crawl_pages`` is
 still caught while ``crawl_delays`` is not.
+
+``commoncrawl`` is the proper name of the archive whose index the brief allows
+(Stage 7b, ADR 0016: ``CommonCrawlIndexSource`` reads robots.txt captures from
+the index and never fetches a page). ``commoncrawl_pages`` would still be
+flagged by a reviewer; ``crawl_pages`` is still caught here.
 
 Short and explicit, like the URL allow-list below: the point of the harness is
 that widening it is a visible edit a reviewer sees, not a regex that quietly

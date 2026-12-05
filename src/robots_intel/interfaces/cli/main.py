@@ -45,6 +45,7 @@ __all__ = ["build_parser", "main"]
 
 EXTRA_ADAPTERS: Final = ("curl_cffi", "playwright", "camoufox")
 VARIANTS: Final = ("http", "www", "port")
+SOURCES: Final = ("ct", "cc")
 """The rungs above plain HTTP, each off unless the configuration enables it."""
 
 EXIT_OK: Final = 0
@@ -136,6 +137,18 @@ def build_parser() -> argparse.ArgumentParser:
             "record hosts named by Sitemap:/Host: lines and redirects, and analyse the root "
             "robots.txt of those at or above the confidence threshold. One hop; nothing else "
             "is requested."
+        ),
+    )
+    analyse.add_argument(
+        "--source",
+        action="append",
+        choices=list(SOURCES),
+        default=None,
+        metavar="NAME",
+        help=(
+            "also ask a third-party evidence source about each input's domain: ct "
+            "(Certificate Transparency, crt.sh) or cc (Common Crawl index, robots.txt records "
+            "only). Repeatable. Implies --discover. The site itself is not contacted."
         ),
     )
     analyse.add_argument(
@@ -322,11 +335,14 @@ def _discovery_options(args: argparse.Namespace, container: Container) -> Discov
     """Configuration, with ``--discover`` and ``--variant`` switching parts on for this run."""
     configured = container.discovery_options()
     variants = set(args.variant or ())
-    if not args.discover and not variants:
+    sources = set(args.source or ())
+    if not args.discover and not variants and not sources:
         return configured
     return replace(
         configured,
         enabled=True,
+        certificate_transparency=configured.certificate_transparency or "ct" in sources,
+        common_crawl_index=configured.common_crawl_index or "cc" in sources,
         scheme_variant=configured.scheme_variant or "http" in variants,
         www_variant=configured.www_variant or "www" in variants,
         default_port_variant=configured.default_port_variant or "port" in variants,
@@ -384,6 +400,9 @@ def _print_discovery(outcome: DiscoveryOutcome | None, stream: TextIO) -> None:
         print(f"      not analysed: {key} - {reason}", file=stream)
     for candidate in outcome.candidates:
         print(f"      candidate, not fetched: {candidate.url}", file=stream)
+    for report in outcome.sources:
+        state = report.unavailable_reason or f"{report.hosts} host(s)"
+        print(f"      source {report.source}: {state}", file=stream)
 
 
 def _print_summary(result: RunResult, *, to_stderr: bool) -> None:

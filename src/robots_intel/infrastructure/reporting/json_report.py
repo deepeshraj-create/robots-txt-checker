@@ -177,6 +177,16 @@ def _discovery(outcome: DiscoveryOutcome) -> dict[str, Any]:
             {"url": candidate.url, "kind": str(candidate.kind), "notes": list(candidate.notes)}
             for candidate in outcome.candidates
         ],
+        "sources": [
+            {
+                "source": str(report.source),
+                "hosts": report.hosts,
+                "truncated": report.truncated,
+                "unavailable_reason": report.unavailable_reason,
+                "rate_limited": report.rate_limited,
+            }
+            for report in outcome.sources
+        ],
     }
 
 

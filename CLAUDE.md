@@ -43,7 +43,14 @@ records the line. Only hosts at or above `discovery.analyse_threshold` are
 analysed, only their root `/robots.txt`, and only **one hop**: an additional
 origin's own evidence is never followed. A robots.txt below the root is
 recorded as a `non_standard_candidate` and never fetched. No subdomain is ever
-guessed or enumerated.
+guessed or brute-forced; every host comes from a named line of evidence.
+
+Third-party evidence (ADR 0016) — crt.sh and the newest Common Crawl index —
+goes through `infrastructure/discovery/client.py` `EvidenceClient` and its
+exact allow-list `check_evidence_request`; the Common Crawl query must carry the
+robots.txt-only filter. Both are off by default, asked only about input origins'
+site roots, never about an IP. Their tests replay `tests/cassettes/discovery/`,
+recorded live once; `tests/live/test_record_discovery_cassettes.py` re-records.
 
 Every adapter passes through the single `RetrievalPolicy` guard. Browser
 adapters route **every** request through interception and `abort()` anything

@@ -20,14 +20,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from robots_intel.application.ports.ip import IpIntelligence
 from robots_intel.application.ports.retrieval import RetrievalAdapter
+from robots_intel.application.ports.sources import HostDiscoverySource
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
-from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions
+from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
 from robots_intel.domain.status import ParserProfile
+from robots_intel.infrastructure.discovery.client import EvidenceClient
+from robots_intel.infrastructure.discovery.sources import (
+    CertificateTransparencySource,
+    CommonCrawlIndexSource,
+)
 from robots_intel.infrastructure.network.ip_intel import (
     HttpIpIntelligence,
     MockIpIntelligence,
@@ -110,6 +116,7 @@ class Container:
     _adapters: list[RetrievalAdapter] = field(default_factory=list, repr=False)
     _ladder: AdapterLadder | None = field(default=None, repr=False)
     _ip_intelligence: IpIntelligence | None = field(default=None, repr=False)
+    _evidence_client: EvidenceClient | None = field(default=None, repr=False)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -275,6 +282,28 @@ class Container:
             clock=self.clock,
             ids=self.ids,
             discovery=self.discovery_options(),
+            discover_hosts=DiscoverHosts(self.discovery_sources()),
+        )
+
+    def evidence_client(self) -> EvidenceClient:
+        """The one client for third-party discovery evidence (Stage 7b, ADR 0016)."""
+        if self._evidence_client is None:
+            discovery = self.settings.discovery
+            self._evidence_client = EvidenceClient(
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+                user_agent=self.settings.retrieval.user_agent,
+                timeout_seconds=discovery.evidence_timeout_seconds,
+                cache_seconds=discovery.evidence_cache_seconds,
+            )
+        return self._evidence_client
+
+    def discovery_sources(self) -> tuple[HostDiscoverySource, ...]:
+        """Both built sources. Which ones a run asks is ``DiscoveryOptions``' decision."""
+        client = self.evidence_client()
+        return (
+            CertificateTransparencySource(client),
+            CommonCrawlIndexSource(client, max_captures=self.settings.discovery.common_crawl_max_captures),
         )
 
     def discovery_options(self) -> DiscoveryOptions:
@@ -287,6 +316,8 @@ class Container:
             default_port_variant=discovery.include_port_variant,
             analyse_threshold=discovery.analyse_threshold,
             max_hosts_per_origin=discovery.max_hosts_per_origin,
+            certificate_transparency=discovery.certificate_transparency,
+            common_crawl_index=discovery.common_crawl_index,
         )
 
     def analysis_options(
@@ -363,6 +394,9 @@ class Container:
         if self._ip_intelligence is not None:
             await self._ip_intelligence.aclose()
             self._ip_intelligence = None
+        if self._evidence_client is not None:
+            await self._evidence_client.aclose()
+            self._evidence_client = None
         await self.engine.dispose()
 
     async def __aenter__(self) -> Self:

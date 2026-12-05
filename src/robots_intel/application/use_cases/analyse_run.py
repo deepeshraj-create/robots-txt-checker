@@ -38,9 +38,9 @@ from robots_intel.application.use_cases.analyse_origin import (
     OriginAnalysis,
 )
 from robots_intel.application.use_cases.discover_hosts import (
+    DiscoverHosts,
     DiscoveryOptions,
     DiscoveryOutcome,
-    discover_from_evidence,
 )
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.status import ResourceKind, RunState
@@ -87,6 +87,8 @@ class AnalyseRun:
     ids: IdGenerator
     discovery: DiscoveryOptions = field(default_factory=DiscoveryOptions)
     """From configuration. A call may pass its own, for a per-run choice."""
+    discover_hosts: DiscoverHosts = field(default_factory=DiscoverHosts)
+    """The third-party sources (Stage 7b); none unless the container wires them."""
 
     async def __call__(
         self,
@@ -113,7 +115,7 @@ class AnalyseRun:
 
         for resource in plan.resources:
             analysis = await self._analyse(resource, options)
-            outcome = discover_from_evidence(analysis, discovery, now=self.clock.now(), already=taken)
+            outcome = await self.discover_hosts(analysis, discovery, now=self.clock.now(), already=taken)
             for extra in outcome.additional:
                 taken.add(extra.origin.key)
                 additional.append(extra)
@@ -123,7 +125,7 @@ class AnalyseRun:
 
         for resource in additional:
             analysis = await self._analyse(resource, options)
-            outcome = discover_from_evidence(analysis, discovery, now=self.clock.now())
+            outcome = await self.discover_hosts(analysis, discovery, now=self.clock.now())
             analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
             origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)

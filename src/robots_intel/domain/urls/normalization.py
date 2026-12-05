@@ -62,6 +62,18 @@ pattern keep its wildcard and its end-anchor through normalisation."""
 _PATH_LITERAL: Final = _UNRESERVED | _SUB_DELIMS | frozenset(":@/")
 _QUERY_LITERAL: Final = _PATH_LITERAL | frozenset("?")
 
+# The matcher's comparison forms (RFC 9309 section 2.2.2 Figure 4, section 2.2.3
+# Figure 6; Stage 8, ADR 0020). A URL cannot contain a wildcard or an anchor, so in
+# a *target* a literal ``*`` or ``$`` is encoded (``%2A``, ``%24``) and a rule that
+# writes ``%2A`` matches it literally. In a query, ``:`` and ``/`` are encoded, as
+# in Figure 4's ``?baz=https%3A%2F%2Ffoo.bar``. A *pattern* is normalised with the
+# same sets except that ``*`` stays a wildcard and a final ``$`` stays the anchor,
+# so a rule and a URL that spell the same octets differently still compare equal.
+_TARGET_PATH_LITERAL: Final = _PATH_LITERAL - frozenset("*$")
+_TARGET_QUERY_LITERAL: Final = _QUERY_LITERAL - frozenset("*$:/")
+_PATTERN_PATH_LITERAL: Final = _PATH_LITERAL - frozenset("$")
+_PATTERN_QUERY_LITERAL: Final = _QUERY_LITERAL - frozenset("$:/")
+
 _FORBIDDEN_HOST_CHARACTERS: Final = frozenset(' \t\n\r\x00#/?@[]\\^|"<>{}`')
 
 _NON_HIERARCHICAL_SCHEMES: Final = frozenset(
@@ -157,11 +169,11 @@ def percent_encoded_target(path: str, query: str) -> str:
     An empty path becomes ``/``: a request for ``https://example.com`` asks for
     the root, and a rule ``Disallow: /`` must match it.
     """
-    normalized = normalize_percent_encoding(path, literal=_PATH_LITERAL) if path else ""
+    normalized = normalize_percent_encoding(path, literal=_TARGET_PATH_LITERAL) if path else ""
     if not normalized.startswith("/"):
         normalized = f"/{normalized}"
     if query:
-        return f"{normalized}?{normalize_percent_encoding(query, literal=_QUERY_LITERAL)}"
+        return f"{normalized}?{normalize_percent_encoding(query, literal=_TARGET_QUERY_LITERAL)}"
     return normalized
 
 
@@ -183,12 +195,18 @@ def normalize_rule_pattern(pattern: str) -> str:
       in a pattern made ``/*?sort=`` into ``/*%3Fsort=``, which matched nothing
       at all.
 
-    ``*`` needs no special handling: it is an RFC 3986 sub-delimiter, so
-    normalisation leaves it alone and the matcher sees it as a wildcard.
+    ``*`` is kept literal, so the matcher sees it as a wildcard; a ``$`` that is
+    not the last character is encoded (``%24``), because only a final ``$`` is
+    an anchor and a target encodes a literal one. The part after the first
+    ``?`` is normalised as a query, as the target's query is (Stage 8).
     """
-    if pattern.endswith("$"):
-        return f"{normalize_percent_encoding(pattern[:-1], literal=_QUERY_LITERAL)}$"
-    return normalize_percent_encoding(pattern, literal=_QUERY_LITERAL)
+    anchored = pattern.endswith("$")
+    body = pattern[:-1] if anchored else pattern
+    path, separator, query = body.partition("?")
+    normalized = normalize_percent_encoding(path, literal=_PATTERN_PATH_LITERAL)
+    if separator:
+        normalized += "?" + normalize_percent_encoding(query, literal=_PATTERN_QUERY_LITERAL)
+    return f"{normalized}$" if anchored else normalized
 
 
 def normalize_percent_encoding(text: str, *, literal: frozenset[str] = _PATH_LITERAL) -> str:

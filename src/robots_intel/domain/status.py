@@ -455,6 +455,7 @@ class WarningCode(StrEnum):
     NON_ASCII_UNENCODED_PATH = "non_ascii_unencoded_path"
     CLOUDFLARE_MANAGED_SECTION = "cloudflare_managed_section"
     PROFILE_DISAGREEMENT = "profile_disagreement"
+    EXTENSION_VALUE_INVALID = "extension_value_invalid"
 
 
 # --------------------------------------------------------------------------- #

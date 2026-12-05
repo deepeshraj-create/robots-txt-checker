@@ -50,7 +50,8 @@ from robots_intel.domain.urls.normalization import normalize_rule_pattern
 
 __all__ = ["PARSER_VERSION", "parse_robots", "parse_robots_text", "split_lines", "to_text"]
 
-PARSER_VERSION: Final = "1.0.0"
+PARSER_VERSION: Final = "1.1.0"
+"""1.1.0 (Stage 8): literal ``*``/``$`` and query ``:``/``/`` encoded per RFC 9309 Figures 4 and 6."""
 """Bumped whenever the parse of the same bytes could differ.
 
 Stored parse results are keyed by ``(raw_sha256, parser_version)``, so a bump

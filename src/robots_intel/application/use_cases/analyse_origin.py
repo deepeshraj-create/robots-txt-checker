@@ -28,6 +28,7 @@ from robots_intel.domain.bots.models import BotCatalogue, BotPolicy
 from robots_intel.domain.bots.policy import assess_bot, profile_disagreement_warning, verdict_without_rules
 from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
+from robots_intel.domain.robots.extensions import ExtensionReport, read_extensions
 from robots_intel.domain.robots.matcher import (
     GroupSelection,
     GroupSource,
@@ -135,6 +136,9 @@ class OriginAnalysis:
 
     bots: tuple[BotPolicy, ...] = field(default_factory=tuple)
     """Every catalogued bot's policy, each under its own profile (Stage 8)."""
+
+    extensions: ExtensionReport | None = None
+    """Clean-param, Content-Usage, Request-rate and Visit-time, read (Stage 8). Never a verdict."""
 
     analysis_warnings: tuple[AnalysisWarning, ...] = field(default_factory=tuple)
     """Warnings from the analysis rather than the parse: dead rules, profile disagreements."""
@@ -264,6 +268,7 @@ def interpret_execution(
     parse = _parse_if_usable(resource, execution)
     agents = tuple(_assess(parse, token, options, policy_status) for token in options.agents)
     rules = analyse_rules(parse, profile=options.profile) if parse is not None else None
+    extensions = read_extensions(parse) if parse is not None else None
     bots = (
         tuple(
             assess_bot(
@@ -289,7 +294,12 @@ def interpret_execution(
         agents=agents,
         rules=rules,
         bots=bots,
-        analysis_warnings=(*(rules.warnings if rules else ()), *((split,) if split else ())),
+        extensions=extensions,
+        analysis_warnings=(
+            *(rules.warnings if rules else ()),
+            *(extensions.warnings if extensions else ()),
+            *((split,) if split else ()),
+        ),
         correlation_id=correlation_id,
         notes=resource.notes,
     )

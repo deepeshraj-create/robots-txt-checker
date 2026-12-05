@@ -288,6 +288,13 @@ def test_the_pairs_table_covers_every_object_in_the_report(report: dict[str, Any
         "origins[].analysis.groups[].crawl_delay_lines[]",
         # Stage 8: catalogue metadata and the per-bot working have no API model yet (Stage 9).
         "bot_catalogue",
+        # Stage 8: extension directives as read; AnalysisOut gains them in Stage 9.
+        "origins[].analysis.extensions",
+        "origins[].analysis.extensions.clean_params[]",
+        "origins[].analysis.extensions.content_usage[]",
+        "origins[].analysis.extensions.content_usage[].preferences[]",
+        "origins[].analysis.extensions.request_rates[]",
+        "origins[].analysis.extensions.visit_times[]",
         "origins[].catalogue_bots[].content_signals",
         "origins[].catalogue_bots[].probe_results[]",
     }

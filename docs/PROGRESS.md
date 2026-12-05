@@ -7,7 +7,23 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 7 **complete** — 7a–7e committed, **Gate 7 passed** (2026-12-05),
+- **Stage 8 — IN PROGRESS, PARKED at a tested checkpoint (2026-12-05).** Committed: 8a per-rule
+  analysis (`03d3ad0`), 8b bot catalogue + per-bot policies + report/CLI (`97fbe61`), 8c official
+  RFC 9309/Google fixtures, reference-matcher and protego-differential properties, two RFC 9309
+  encoding fixes (PARSER_VERSION 1.1.0), extension directives, ADR 0020 (see the 8c commit).
+  Verified at the checkpoint: `pytest tests/unit tests/integration tests/e2e` → 2462 passed
+  (an earlier identical run had 1 failure in `test_metrics_serves_the_prometheus_text_format`,
+  open issue 28, which passed alone and in the re-run); ruff, mypy (208 files), lint-imports,
+  OpenAPI check clean; unit suite 2085 passed after the last change.
+  **NOT done — Gate 8 has NOT been run:** (1) `analyse_rules` is quadratic: measured 0.11 s for
+  500 rules, 1.71 s for 2000, 24.35 s for 5000 (96 KiB) on this host — must be indexed by stem
+  before Gate 8 (plan: index covering rules by stem and by identical pattern; check only stems
+  that are prefixes of each rule's literal prefix); (2) full coverage gate + `domain/robots` ≥ 95%
+  gate, `-m nocrawl`, `-m browser`; (3) PROGRESS Stage 8 section, decisions 90+, LIMITATIONS
+  (catalogue unverified, `covers` incomplete, protego differences, analysis tables deferred to
+  Stage 9, Content-Signal "use" field not implemented); (4) memory update. Stage 9 must not
+  start until Gate 8 passes and Gates 6–8 are reviewed.
+- **Previous stage:** Stage 7 **complete** — 7a–7e committed, **Gate 7 passed** (2026-12-05),
   awaiting review: variants, discovery from evidence already held, Certificate Transparency plus
   the Common Crawl index, robots.txt history from the Wayback Machine and Common Crawl, per-bot
   diffs plus the policy timeline, and history wired into runs, the JSON report, the CLI and the

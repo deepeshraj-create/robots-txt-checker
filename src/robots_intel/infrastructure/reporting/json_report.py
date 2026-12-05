@@ -33,6 +33,7 @@ from robots_intel.application.use_cases.discover_hosts import DiscoveryOutcome
 from robots_intel.application.use_cases.history_changes import HistoryChanges
 from robots_intel.domain.bots.models import BotCatalogue, BotPolicy
 from robots_intel.domain.origins.models import DiscoveredHost
+from robots_intel.domain.robots.extensions import ExtensionReport
 from robots_intel.domain.robots.models import EncodingReport, ParseResult, RobotsRule
 from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
@@ -532,6 +533,35 @@ def _analysis(parse: ParseResult | None, origin: OriginAnalysis | None = None) -
             for warning in (origin.warnings if origin is not None else parse.warnings)
         ],
         "cloudflare_managed_lines": list(parse.cloudflare_managed_lines),
+        "extensions": _extensions(origin.extensions) if origin is not None and origin.extensions else None,
+    }
+
+
+def _extensions(report: ExtensionReport) -> dict[str, Any]:
+    """Extension directives as read (Stage 8). Reported beside the verdicts, never part of them."""
+    return {
+        "clean_params": [
+            {"line": c.line, "params": list(c.params), "path_prefix": c.path_prefix}
+            for c in report.clean_params
+        ],
+        "content_usage": [
+            {
+                "line": u.line,
+                "path": u.path,
+                "preferences": [{"key": k, "value": v} for k, v in u.preferences],
+            }
+            for u in report.content_usage
+        ],
+        "request_rates": [
+            {
+                "line": r.line,
+                "requests": r.requests,
+                "per_seconds": r.per_seconds,
+                "window": list(r.window) if r.window else None,
+            }
+            for r in report.request_rates
+        ],
+        "visit_times": [{"line": t.line, "start": t.start, "end": t.end} for t in report.visit_times],
     }
 
 

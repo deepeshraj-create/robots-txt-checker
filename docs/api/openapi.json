@@ -1826,7 +1826,8 @@
           "excessive_comments",
           "non_ascii_unencoded_path",
           "cloudflare_managed_section",
-          "profile_disagreement"
+          "profile_disagreement",
+          "extension_value_invalid"
         ],
         "title": "WarningCode",
         "type": "string"

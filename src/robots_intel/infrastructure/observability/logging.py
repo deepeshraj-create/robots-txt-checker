@@ -174,11 +174,16 @@ def configure_logging(
         else structlog.dev.ConsoleRenderer(colors=False)
     )
 
-    logging.basicConfig(format="%(message)s", stream=sys.stdout, level=level.upper(), force=True)
+    # stderr, not stdout. Logs are diagnostics, and stdout is where this
+    # program's *output* goes: `robots-intel analyse --output -` promises JSON
+    # and nothing else so the report can be piped into jq, and an e2e test
+    # caught a startup warning landing in front of the document. Container
+    # runtimes collect stderr as readily as stdout, so nothing is lost.
+    logging.basicConfig(format="%(message)s", stream=sys.stderr, level=level.upper(), force=True)
     structlog.configure(
         processors=[*shared, structlog.processors.format_exc_info, renderer],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelNamesMapping()[level.upper()]),
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stdout),
+        logger_factory=structlog.PrintLoggerFactory(file=sys.stderr),
         cache_logger_on_first_use=True,
     )
 

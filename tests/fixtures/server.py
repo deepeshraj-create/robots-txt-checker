@@ -17,6 +17,7 @@ test and fails here.
 from __future__ import annotations
 
 import gzip
+import socketserver
 import threading
 import time
 from collections.abc import Callable
@@ -31,6 +32,9 @@ __all__ = [
     "FixtureServer",
     "RequestLog",
 ]
+
+POLL_INTERVAL_SECONDS: Final = 0.02
+"""How often the serving thread checks whether it has been asked to stop."""
 
 ROBOTS_BODIES: Final[dict[str, bytes]] = {
     "/robots.txt": b"User-agent: *\nDisallow: /admin\nAllow: /admin/public\nSitemap: https://example.test/sitemap.xml\n",
@@ -335,6 +339,25 @@ below is immediately available at the root and cannot be forgotten here.
 """
 
 
+class _Server(ThreadingHTTPServer):
+    """``ThreadingHTTPServer`` without the reverse-DNS lookup at bind time.
+
+    ``HTTPServer.server_bind`` calls ``socket.getfqdn()`` to fill in
+    ``server_name``, which on this Windows host costs about 300 ms per server.
+    Several dozen tests start one, and none reads ``server_name``: the address
+    they use comes from ``server_address``. Measured, not guessed — it was the
+    largest single cost in the integration suite.
+    """
+
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+
 @dataclass
 class FixtureServer:
     """A threaded HTTP server on an ephemeral loopback port."""
@@ -346,7 +369,7 @@ class FixtureServer:
     """An absolute URL the root ``/robots.txt`` redirects to, for chain tests."""
 
     log: RequestLog = field(default_factory=RequestLog)
-    _server: ThreadingHTTPServer | None = field(default=None, repr=False)
+    _server: _Server | None = field(default=None, repr=False)
     _thread: threading.Thread | None = field(default=None, repr=False)
 
     def start(self) -> FixtureServer:
@@ -362,8 +385,15 @@ class FixtureServer:
                 "root_redirect_to": self.root_redirect_to,
             },
         )
-        self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._server = _Server(("127.0.0.1", 0), handler)
+        # poll_interval, not the 0.5 s default: shutdown() blocks until the
+        # serve_forever loop next checks its flag, so the default charged every
+        # test that starts a server half a second on the way out.
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            kwargs={"poll_interval": POLL_INTERVAL_SECONDS},
+            daemon=True,
+        )
         self._thread.start()
         return self
 

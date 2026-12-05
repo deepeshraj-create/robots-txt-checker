@@ -15,13 +15,14 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from robots_intel.config import DatabaseSettings, Settings
+from robots_intel.config import DatabaseSettings, RetrievalSettings, Settings
 from robots_intel.infrastructure.persistence.engine import (
     create_engine,
     create_session_factory,
 )
 from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
+from robots_intel.interfaces.composition import Container, build_container
 from tests.fixtures.server import FixtureServer
 
 START = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
@@ -151,3 +152,41 @@ def fixture_server() -> Iterator[FixtureServer]:
     """
     with FixtureServer() as server:
         yield server
+
+
+@pytest.fixture
+def local_settings(tmp_path: Path) -> Settings:
+    """Settings aimed at a local fixture server.
+
+    ``allow_private_addresses`` is on, which is the entire reason that switch
+    exists: loopback is refused everywhere else, and ``Settings`` warns about it
+    outside a test environment. The rate limit is raised so a test that makes
+    several requests to one host does not spend a second per request proving
+    politeness that ``test_rate_limiting`` proves directly.
+    """
+    return Settings(
+        environment="ci",
+        database=DatabaseSettings(url=f"sqlite+aiosqlite:///{(tmp_path / 'run.db').as_posix()}"),
+        retrieval=RetrievalSettings(
+            allow_private_addresses=True,
+            requests_per_second_per_host=10.0,
+            timeout_seconds=5.0,
+        ),
+    )
+
+
+@pytest.fixture
+async def local_container(local_settings: Settings) -> AsyncIterator[Container]:
+    """A real container — real adapter, real guard, real database.
+
+    Built through ``build_container`` rather than assembled here, so these tests
+    exercise the wiring the CLI and the API actually get. A fixture that built
+    its own graph could pass while the composition root was broken.
+    """
+    container = build_container(local_settings)
+    async with container.engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    try:
+        yield container
+    finally:
+        await container.aclose()

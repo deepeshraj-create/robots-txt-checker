@@ -40,6 +40,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from http.cookiejar import CookieJar
 from typing import Final
 
 import httpx
@@ -116,6 +117,30 @@ _CHALLENGE_BODY_MARKERS: Final[tuple[bytes, ...]] = (
 )
 
 _logger = get_logger(__name__)
+
+
+class _NoCookieJar(CookieJar):
+    """A jar that cannot store a cookie and never sends one.
+
+    ``httpx.AsyncClient(cookies=None)`` does **not** disable cookies: httpx
+    builds an empty jar and goes on extracting ``Set-Cookie`` from every
+    response and replaying it on the next request to that host. An integration
+    test against the challenge fixture caught it doing exactly that — holding
+    ``__cf_bm`` and offering it back — which is cookie replay to pass a
+    challenge, the one thing this system must never do (ADR 0003).
+
+    A ``CookieJar`` rather than an ``httpx.Cookies`` subclass because
+    ``httpx.Cookies.__init__`` *copies* any ``Cookies`` it is given into a
+    fresh plain jar, so a subclass is silently discarded; a bare ``CookieJar``
+    is adopted as-is. Both directions are overridden, since either one alone
+    would still leave half a cookie jar.
+    """
+
+    def extract_cookies(self, response: object, request: object) -> None:
+        """Keep nothing. There is no state to carry between requests."""
+
+    def add_cookie_header(self, request: object) -> None:
+        """Send nothing. Every request is made as an unidentified first visit."""
 
 
 @dataclass(slots=True)
@@ -304,7 +329,13 @@ class HttpRetrievalAdapter:
 
         classification = classify_content(body.content, response.headers.get("content-type"))
         challenge = detect_challenge(_redact(response.headers), body.content)
-        status = _classify(response.status_code, classification, body, challenge=challenge)
+        status = _classify(
+            response.status_code,
+            classification,
+            body,
+            challenge=challenge,
+            redirected=bool(builder.hops),
+        )
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
             retry_after = _retry_after_seconds(response.headers.get("retry-after"))
             if retry_after is not None:
@@ -334,10 +365,7 @@ class HttpRetrievalAdapter:
                 http2=self.http2,
                 timeout=httpx.Timeout(timeout),
                 limits=httpx.Limits(max_connections=20, max_keepalive_connections=5),
-                # No cookie jar at all. A cookie accepted from one response and
-                # replayed on the next is how a challenge gets passed, which
-                # this system does not do (ADR 0003).
-                cookies=None,
+                cookies=_NoCookieJar(),
             )
         return self._client
 
@@ -593,6 +621,7 @@ def _classify(  # noqa: PLR0911 - a flat status map, one return per outcome
     body: RawBody,
     *,
     challenge: str | None,
+    redirected: bool = False,
 ) -> RetrievalStatus:
     """Map one answer onto the retrieval axis.
 
@@ -624,6 +653,12 @@ def _classify(  # noqa: PLR0911 - a flat status map, one return per outcome
         # minimum a truncated body is a success carrying a `truncated` flag:
         # the rules do apply, and the parser warns about the tail.
         return RetrievalStatus.OVERSIZE
+    if redirected:
+        # The file was read, but not from the URL that was asked for. Reported
+        # separately because the distinction is load-bearing: the rules came
+        # from whatever origin the chain ended at, and an analysis that said
+        # plain "success" would attribute another origin's policy to this one.
+        return RetrievalStatus.REDIRECTED_SUCCESS
     return RetrievalStatus.SUCCESS
 
 

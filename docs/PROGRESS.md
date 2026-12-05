@@ -7,12 +7,15 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 4 complete, Gate 4 passed
-- **Next step:** Stage 5a — the thin slice, end to end for one origin: URL → normalise → origin →
-  HTTP adapter → validate → parse → match → persist → JSON report → CLI, with the no-crawl harness
-  asserting at the network level that only `/robots.txt` was requested. Gate: one real origin
-  analysed end to end against the local fixture server; the request log shows exactly one request;
-  coverage gate (85% overall, 95% for `domain/robots`) enforced from here on.
+- **Current stage:** Stage 5a complete, Gate 5a passed
+- **Next step:** Stage 5b — the adapter ladder. `curl_cffi`, Playwright and Camoufox behind the
+  existing `RetrievalAdapter` port, each with `availability()` and `health()`, one fixed documented
+  profile and no rotation (ADR 0003), and — for the browsers — mandatory request interception that
+  `abort()`s everything but the target robots.txt. The orchestrator escalates only on an
+  *inconclusive* result and **stops** on a challenge or an explicit refusal. Gate: every adapter
+  passes the network-level no-crawl harness that Stage 5a built
+  (`tests/nocrawl/test_network_level_scope.py`), with the browser's `aborted_requests` showing what
+  the page would otherwise have fetched; a Camoufox job may skip only with a printed reason.
 
 ---
 
@@ -24,7 +27,7 @@ source of truth for where the rebuild stands.
 | 2 | Audit the existing system | ✅ complete — Gate 2 passed |
 | 3 | Architecture, ADRs, ports as code | ✅ complete — Gate 3 passed, awaiting review |
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
-| 5a | Thin slice | ⬜ not started |
+| 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ⬜ not started |
 | 6 | Master Agent | ⬜ not started |
 | 7 | Discovery + history | ⬜ not started |
@@ -167,15 +170,169 @@ composition root · `c7ade4b` CI and tooling · `2301098` ADR 0007.
 | Types | `uv run mypy --strict src scripts tests migrations` | `no issues found in 77 source files` |
 | Layering | `uv run lint-imports` | `Contracts: 4 kept, 0 broken` |
 | Committed OpenAPI current | `uv run python scripts/export_openapi.py --check` | `docs/api/openapi.json is up to date` |
-| **No-crawl harness passes** | `uv run pytest -m nocrawl -q` | **177 passed**, 311 deselected |
+| **No-crawl harness passes** | `uv run pytest -m nocrawl -q` → **242 passed**, 916 deselected | **177 passed**, 311 deselected |
 | Full suite | `uv run pytest -q --cov` | **488 passed**, coverage **86%** |
 | Migrations on an empty database | `ROBOTS_INTEL__DATABASE__URL=sqlite+aiosqlite:///./var/ci.db uv run alembic upgrade head` | `Running upgrade -> 6aeab3e51def` (with no `var/` present: `engine.py` creates the parent) |
 | **`/healthz` and `/readyz` answer** | `uv run python scripts/smoke_check.py --database-url sqlite+aiosqlite:///./var/ci.db --require-ready` | exit **0** — `/healthz` **200**, `/readyz` **200 ready=true**, `/metrics` **200** (3900 bytes), through the real lifespan |
 
 **Not claimed:** the GitHub Actions workflow has never run. There is no remote. The clean-checkout
 run above is the closest available evidence and is what the table reports. `pytest`'s
-`live`/`browser`/`camoufox` markers were deselected, as they are by default and in CI — **nothing in
-any stage so far has touched the network.**
+`live`/`browser`/`camoufox` markers were deselected, as they are by default and in CI — nothing in
+Stages 0 to 4 touched the network.
+
+> **Correction, Stage 5a.** That last sentence was true when written and is no longer true of the
+> project as a whole. One request to a real origin has since been made — a single
+> `https://1.1.1.1/robots.txt` while establishing which `httpx` response extension carries the peer
+> address. It is in scope (a root robots.txt) but it was not part of a test, so it is recorded in
+> the Stage 5a section below rather than left to be inferred from a sentence that reads as a
+> standing guarantee.
+
+### Stage 5a — the thin slice, end to end (2026-12-05)
+
+One origin, all the way through: URL → normalise → origin → HTTP adapter → validate → parse →
+match → persist → JSON report → CLI. Every row below names the command that verified it.
+
+| # | Task | Verified by |
+|---|---|---|
+| 5a.1 | **URL normalisation in the domain**, hand-written because the domain may not import `urllib`: scheme inference, IDN → punycode with the Unicode form kept for display, userinfo and fragment dropped and recorded, default port collapsed, trailing dot removed, percent-encoding normalised. One regime for analysis and matching (closes AUDIT R-05). | `uv run pytest tests/unit/test_url_normalization.py -q` → **126 passed** |
+| 5a.2 | **Origin derivation.** `origin_from_url` drops everything below the authority; `authoritative_resource` rebuilds the robots URL *from the origin*, so no input path, query or credential can survive into a request. | same file, and `tests/nocrawl/test_network_level_scope.py::test_an_input_naming_a_bait_page_still_only_fetches_robots_txt` |
+| 5a.3 | **Byte decoding.** BOM → strict UTF-8 → declared charset → `charset-normalizer` → latin-1 last resort, with the encoding, confidence, EOL style and any declaration mismatch reported. | `uv run pytest tests/unit/test_robots_parser.py -q` |
+| 5a.4 | **Directive vocabulary.** 15 directive specs with classification and standing, 27 known misspellings, and edit-distance suggestions including adjacent transposition. | same |
+| 5a.5 | **Lossless RFC 9309 parser.** Every line becomes a `RobotsDirective`, its terminator included, so `to_text(parse_robots(raw)) == raw` byte for byte — asserted as a Hypothesis property over generated documents with mixed line endings. | `uv run pytest tests/unit/test_robots_parser.py -q` → **147 passed**, including `test_any_document_round_trips` |
+| 5a.6 | **Group selection and matching.** RFC 9309 §2.2.1 union, §2.2.2 longest-match with Allow winning ties, per-profile fallback tables (Google/Bing/Yandex/1994), and a **linear-time, non-backtracking** glob matcher (closes AUDIT R-01) with an adversarial-pattern time-bound test. | `uv run pytest tests/unit/test_robots_matcher.py -q` → **120 passed** |
+| 5a.7 | **Content validation before parsing.** An HTML soft 404 is `HTML_SOFT_404` and `parseable` is false, because a styled "page not found" served as 200 parses to a file with no rules — indistinguishable from a permissive robots.txt. | `uv run pytest tests/unit/test_content_validation.py -q` → **50 passed** |
+| 5a.8 | **HTTP adapter (httpx).** DNS-pinned (URL host rewritten to the approved IP, real `Host` header, `sni_hostname` extension), SSRF-checked at every hop, redirects driven by hand so the policy sees each one, body capped and streamed, cookie values redacted, no cookie jar. | `uv run pytest tests/integration/test_http_adapter.py -q` → **33 passed** |
+| 5a.9 | **Input planning.** Nothing raises: every row becomes a resource, a rejection with a stable code, or a recorded duplicate. Blank and `#` lines are skipped without a rejection. | `uv run pytest tests/unit/test_input_planning.py -q` → **42 passed** |
+| 5a.10 | **Use cases.** `AnalyseOrigin` with `interpret_execution` as a free function, so stored evidence can be reinterpreted — new parser version, new probe path, different profile — without an adapter, a clock or a refetch. `AnalyseRun` opens the run, stores one origin per transaction, and closes it with a state that is `COMPLETED` only when every origin's rules were actually read. | `uv run pytest tests/integration/test_analyse_run.py -q` → **20 passed** |
+| 5a.11 | **JSON report.** Every status axis separate, every bot verdict carried next to its policy status, `analysis: null` when no rules were read, and the limits note on every origin. Field names pinned against `interfaces/api/schemas.py` by a test, since the layering rule forbids importing them. | `uv run pytest tests/unit/test_json_report.py -q` → **47 passed** |
+| 5a.12 | **CLI.** `robots-intel analyse` and `version`, argparse (no new dependency), report to a file or to stdout, and an exit code that is the honest answer: 0 only when every origin's rules were read. | `uv run pytest tests/e2e -q` → **20 passed** |
+| 5a.13 | **Network-level no-crawl harness.** The real container, the real adapter, a real socket, against a server serving 13 pieces of bait that all answer 200. The assertion is the server's own request log. Covers all 17 root failure modes, cross-origin redirects, a multi-origin run, and bait paths used as *probe* paths. | `uv run pytest -m nocrawl -q` |
+| 5a.14 | **Coverage gate enforced**, in `pyproject.toml`, `tasks.ps1` and `.github/workflows/ci.yml`: 85% overall and a separate stricter 95% gate on `domain/robots`. | gate table below; proven to bite by `uv run coverage report --include="*/domain/robots/*" --fail-under=99` → exit **2** |
+
+#### Defects this stage found in code already committed
+
+Each was found by a test written against documented behaviour, not by reading the code, and each is
+a bug a reader would not have guessed was there.
+
+1. **The SSRF guard refused the fixture server's ephemeral port**, so the slice could not be tested
+   end to end against it at all. Fixed by `UNPRIVILEGED_PORT_FLOOR = 1024`, widened **only** while
+   `allow_private_addresses` is set; privileged ports are still restricted to the four
+   (ADR 0008 §6).
+2. **A declared `iso-8859-1` overrode genuine UTF-8**, producing mojibake with *no* mismatch
+   reported — a single-byte charset decodes any byte sequence, so it can never raise. The decode
+   order now tries strict UTF-8 first (ADR 0008 §4).
+3. **`httpx` kept and would have replayed the challenge cookie.** `AsyncClient(cookies=None)` does
+   not disable cookies: httpx builds an empty jar and goes on extracting `Set-Cookie` and sending
+   it back. The adapter held `__cf_bm` from the challenge fixture and offered it on the next
+   request, which is cookie replay to pass a challenge. Fixed with a `CookieJar` subclass whose
+   `extract_cookies` and `add_cookie_header` do nothing — a subclass of `httpx.Cookies` would not
+   have worked, because `Cookies.__init__` copies any `Cookies` it is given into a fresh plain jar.
+4. **Structured logs went to stdout**, so `analyse --output -` emitted a startup warning in front
+   of the JSON document and could not be piped into `jq`. Logs now go to stderr.
+5. **A successful fetch after a redirect reported `SUCCESS`, not `REDIRECTED_SUCCESS`**, losing the
+   fact that the rules came from a different origin than the one asked about.
+6. **`Disallow: /*?sort=` matched nothing**: the pattern's `?` was percent-encoded while the target
+   kept a literal `?` at the path/query join — the same two-regimes defect as AUDIT R-05, in new
+   code. Fixed by `normalize_rule_pattern` in the one normalisation module (ADR 0008 §1).
+7. **An email address and a bare dotless label were both accepted as origins.** A pasted
+   spreadsheet column therefore analysed its contacts' mail domains and its own `Domain` heading
+   row. Both are now rejected, each with its own code, so a report can say "14 rows look like email
+   addresses" instead of showing 14 generic failures.
+8. **`https://.` was accepted** as an origin. The DNS root is not an origin, and the guard would
+   have handed `https://./robots.txt` to an adapter.
+9. **A browser User-Agent string in a `User-agent:` line was not flagged**, because only the part
+   before the `/` was checked.
+10. **The fixture server's failure modes were unreachable end to end.** They live at paths this
+    system may never request, so every end-to-end failure test was really testing the scope guard.
+    Fixed by `root_mode` / `root_redirect_to`, which switch the *root* `/robots.txt` to any failure
+    route, with `ROOT_MODES` derived from the route table so a new route cannot be forgotten.
+
+#### Live network access this stage
+
+**One request to a real origin was made:** `https://1.1.1.1/robots.txt`, from an interactive probe
+while establishing which `httpx` response extension carries the peer address (needed for the
+DNS-pinning verification in 5a.8). It is in scope — a root robots.txt — but it was not part of a
+test, no `live`-marked test exists yet, and nothing in this repository is derived from it. Recorded
+because the alternative is a reader inferring from the Stage 4 note that the network has never been
+touched.
+
+#### Gate 5a report
+
+All commands run on 2026-12-05 in this working tree, from the repository root.
+
+| Gate requirement | Command | Result |
+|---|---|---|
+| Lint | `uv run ruff check .` | `All checks passed!` |
+| Formatting | `uv run ruff format --check .` | `119 files already formatted` |
+| Types | `uv run mypy --strict src tests scripts migrations` | `no issues found in 102 source files` |
+| Layering | `uv run lint-imports` | `Contracts: 4 kept, 0 broken` |
+| Committed OpenAPI current | `uv run python scripts/export_openapi.py --check` | `docs/api/openapi.json is up to date` |
+| **No-crawl harness passes** | `uv run pytest -m nocrawl -q` | **242 passed**, 916 deselected |
+| Full suite | `uv run pytest -q --cov --cov-report=term-missing --cov-fail-under=85` | **1158 passed** in 224.6 s |
+| **Coverage gate, overall ≥ 85%** | same command | `Required test coverage of 85% reached. Total coverage: 90.54%` |
+| **Coverage gate, `domain/robots` ≥ 95%** | `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | **97.70%**, exit 0 |
+| The stricter gate actually bites | `uv run coverage report --include="*/domain/robots/*" --fail-under=99` | exit **2**, `Coverage failure: total of 98 is less than fail-under=99` |
+| Migrations on an empty database | `ROBOTS_INTEL__DATABASE__URL=sqlite+aiosqlite:///./var/gate5a.db uv run alembic upgrade head` | `Running upgrade -> 6aeab3e51def, initial schema` |
+| `/healthz`, `/readyz`, `/metrics` answer | `uv run python scripts/smoke_check.py --database-url sqlite+aiosqlite:///./var/gate5a.db --require-ready` | exit **0** — 200, 200 `ready=true`, 200 (3900 bytes) |
+
+Suite breakdown: 745 unit, 151 integration, 20 e2e, 242 no-crawl.
+
+#### Gate 5a: one origin analysed end to end, with the request log
+
+The gate asks for one origin analysed end to end against the local fixture server, with the request
+log showing exactly one request. Run through the real CLI, with a *product URL* as the input and
+three probe paths, against a server also serving 13 bait pages that all answer 200:
+
+```
+$ robots-intel analyse http://127.0.0.1:61150/products/42?page=3     --agent "*" --agent Googlebot --path / --path /admin --path /admin/public     --output var/gate5a_report.json
+
+run run_01M91W7VN8DKT08YJ4C1968WGD: 1 origin(s)
+  http://127.0.0.1:61150: success -> rules_apply [*=partially_blocked, Googlebot=partially_blocked]
+      info sitemap_cross_host (line 4): The sitemap is on example.test, not 127.0.0.1. That is
+      allowed, and it means the other host must authorise the URLs it lists.
+1 of 1 origin(s) had their rules read; state completed
+
+exit code:   0
+request log: ('/robots.txt',)
+bait hits:   ()
+```
+
+Nine things in that one run, each of which would be a defect if it were otherwise:
+
+1. **One request, and it was `/robots.txt`.** The log is the fixture server's own, not a mock.
+2. **No bait was touched**, though all 13 bait paths answer 200 and the input named one of them.
+3. **The product path was dropped and said out loud** — the report's `notes` carry
+   `"the input named /products/42?page=3; only /robots.txt is requested"`.
+4. **The probe paths were matched, not requested.** `/admin` is blocked, `/admin/public` allowed —
+   the longest match wins and `Allow` wins the tie (RFC 9309 §2.2.2).
+5. **Four status axes, separate.** `retrieval_status: success`, `policy_status: rules_apply`,
+   `content_validity: valid_robots`, and a per-bot `verdict`.
+6. **Each verdict travels with its policy status**, so `partially_blocked` cannot be read without
+   knowing a file was actually read.
+7. **The sitemap was reported and not fetched** — `"fetched": false` in the record, and
+   `/sitemap.xml` absent from the request log.
+8. **`group_source: wildcard`** for both agents: the file names neither, so the `*` group applied,
+   and `named_in_file` is false rather than quietly true.
+9. **The limits note is on the origin**, saying that robots.txt is the site owner's published
+   policy and not any bot-protection service's detection decision.
+
+Report written: `var/gate5a_report.json`, 8,875 bytes.
+
+**Not claimed.** No live origin has been analysed (`docs/LIMITATIONS.md` §2.1). GitHub Actions has
+still never run; there is no remote (open issue 12). `live`, `browser` and `camoufox` tests were
+deselected, as they are by default and in CI. The one real request this stage made is recorded
+above under "Live network access this stage".
+
+#### What this stage deliberately did not do
+
+- **No concurrency.** One origin at a time. Correctness first; the job queue and the adapter ladder
+  go on top of a path that is already right.
+- **No second adapter.** `curl_cffi`, Playwright and Camoufox are Stage 5b.
+- **No parse-time group merging.** The parse stays lossless; the §2.2.1 union happens in
+  `select_group` (ADR 0008 §3).
+- **No API projection of the new evidence.** The TLS summary, the body digest and the content
+  validation are in the report file and not yet in `schemas.py`; the divergence is pinned by a test
+  and recorded in `docs/LIMITATIONS.md` §2.4.
 
 ---
 
@@ -194,6 +351,16 @@ any stage so far has touched the network.**
 | 10 | Evidence is content-addressed and immutable; the `AdapterExecution` document is authoritative and the scalar columns plus `redirect_hops` rows are a same-transaction projection | [ADR 0007](adr/0007-evidence-storage-and-projections.md) |
 | 11 | No Makefile. `tasks.ps1` is the single task runner, pure ASCII because Windows PowerShell 5.1 reads a BOM-less script as ANSI | `docs/WINDOWS.md`, this file |
 | 12 | Metrics labels come only from closed vocabularies (enum members, adapter names, job types). A host, URL or origin id is never a label; per-origin detail lives in the evidence store | `tests/unit/test_metrics.py`, this file |
+| 13 | One percent-encoding regime for analysis and matching, in `domain/urls/normalization.py` only (closes AUDIT R-05) | [ADR 0008](adr/0008-robots-slice-decisions.md) §1 |
+| 14 | 401/403/407/429/451 give `UNKNOWN`, not `FULL_ALLOW`: RFC 9309 §2.3.1.3's "may" is narrowed, because a refusal is not evidence that there are no rules | [ADR 0008](adr/0008-robots-slice-decisions.md) §2, `docs/LIMITATIONS.md` §1.1 |
+| 15 | Duplicate groups are not merged at parse time; the §2.2.1 union happens in `select_group`, so the parse stays lossless | [ADR 0008](adr/0008-robots-slice-decisions.md) §3 |
+| 16 | Strict UTF-8 is tried before the declared charset, because a single-byte charset decodes anything and so can never report a mismatch | [ADR 0008](adr/0008-robots-slice-decisions.md) §4 |
+| 17 | `charset-normalizer` may be imported by the domain: encoding detection is a pure function of bytes, and the layering rule is about side effects, not about third-party code | [ADR 0008](adr/0008-robots-slice-decisions.md) §5 |
+| 18 | `UNPRIVILEGED_PORT_FLOOR = 1024`, honoured only while `allow_private_addresses` is set; privileged ports stay restricted to 80/443/8080/8443 in both modes | [ADR 0008](adr/0008-robots-slice-decisions.md) §6 |
+| 19 | `HostResolutionError`, a subclass of `SsrfBlockedError` with its own code, so "this name does not exist" is not reported as "we refused to reach it" | [ADR 0008](adr/0008-robots-slice-decisions.md) §7 |
+| 20 | Structured logs go to **stderr**, not stdout: stdout carries this program's output, and `analyse --output -` must be pipeable into `jq` | `tests/e2e/test_cli_analyse.py::test_the_report_on_stdout_is_json_and_nothing_else` |
+| 21 | The CLI exit code is the honest answer, not "did the program run": 0 only when every origin's rules were read, so a 404 (`full_allow`, rules not read) exits 1 | `tests/e2e/test_cli_analyse.py`, this file |
+| 22 | `docs/LIMITATIONS.md` created. Every unproven claim and deliberate narrowing lives there, and an entry leaves only when a recorded command proves the thing | `docs/LIMITATIONS.md` |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -235,10 +402,10 @@ any stage so far has touched the network.**
 10. **`scripts/` is now a package** (`scripts/__init__.py`), because the Stage 3 contract test
    imports `scripts.export_openapi` and mypy otherwise resolves the file under two module names.
    The scripts still run directly.
-11. **Coverage is 86% and not gated yet.** Measured on the Stage 4 clean-checkout run
-   (`uv run pytest -q --cov`), up from 49% at Gate 3. The gate — 85% overall and 95% for
-   `domain/robots` — is enforced from Stage 5a. `domain/robots` has no behaviour yet, so the 95%
-   figure is not yet meaningful. Do not relax either threshold; add tests.
+11. ~~Coverage is 86% and not gated yet.~~ **Resolved at Gate 5a.** Both gates are enforced in
+   `pyproject.toml`, `tasks.ps1` and `.github/workflows/ci.yml`: 85% overall and a separate 95%
+   gate on `domain/robots`. See the Gate 5a table for the measured figures. Do not relax either
+   threshold; add tests.
 12. **The CI workflow has never run.** There is no git remote. `.github/workflows/ci.yml` is
    written and every command in it was run locally on a clean `git clone` (Gate 4 above), but
    GitHub Actions itself has executed nothing. Resolve by adding a remote and pushing.
@@ -249,6 +416,32 @@ any stage so far has touched the network.**
    every round and is unchanged. Seen once in roughly 20 full-suite runs; not reproduced in 20
    isolated runs or 17 subsequent full-suite runs, and the error text was not captured, so the
    failing assertion was not identified with certainty.
+
+14. **Three modules are at 0% coverage** — `application/ports/sources.py`,
+   `domain/bots/models.py` and `domain/diagnostics/models.py`. They are declarations for Stages 6
+   and 7 that nothing imports yet, so the figure is accurate rather than a gap in testing. They
+   will be covered by the stages that use them; until then they hold the overall percentage down,
+   which is the honest direction for it to be wrong in.
+
+15. **The API schema does not project the new evidence.** `AttemptOut` has no fields for the TLS
+   session, the body digest or the content validation, all of which the JSON report carries. The
+   divergence is pinned by `tests/unit/test_json_report.py` — which lists every report field the
+   schema does not define, with a reason, and fails if a *shared* name changes on either side — and
+   recorded in `docs/LIMITATIONS.md` §2.4. Resolve in Stage 6 or 9, with the OpenAPI regenerated.
+
+16. **`GroupOut.crawl_delay` is singular; the report's is a list.** A group may carry more than one
+   `Crawl-delay` line, so the report has `crawl_delay_lines` (line number and value for each) while
+   the API projects one value. Named differently on purpose, since one spelling for two meanings is
+   how the two documents would drift. The projection rule — which line wins — is Stage 8's to
+   decide and is not implemented.
+
+17. **The integration suite spends most of its time on fixture-server setup.** Two measured fixes
+   went in at Stage 5a: the serving thread's `poll_interval` dropped from the 0.5 s default, since
+   `shutdown()` blocks until the loop next checks its flag (27 s → 12 s for
+   `tests/integration/test_http_adapter.py`), and `HTTPServer.server_bind`'s `socket.getfqdn()`
+   call was removed, which on this Windows host costs about 300 ms per server. What remains is
+   about 0.25 s per test for a fresh `httpx` client and connection. A session-scoped adapter would
+   remove it but needs a session-scoped event loop; not worth the configuration yet.
 
 ---
 

@@ -87,6 +87,9 @@ switch ($Task.ToLowerInvariant()) {
         Invoke-Step 'pytest --cov' {
             uv run pytest --cov --cov-report=term-missing --cov-fail-under=85 @Rest
         }
+        Invoke-Step 'coverage gate: domain/robots >= 95%' {
+            uv run coverage report --include="*/domain/robots/*" --fail-under=95
+        }
     }
 
     'openapi' { Invoke-Step 'export_openapi' { uv run python scripts/export_openapi.py } }

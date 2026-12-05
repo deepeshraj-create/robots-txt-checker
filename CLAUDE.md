@@ -117,7 +117,8 @@ uv run ruff format --check .               # formatting
 uv run lint-imports                        # layering contracts
 uv run pytest                              # tests (live/browser/camoufox deselected)
 uv run pytest -m nocrawl                   # the scope harness alone
-uv run pytest --cov --cov-fail-under=85    # coverage gate
+uv run pytest --cov --cov-fail-under=85    # coverage gate, overall
+uv run coverage report --include="*/domain/robots/*" --fail-under=95   # and for the parser
 uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
 uv run alembic upgrade head                # migrations
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
@@ -154,9 +155,11 @@ contains spaces, and Windows long paths need the `\\?\` prefix (see
 
 - `mypy --strict`, `ruff check`, `ruff format --check`, `lint-imports` all clean
 - tests pass, including `tests/nocrawl/`
-- coverage ≥ 85% overall, ≥ 95% for `domain/robots` — enforced from Stage 5a, the first
-  stage with behaviour to cover; before that the figure is reported, not gated
+- coverage ≥ 85% overall, ≥ 95% for `domain/robots` — both enforced since Stage 5a, in
+  `pyproject.toml`, `tasks.ps1` and CI. Two commands, because coverage has one
+  `fail_under`; the second is a `--include` of that package alone
 - no new environment read outside `config.py`
 - no new dependency without an ADR
 - `docs/PROGRESS.md` updated, OpenAPI regenerated if the API changed
-- `docs/LIMITATIONS.md` updated if the change leaves something unproven
+- `docs/LIMITATIONS.md` updated if the change leaves something unproven. An entry leaves
+  that file only when a command recorded in `docs/PROGRESS.md` proves the thing

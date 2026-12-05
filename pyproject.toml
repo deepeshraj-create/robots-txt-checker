@@ -164,6 +164,13 @@ source = ["src/robots_intel"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+fail_under = 85
+# Enforced from Stage 5a, the first stage with behaviour to cover. The second,
+# stricter gate is on `domain/robots` alone and is a separate command, because
+# coverage has one fail_under and the package that decides whether a crawler is
+# allowed somewhere deserves a higher bar than the average of the tree:
+#   uv run coverage report --include="*/domain/robots/*" --fail-under=95
+# Do not lower either number. Add tests.
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",

@@ -8,7 +8,7 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 5a, 2026-12-05.
+Last updated: Stage 5b, 2026-12-05.
 
 ---
 
@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 5a)
+## 2. Not yet proven (Stage 5b)
 
 ### 2.1 No live origin has been analysed
 
@@ -73,20 +73,79 @@ the numbers recorded as measured.
 ### 2.2 The CI workflow has never executed
 
 `.github/workflows/ci.yml` is written and every command in it has been run
-locally on a clean clone. There is no git remote, so GitHub Actions has run
-nothing. Open issue 12 in `docs/PROGRESS.md`.
+locally. There is no git remote, so GitHub Actions has run nothing. Open issue
+12 in `docs/PROGRESS.md`.
 
-### 2.3 Only the HTTP adapter exists
+Two caveats specific to the Stage 5b jobs. `Scope harness (Chromium)` installs
+Chromium with `playwright install --with-deps`, which has only ever been run
+on Windows here, not on the `ubuntu-latest` image the job names. And
+`Scope harness (Camoufox)` has only been observed skipping: the one host it has
+run on cannot launch Camoufox at all (§2.3), so whether that job can go green
+anywhere is itself unproven.
 
-`curl_cffi`, Playwright and Camoufox are specified, have ports and config
-switches, and are not implemented. Any statement about what a browser adapter
-achieves is currently a specification, not a result. The no-crawl requirement
-for browsers — intercept every request and `abort()` anything that is not the
-target — is asserted today only at the policy level
-(`tests/nocrawl/test_retrieval_policy.py::test_a_browser_may_not_load_any_sub_resource`),
-because there is no browser to assert it against.
+### 2.3 Camoufox is implemented and has never launched
 
-### 2.4 The API does not project all of the evidence
+All four rungs exist as of Stage 5b, and three of them are proven against a
+real server: `pytest -m "nocrawl and browser"` runs the scope harness with a
+real Chromium (20 passed), and httpx and curl_cffi run in the default suite.
+Camoufox is the exception.
+
+On this development host Camoufox will not start, and the cause is external
+and proven. `camoufox.exe -version` exits with errno `-4094`; through a shell
+it reports that the side-by-side configuration is incorrect; the Windows
+Application log names it — `Dependent Assembly mozglue, language="*",
+type="win32", version="1.0.0.0" could not be found`. Not a corrupt download:
+three builds, including one freshly fetched and paired to the installed
+Playwright, fail identically. Not the environment block: it fails with a
+minimal one. Three manifest repairs failed and every file they added was
+removed again.
+
+So the Camoufox rung's evidence is unit-level only. It is never reported as
+working: `availability()` says installed, `health()` prints the launch error
+verbatim, `robots-intel adapters` prints `WILL NOT LAUNCH` with that error,
+and all 27 `-m camoufox` tests skip with it. The CI job may skip and runs with
+`-rs`, so a run where Camoufox did nothing says so rather than showing a green
+tick that means nothing. This entry leaves the file when a real Camoufox
+launch is recorded in `docs/PROGRESS.md`.
+
+### 2.4 Playwright is proven on Chromium only
+
+`ChromiumEngine` takes a `browser_name`, and only `chromium` is installed and
+exercised here. Firefox and WebKit are a parameter away and are untested, so
+nothing should be assumed about their interception behaviour — the
+`route.continue_()` redirect leak that shaped this adapter (ADR 0009 §4) was a
+Chromium measurement, and the other engines have not been checked for it.
+
+### 2.5 The browser rungs cannot measure what the other two can
+
+Three gaps, all consequences of fetching through Playwright's own network
+stack rather than ours (ADR 0009 §5):
+
+- **No DNS pin.** Chromium has no equivalent of `CURLOPT_RESOLVE`. The SSRF
+  guard approves the host before the request and cannot verify afterwards
+  which address was reached, so a DNS answer that changes in between is not
+  caught on this rung. The httpx and curl_cffi rungs verify the peer address
+  after the fact and do catch it.
+- **No TLS evidence.** `route.fetch` exposes no handshake detail, so the
+  browser rungs report `tls=None` where the other two report a session
+  summary.
+- **A post-hoc byte cap.** `route.fetch` gives no streaming hook, so the body
+  is read whole and then capped, rather than capped while reading. An oversize
+  robots.txt is still classified `OVERSIZE`, but the bytes crossed the wire
+  first.
+
+Two tests assert these absences rather than let a future reader assume them
+away (`tests/integration/test_browser_adapter.py`).
+
+### 2.6 The `ladder` report block has no API counterpart
+
+The JSON report carries a `ladder` block — `escalated`, `stop_reason`, each
+attempt with its adapter, profile, status and `aborted_requests`, and the
+skipped rungs with their reasons. `interfaces/api/schemas.py` does not project
+it, so an API consumer cannot see the escalation trail. Listed with the rest of
+that divergence in §2.7 and pinned by `tests/unit/test_json_report.py`.
+
+### 2.7 The API does not project all of the evidence
 
 The JSON report carries the TLS session summary, the raw body's size and
 digest, the content validation and the per-hop `policy_checked` /
@@ -97,14 +156,14 @@ divergence is pinned rather than left to drift:
 define, with a reason, and fails if a *shared* field name changes on either
 side.
 
-### 2.5 Performance is unmeasured
+### 2.8 Performance is unmeasured
 
 The targets — 1,000 origins in under five minutes, peak RSS under 500 MB — have
 not been measured. Stage 5a analyses origins one at a time by design; there is
 no concurrency, no job-queue-driven run and no benchmark harness yet. No figure
 is claimed.
 
-### 2.6 One known flaky test
+### 2.9 One known flaky test
 
 `test_concurrent_workers_never_share_a_job` failed once in roughly twenty
 full-suite runs before being reworked to claim in rounds. The invariant that
@@ -138,7 +197,19 @@ test environment and warns about at startup. In production the allowed ports
 are 80, 443, 8080 and 8443. See
 [ADR 0008](adr/0008-robots-slice-decisions.md) §6.
 
-### 3.4 Discovery and history are off by default
+### 3.4 A rendered challenge interstitial is not escalated to a browser
+
+The ladder escalates only on `TIMEOUT`, `CONNECTION_FAILURE` and
+`TLS_FAILURE`. `INVALID_CONTENT` is deliberately not in that set, and unlike
+the other exclusions this one is a gap rather than a principle: a
+JavaScript-rendered interstitial served with status 200 classifies as
+`HTML_SOFT_404`, and a browser rung could in principle render it into
+something readable. It is not escalated because the browser adapter classifies
+the bytes it fetched, before any render, so the escalation would spend a
+browser launch to reach the same classification. Closing it properly means
+rendering and re-classifying, which is Stage 7 work. ADR 0009 §1.
+
+### 3.5 Discovery and history are off by default
 
 crt.sh, passive DNS, Wayback CDX and the Common Crawl index are rate-limited,
 flaky, or need keys. They are disabled by default, are never called in CI, and

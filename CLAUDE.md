@@ -58,6 +58,16 @@ for that origin and records the classification. It does not escalate to get
 around a refusal. This system will look *less* successful than the legacy one on
 protected origins. That is correct behaviour, not a regression.
 
+The rule is one pure predicate in the domain, `may_escalate` in
+`domain/status.py`: escalate on `TIMEOUT`, `CONNECTION_FAILURE` and
+`TLS_FAILURE` only — the cases where the server gave no answer at all — and
+stop on `CHALLENGE_DETECTED`, `ACCESS_DENIED` and `RATE_LIMITED`. No setting
+turns it off, and `tests/unit/test_escalation.py` fails if the two sets ever
+overlap. An escalation ladder is structurally a retry loop that tries harder
+when a server says no; which "no" it escalates past is the whole difference.
+`AdapterLadder` (`application/use_cases/retrieve_robots.py`) is the only caller.
+See [ADR 0009](docs/adr/0009-adapter-ladder-and-browser-leash.md).
+
 Politeness: ≤ 1 request/second per host by default, `Retry-After` honoured, one
 rate limiter owned by the orchestrator (the legacy system had two — AUDIT R-13).
 
@@ -117,17 +127,23 @@ uv run ruff format --check .               # formatting
 uv run lint-imports                        # layering contracts
 uv run pytest                              # tests (live/browser/camoufox deselected)
 uv run pytest -m nocrawl                   # the scope harness alone
+uv run pytest -m "nocrawl and browser"     # the scope harness with a real Chromium
+uv run pytest -m "nocrawl and camoufox" -rs    # ...and with Camoufox; may skip, never silently
 uv run pytest --cov --cov-fail-under=85    # coverage gate, overall
 uv run coverage report --include="*/domain/robots/*" --fail-under=95   # and for the parser
 uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
 uv run alembic upgrade head                # migrations
+uv run robots-intel adapters               # which rungs are usable here, and which will not launch
+uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
 ```
 
 Markers: `live` (real network), `browser`, `camoufox`, `nocrawl`, `slow`.
 `live`, `browser` and `camoufox` are **not** run by default and never in the
-default CI job. `filterwarnings = ["error"]`, so a `DeprecationWarning` fails
-the suite.
+default CI job — enforced by `pytest_collection_modifyitems` in
+`tests/conftest.py`, which deselects them unless the `-m` expression names
+them. They have their own CI jobs. `filterwarnings = ["error"]`, so a
+`DeprecationWarning` fails the suite.
 
 Paths: use `pathlib` always. Never hard-code a separator. The project path
 contains spaces, and Windows long paths need the `\\?\` prefix (see

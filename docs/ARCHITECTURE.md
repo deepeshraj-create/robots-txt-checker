@@ -219,6 +219,27 @@ excluded DNS failures, private addresses, redirect limits and cancellations; tha
 Escalating past a refusal would be circumvention, so it is structurally impossible: the orchestrator
 reads the `RetrievalStatus` and the three refusal values have no outgoing edge to another adapter.
 
+**As implemented (Stage 5b).** `may_escalate` in `domain/status.py` is the whole rule, a pure
+predicate over two disjoint frozen sets:
+
+| | Statuses | Why |
+|---|---|---|
+| Escalates | `TIMEOUT`, `CONNECTION_FAILURE`, `TLS_FAILURE` | the server gave no answer at all |
+| Stops | `CHALLENGE_DETECTED`, `ACCESS_DENIED`, `RATE_LIMITED` | a refusal; escalating past it is circumvention |
+| Neither | everything else | nothing a different client would change |
+
+Three statuses in that last row deserve naming, because the diagram above implies two of them
+escalate. `DNS_FAILURE` does not: every rung uses the same resolver, so the second attempt asks the
+same question of the same server. `SERVER_ERROR` does not: a 500 is an answer, and a different
+client gets the same reply from the same application. And `INVALID_CONTENT` does not, which is the
+one place this narrows the design above — a JS-rendered interstitial served as 200 is a
+"JS-only response that is not a challenge", and the diagram would escalate it. It is not escalated
+because the browser adapter classifies the bytes it *fetched*, before any render, so the escalation
+would spend a browser launch to arrive at the same classification. Closing that properly means
+rendering and re-classifying, which is Stage 7's. Recorded as a gap in `docs/LIMITATIONS.md` §3.4
+and [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §1, not as a decision to live with
+forever.
+
 ### 4.3 Re-analysis without refetching
 
 `RawDocument` is immutable and content-addressed by SHA-256. `ParseResult` records the parser
@@ -228,8 +249,10 @@ access at all. This is what makes a parser fix safely re-appliable to historical
 ### 4.4 Audit trail
 
 Every record carries `run_id`, `origin_id`, `attempt_id` and a `correlation_id`, so one URL can be
-traced input → discovery → retrieval → diagnostics → parse → report. The CLI exposes this as
-`robots-intel trace <url>`.
+traced input → discovery → retrieval → diagnostics → parse → report. The CLI is to expose this as
+`robots-intel trace <url>`; as of Stage 5b it does not — the subcommands are `analyse`, `version`
+and `adapters`. The ids are all recorded, so the command is a projection away, and it belongs with
+the Stage 9 application work.
 
 ## 5. The status taxonomy
 
@@ -347,6 +370,16 @@ Raw evidence is immutable and content-addressed. A browser adapter must route ev
 interception and **abort** anything that is not the target robots.txt — favicons, sub-resources and
 preconnects included. The legacy Edge adapter already did this (`subresourceGuard: () => false` plus
 a blank placeholder page, AUDIT.md §6.7); the pattern carries over to Playwright and Camoufox.
+
+**As implemented (Stage 5b).** One `BrowserRetrievalAdapter` serves both browser rungs behind a
+`BrowserEngine` port, so the interception has exactly one implementation.
+`context.route("**/*", …)` is installed before any page exists; everything that is not the target
+is aborted and recorded in `aborted_requests`. Interception alone was measured to be insufficient:
+`route.continue_()` let Chromium follow a 302 from `/robots.txt` to `/` **without calling the
+handler**, and the bait homepage was served. So the handler runs the redirect hop loop itself with
+`route.fetch(max_redirects=0)`, SSRF-checking each `Location`. Fetching that way costs the peer
+address, the TLS detail and the streaming cap, and Chromium cannot be DNS-pinned at all — all four
+limitations are stated in `docs/LIMITATIONS.md` §2.5 rather than worked around. ADR 0009 §3–§5.
 
 ## 8. Persistence model
 

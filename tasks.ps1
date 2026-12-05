@@ -57,6 +57,9 @@ Usage: ./tasks.ps1 <task> [extra args]
   imports     lint-imports (the four layering contracts)
   test        pytest (live/browser/camoufox deselected)
   nocrawl     pytest -m nocrawl - the scope harness
+  browser     The scope harness and the adapter tests with a real Chromium
+  camoufox    The same with Camoufox; may skip, and prints why
+  adapters    Which retrieval rungs are usable here, and which will not launch
   cov         pytest with the coverage gate
   openapi     Regenerate docs/api/openapi.json
   openapi-check  Fail if the committed OpenAPI document is stale
@@ -83,6 +86,17 @@ switch ($Task.ToLowerInvariant()) {
 
     'test' { Invoke-Step 'pytest' { uv run pytest @Rest } }
     'nocrawl' { Invoke-Step 'pytest -m nocrawl' { uv run pytest -m nocrawl -v @Rest } }
+    'browser' {
+        Invoke-Step 'pytest -m "nocrawl and browser"' { uv run pytest -m 'nocrawl and browser' -v @Rest }
+        Invoke-Step 'pytest -m browser' { uv run pytest -m browser -v @Rest }
+    }
+    'camoufox' {
+        # -rs always, so a run where Camoufox did nothing says so rather than
+        # printing a row of dots that mean nothing.
+        Invoke-Step 'pytest -m "nocrawl and camoufox"' { uv run pytest -m 'nocrawl and camoufox' -v -rs @Rest }
+        Invoke-Step 'pytest -m camoufox' { uv run pytest -m camoufox -v -rs @Rest }
+    }
+    'adapters' { Invoke-Step 'robots-intel adapters' { uv run robots-intel adapters } }
     'cov' {
         Invoke-Step 'pytest --cov' {
             uv run pytest --cov --cov-report=term-missing --cov-fail-under=85 @Rest
@@ -128,6 +142,8 @@ switch ($Task.ToLowerInvariant()) {
         Invoke-Step 'lint-imports' { uv run lint-imports }
         Invoke-Step 'export_openapi --check' { uv run python scripts/export_openapi.py --check }
         Invoke-Step 'pytest -m nocrawl' { uv run pytest -m nocrawl -q }
+        Invoke-Step 'pytest -m "nocrawl and browser"' { uv run pytest -m 'nocrawl and browser' -q }
+        Invoke-Step 'pytest -m "nocrawl and camoufox"' { uv run pytest -m 'nocrawl and camoufox' -q -rs }
         Invoke-Step 'pytest' { uv run pytest -q }
         Write-Host ''
         Write-Host 'All checks passed.' -ForegroundColor Green

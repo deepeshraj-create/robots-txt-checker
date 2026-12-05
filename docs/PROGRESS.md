@@ -7,15 +7,14 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 5a complete, Gate 5a passed
-- **Next step:** Stage 5b — the adapter ladder. `curl_cffi`, Playwright and Camoufox behind the
-  existing `RetrievalAdapter` port, each with `availability()` and `health()`, one fixed documented
-  profile and no rotation (ADR 0003), and — for the browsers — mandatory request interception that
-  `abort()`s everything but the target robots.txt. The orchestrator escalates only on an
-  *inconclusive* result and **stops** on a challenge or an explicit refusal. Gate: every adapter
-  passes the network-level no-crawl harness that Stage 5a built
-  (`tests/nocrawl/test_network_level_scope.py`), with the browser's `aborted_requests` showing what
-  the page would otherwise have fetched; a Camoufox job may skip only with a printed reason.
+- **Current stage:** Stage 5b complete, Gate 5b passed
+- **Next step:** Stage 6 — the Cloudflare Master Agent. The capability inventory in
+  `docs/AUDIT.md` §5 (CF-01…CF-46) is the checklist, and each capability needs a passing test;
+  the known legacy bugs R-01…R-13 in §8 each need a regression test proving the new behaviour.
+  Provider detection, challenge classification and root-cause analysis over the evidence the
+  ladder already records — the headers, the challenge markers, the attempt trail — with no new
+  retrieval and no circumvention. The `ladder` block also wants an API projection
+  (`docs/LIMITATIONS.md` §2.6, open issue 18).
 
 ---
 
@@ -28,7 +27,7 @@ source of truth for where the rebuild stands.
 | 3 | Architecture, ADRs, ports as code | ✅ complete — Gate 3 passed, awaiting review |
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
-| 5b | Adapters | ⬜ not started |
+| 5b | Adapters | ✅ complete — Gate 5b passed |
 | 6 | Master Agent | ⬜ not started |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
@@ -332,7 +331,101 @@ above under "Live network access this stage".
   `select_group` (ADR 0008 §3).
 - **No API projection of the new evidence.** The TLS summary, the body digest and the content
   validation are in the report file and not yet in `schemas.py`; the divergence is pinned by a test
-  and recorded in `docs/LIMITATIONS.md` §2.4.
+  and recorded in `docs/LIMITATIONS.md` §2.7.
+
+### Stage 5b — the adapter ladder (2026-12-05)
+
+Three rungs above httpx, and the orchestration that chooses between them. The escalation rule is
+the stage's real subject: an escalation ladder is structurally a retry loop that tries harder when
+a server says no, and the only thing separating that from circumvention is *which* "no" it
+escalates past. [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) records all eight
+decisions.
+
+| # | Task | Verified by |
+|---|---|---|
+| 5b.1 | **curl_cffi adapter.** One session per hop, because `curl_options` is session-level and a DNS pin names one host. `CURLOPT_RESOLVE` pins the hop, `CurlInfo.PRIMARY_IP` verifies the peer afterwards, `discard_cookies=True`, and the honest User-Agent sits on top of the fixed `chrome124` impersonation profile — no rotation (ADR 0003). | `uv run pytest tests/integration/test_curl_adapter.py -q` → **36 passed** |
+| 5b.2 | **Browser adapter, shared by both browser rungs** behind a `BrowserEngine` port, so the scope logic has exactly one implementation. `context.route("**/*")` is installed *before* any page exists; everything that is not the target robots.txt is `abort()`ed and recorded in `aborted_requests`. | `uv run pytest tests/integration/test_browser_adapter.py -m browser -q` → **32 passed** |
+| 5b.3 | **The hop loop lives inside the route handler**, not in `route.continue_()`. Measured, not assumed: with `continue_()` Chromium followed a 302 from `/robots.txt` to `/` *without calling the handler*, and the fixture server's bait homepage was served. The adapter's own result looked like an ordinary redirect; only the server's request log caught it. | `tests/nocrawl/test_per_adapter_scope.py::test_a_browser_never_follows_a_redirect_out_of_scope` |
+| 5b.4 | **Camoufox engine** with a fixed fingerprint — `random` seeded with `FIXED_FINGERPRINT_SEED = 20261204` around Camoufox's own `generate_fingerprint`, measured identical across three runs, because the library's default is per-launch rotation (`identity_salt()` → `secrets.randbits(64)`). Implemented, wired, and **never launched on this host**; see open issue 19. | `uv run pytest tests/integration/test_camoufox_adapter.py -q` → **9 passed, 7 deselected**; `-m camoufox` → **7 skipped**, each printing the launch error |
+| 5b.5 | **The escalation rule, in the domain.** `may_escalate` over two disjoint frozen sets: escalate on `TIMEOUT`, `CONNECTION_FAILURE`, `TLS_FAILURE`; stop on `CHALLENGE_DETECTED`, `ACCESS_DENIED`, `RATE_LIMITED`. A pure predicate, testable without a network, with no setting that turns it off. | `uv run pytest tests/unit/test_escalation.py -q` → **25 passed** |
+| 5b.6 | **`AdapterLadder` as a use case**, returning a `LadderOutcome` with every attempt, every skipped rung and its reason, and the stop reason. It logs nothing: the application layer may not import `infrastructure.observability.logging` — `lint-imports` broke two contracts when the first draft did — and the outcome carries more than a log line could. | `uv run lint-imports` → **4 kept, 0 broken**; `uv run pytest tests/unit/test_escalation.py tests/e2e -q` |
+| 5b.7 | **Wired through the whole slice.** `OriginAnalysis` carries `attempts`, `skipped_adapters`, `stop_reason` and `escalated`; `AnalyseRun` persists one `AttemptRecord` per attempt; the report gains a `ladder` block; `Container` builds the rungs from `settings.retrieval.enable_*` and closes every one. | `uv run pytest tests/e2e -q` → **26 passed**; `uv run pytest tests/unit/test_json_report.py -q` → **47 passed** |
+| 5b.8 | **CLI: `--adapter` (repeatable) and `robots-intel adapters`.** The latter reports all four rungs, not only the enabled ones, and launches a browser rung — because this host is the reason that distinction exists: Camoufox passes every availability check and does not start. | `uv run robots-intel adapters` → output in the gate table below |
+| 5b.9 | **The scope harness runs per adapter.** `tests/nocrawl/test_per_adapter_scope.py` drives each adapter directly over every root mode and asserts the fixture server's own request log. The rungs come from a table, so a fifth added without an entry fails `test_every_adapter_in_the_ladder_is_covered`; a second test asserts the table and the composition root build the same rungs in the same order. For the browsers it also asserts `aborted_requests` is **non-empty** on a markup body — an empty one would mean the page's sub-resources were let through. | `uv run pytest tests/nocrawl/test_per_adapter_scope.py -m "browser or camoufox or nocrawl" -q` → **60 passed, 20 skipped** |
+| 5b.10 | **The opt-in markers now mean something.** `CLAUDE.md` and `tasks.ps1` had claimed since Stage 3 that a plain `pytest` leaves `live`, `browser` and `camoufox` out; nothing implemented it, so on a host without a browser the default run would have failed rather than skipped, and the CI test job would have tried to launch a Chromium it never installed. `pytest_collection_modifyitems` deselects them unless the `-m` expression names them. | `uv run pytest -q` → **79 deselected** |
+| 5b.11 | **Two CI jobs for the browser rungs.** `Scope harness (Chromium)` installs Chromium and runs `-m "nocrawl and browser"` then `-m browser`. `Scope harness (Camoufox)` fetches Camoufox with `continue-on-error`, prints `robots-intel adapters`, and runs with `-rs` so a skip always states its reason. Neither has ever executed on GitHub (open issue 12 and 21). | `.github/workflows/ci.yml`; the YAML parses and names 6 jobs |
+
+#### Measured, and not what the documentation implied
+
+Three of this stage's decisions were forced by measurements that contradicted the obvious reading
+of the libraries' own documentation. Recorded here because each would otherwise be re-made.
+
+1. **`route.continue_()` follows redirects internally without calling the route handler.** The bait
+   homepage was served. This is the finding that shaped the whole browser rung (ADR 0009 §4).
+2. **`route.fetch(...).headers_array` is a property on `APIResponse`** and a coroutine on
+   `Response`; same for `Request.timing`. Awaiting them raises `TypeError: 'list' object is not
+   callable`.
+3. **`aiter_content(chunk_size=…)` warns that `chunk_size` is ignored** in curl_cffi 0.17.0, and
+   `filterwarnings = ["error"]` turned that into a test failure. The argument was removed rather
+   than the warning suppressed.
+
+Two more, smaller: `_Leash` cannot use `__slots__`, because Playwright's `wrap_handler` sets an
+attribute on the bound handler's instance; and `RemoteAddr`/`SecurityDetails` are importable only
+from `playwright._impl._api_structures`.
+
+#### What this stage deliberately did not do
+
+- **No concurrency still.** One origin at a time; the job queue is Stage 9's.
+- **No render.** The browser rungs fetch and classify bytes; they do not execute a page's
+  JavaScript and re-read it. That is why `INVALID_CONTENT` is not escalated
+  (`docs/LIMITATIONS.md` §3.4).
+- **No API projection of the `ladder` block** (open issue 18).
+- **No live origin.** Everything above is against the local fixture server. `docs/LIMITATIONS.md`
+  §2.1 is unchanged.
+
+#### Gate 5b
+
+| Check | Command | Result |
+|---|---|---|
+| Lint | `uv run ruff check .` | All checks passed |
+| Formatting | `uv run ruff format --check .` | 130 files already formatted |
+| Types | `uv run mypy --strict src tests scripts migrations` | no issues in **113 source files** |
+| Layering | `uv run lint-imports` | 113 files, 367 dependencies, **4 contracts kept, 0 broken** |
+| Default suite | `uv run pytest -q` | **1340 passed, 1 skipped, 79 deselected** in 96.21 s |
+| Scope harness | `uv run pytest -m nocrawl -q` | **348 passed, 1 skipped, 40 deselected** in 50.24 s |
+| Scope harness, Chromium | `uv run pytest -m "nocrawl and browser" -q` | **20 passed, 20 skipped** (the Camoufox parametrisations) in 38.88 s |
+| Scope harness, Camoufox | `uv run pytest -m "nocrawl and camoufox" -q -rs` | **20 skipped**, every one printing `BrowserType.launch: spawn UNKNOWN` |
+| Browser suite | `uv run pytest -m browser -q` | **52 passed, 20 skipped** in 59.49 s |
+| Camoufox suite | `uv run pytest -m camoufox -q` | **27 skipped**, reason printed |
+| Coverage, overall | `uv run pytest -q --cov --cov-fail-under=85` | **88.54%** — passed |
+| Coverage, parser | `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | **98%** — passed |
+
+The gate the stage was set: *every adapter passes the network-level no-crawl harness, with the
+browser's `aborted_requests` showing what the page would otherwise have fetched; a Camoufox job
+may skip only with a printed reason.* Met for httpx, curl_cffi and Chromium against a real socket.
+For Camoufox the harness exists, is wired, and skips with the launch error printed — which is the
+stage's own stated allowance, and is recorded as unproven rather than counted as passed.
+
+`robots-intel adapters` on this host, verbatim:
+
+```
+http: usable (0.29.0)
+curl_cffi: usable (0.17.0)
+  off in this configuration: pass --adapter curl_cffi to enable it
+playwright: usable (1.62.0)
+  off in this configuration: pass --adapter playwright to enable it
+  browser: C:\Users\...\ms-playwright\chromium-1234\chrome-win64\chrome.exe
+  launch: launches - playwright-chromium-headless 151.0.7922.34 launched
+camoufox: usable (158.0.1-beta.41)
+  off in this configuration: pass --adapter camoufox to enable it
+  browser: C:\Users\...\camoufox\...\158.0.1-beta.41-2644bd14\camoufox.exe
+  launch: WILL NOT LAUNCH - Error: BrowserType.launch: spawn UNKNOWN
+```
+
+Note what the two browser lines do *not* claim: Playwright's says a browser started and gives its
+build; Camoufox's says it did not, and why.
+
+---
 
 ---
 
@@ -361,6 +454,15 @@ above under "Live network access this stage".
 | 20 | Structured logs go to **stderr**, not stdout: stdout carries this program's output, and `analyse --output -` must be pipeable into `jq` | `tests/e2e/test_cli_analyse.py::test_the_report_on_stdout_is_json_and_nothing_else` |
 | 21 | The CLI exit code is the honest answer, not "did the program run": 0 only when every origin's rules were read, so a 404 (`full_allow`, rules not read) exits 1 | `tests/e2e/test_cli_analyse.py`, this file |
 | 22 | `docs/LIMITATIONS.md` created. Every unproven claim and deliberate narrowing lives there, and an entry leaves only when a recorded command proves the thing | `docs/LIMITATIONS.md` |
+| 23 | The ladder escalates only on an *inconclusive* result — `TIMEOUT`, `CONNECTION_FAILURE`, `TLS_FAILURE` — and stops on `CHALLENGE_DETECTED`, `ACCESS_DENIED`, `RATE_LIMITED`. The rule is a pure predicate in the domain, with no setting that turns it off | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §1, `tests/unit/test_escalation.py` |
+| 24 | `DNS_FAILURE`, `SERVER_ERROR` and `INVALID_CONTENT` are deliberately not escalatable. The first two because a second attempt asks the same question of the same server; the third because the browser classifies pre-render bytes, so escalating would spend a launch to reach the same classification — a recorded gap, not a principle | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §1, `docs/LIMITATIONS.md` §3.4 |
+| 25 | `AdapterLadder` emits no log line. The layering rule forbids the import, and `LadderOutcome` carries strictly more than a log could — it reaches the report, the CLI and the database | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §2 |
+| 26 | One adapter class for both browser rungs behind a `BrowserEngine` port, so the scope guarantee has exactly one implementation and the per-rung harness asserts the same code twice | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §3 |
+| 27 | The browser hop loop lives inside the route handler with `route.fetch(max_redirects=0)`, never `route.continue_()`, which was measured to follow a redirect without calling the handler and serve the bait homepage | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §4 |
+| 28 | The browser rungs accept three measurement gaps rather than work around them: no DNS pin, no TLS evidence, a post-hoc byte cap. Working around any of them means fetching outside the browser, which makes the rung a worse curl_cffi with a launch cost | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §5, `docs/LIMITATIONS.md` §2.5 |
+| 29 | Camoufox ships implemented and documented as unproven: `availability()` says installed, `health()` prints the launch error, every test skips with it. The code is the deliverable; the host is not | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §6, `docs/LIMITATIONS.md` §2.3 |
+| 30 | Camoufox's fingerprint is fixed by seeding `random` around its own generator, not by committing the ~390 KB dict, which would be unreviewable in a diff and would silently stop matching after an upgrade | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §7 |
+| 31 | `live`, `browser` and `camoufox` are deselected by `pytest_collection_modifyitems` unless the `-m` expression names them — enforcing what `CLAUDE.md` had claimed since Stage 3. An item is kept when *any* of its markers was named, so the Camoufox rung of the scope harness appears in both browser jobs | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §8, `tests/conftest.py` |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -427,7 +529,7 @@ above under "Live network access this stage".
    session, the body digest or the content validation, all of which the JSON report carries. The
    divergence is pinned by `tests/unit/test_json_report.py` — which lists every report field the
    schema does not define, with a reason, and fails if a *shared* name changes on either side — and
-   recorded in `docs/LIMITATIONS.md` §2.4. Resolve in Stage 6 or 9, with the OpenAPI regenerated.
+   recorded in `docs/LIMITATIONS.md` §2.7. Resolve in Stage 6 or 9, with the OpenAPI regenerated.
 
 16. **`GroupOut.crawl_delay` is singular; the report's is a list.** A group may carry more than one
    `Crawl-delay` line, so the report has `crawl_delay_lines` (line number and value for each) while
@@ -442,6 +544,42 @@ above under "Live network access this stage".
    call was removed, which on this Windows host costs about 300 ms per server. What remains is
    about 0.25 s per test for a fresh `httpx` client and connection. A session-scoped adapter would
    remove it but needs a session-scoped event loop; not worth the configuration yet.
+
+18. **The `ladder` report block has no API counterpart.** The JSON report carries `escalated`,
+   `stop_reason`, every attempt with its adapter, profile, status and `aborted_requests`, and the
+   skipped rungs with their reasons. `interfaces/api/schemas.py` projects none of it, so an API
+   consumer cannot see the escalation trail at all. Pinned by `tests/unit/test_json_report.py`,
+   which lists `origins[].ladder` and `origins[].ladder.attempts[]` as known report-only fields
+   with reasons. Resolve in Stage 6 or 9, with the OpenAPI regenerated.
+
+19. **Camoufox has never launched.** Cause proven external: `camoufox.exe -version` exits with
+   errno `-4094`, through a shell it reports an incorrect side-by-side configuration, and the
+   Windows Application log names it — `Dependent Assembly mozglue, language="*", type="win32",
+   version="1.0.0.0" could not be found`. Three builds fail identically, including one freshly
+   fetched and paired to the installed Playwright; a minimal environment block fails too; three
+   manifest repairs failed and every file they added was removed again. The rung is implemented
+   and wired, its evidence is unit-level, and nothing reports it as working. Resolve by running
+   the Camoufox suite on a host where it starts, or on the CI Linux image, and recording the
+   result here.
+
+20. **The browser rungs have three measurement gaps**, all from fetching through Playwright's
+   network stack: no DNS pin (Chromium has no `CURLOPT_RESOLVE`, so the SSRF guard approves the
+   host before the request and cannot verify the peer afterwards), no TLS evidence, and a byte cap
+   applied after reading rather than while reading. Asserted as absences in
+   `tests/integration/test_browser_adapter.py` rather than left to be assumed away. ADR 0009 §5,
+   `docs/LIMITATIONS.md` §2.5. Not resolvable without fetching outside the browser.
+
+21. **The two new CI jobs have never executed**, and not only for want of a remote (issue 12).
+   `Scope harness (Chromium)` installs Chromium with `playwright install --with-deps`, which has
+   only been run on Windows here, not on the `ubuntu-latest` image the job names. And
+   `Scope harness (Camoufox)` has only ever been observed *skipping*, because the sole host it has
+   run on cannot launch Camoufox — so whether that job can go green anywhere is itself unproven.
+
+22. **Playwright is exercised on Chromium only.** `ChromiumEngine` takes a `browser_name` and only
+   `chromium` is installed. The `route.continue_()` redirect leak that shaped the adapter was a
+   Chromium measurement; Firefox and WebKit have not been checked for it, so nothing should be
+   assumed about their interception behaviour. Resolve by installing them and running
+   `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
 
 ---
 

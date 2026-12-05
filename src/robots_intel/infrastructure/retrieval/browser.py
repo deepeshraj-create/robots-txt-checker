@@ -54,7 +54,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from urllib.parse import urljoin
 
 from robots_intel.application.ports.retrieval import (
@@ -101,7 +101,9 @@ if TYPE_CHECKING:
 __all__ = [
     "ADAPTER_VERSION",
     "LAUNCH_ARGS",
-    "PlaywrightRetrievalAdapter",
+    "BrowserEngine",
+    "BrowserRetrievalAdapter",
+    "ChromiumEngine",
     "playwright_availability",
 ]
 
@@ -206,19 +208,40 @@ async def _executable_path(browser: str, driver: Playwright | None) -> str | Non
     return str(path) if path and Path(path).exists() else None  # noqa: ASYNC240 - one stat on a local path, not worth a thread
 
 
-@dataclass(slots=True)
-class PlaywrightRetrievalAdapter:
-    """One robots.txt per call, through Chromium, with everything else aborted."""
+@runtime_checkable
+class BrowserEngine(Protocol):
+    """Which browser, and how it is launched. Everything else is shared.
 
-    policy_factory: Callable[[], RetrievalPolicy]
-    ssrf_factory: Callable[[], SsrfGuard]
-    clock: Clock
-    rate_limiter: RateLimiter | None = None
+    Two engines exist — Chromium through Playwright, and Camoufox — and they
+    differ only in the launch and in what "installed" means. The leash, the hop
+    loop, the classification and the evidence are the same code for both,
+    because the scope guarantee has to be: a second copy of the route handler
+    is a second chance to get it wrong.
+    """
+
+    adapter: AdapterName
+
+    @property
+    def profile(self) -> str:
+        """The fixed profile, recorded in every execution (ADR 0003)."""
+        ...
+
+    async def availability(self) -> AdapterAvailability: ...
+
+    async def launch(self) -> Browser: ...
+
+    async def aclose(self) -> None: ...
+
+
+@dataclass(slots=True)
+class ChromiumEngine:
+    """Playwright's own Chromium, headless, with its default profile."""
+
+    headless: bool = True
     browser_name: str = "chromium"
     """Fixed. Only Chromium is installed on this host (docs/LIMITATIONS.md)."""
 
-    headless: bool = True
-    name: AdapterName = AdapterName.PLAYWRIGHT
+    adapter: AdapterName = AdapterName.PLAYWRIGHT
 
     _driver: Playwright | None = field(default=None, init=False, repr=False)
     _browser: Browser | None = field(default=None, init=False, repr=False)
@@ -228,13 +251,66 @@ class PlaywrightRetrievalAdapter:
         mode = "headless" if self.headless else "headed"
         return f"playwright-{self.browser_name}-{mode}"
 
+    @property
+    def description(self) -> str:
+        return self.browser_name
+
     async def availability(self) -> AdapterAvailability:
-        """Reuses this adapter's driver when it has one, so no second node process."""
+        """Reuses this engine's driver when it has one, so no second node process."""
         return await playwright_availability(
-            self.name,
+            self.adapter,
             browser=self.browser_name,
             driver=self._driver,
         )
+
+    async def launch(self) -> Browser:
+        """One browser per engine, reused until it disconnects.
+
+        A launch is expensive and a context is not, and the context is what
+        holds cookies and storage — so a fresh context per attempt is both the
+        cheap choice and the one that makes cookie reuse impossible.
+        """
+        if self._browser is not None and self._browser.is_connected():
+            return self._browser
+        if self._driver is None:
+            from playwright.async_api import async_playwright  # noqa: PLC0415 - optional dependency
+
+            self._driver = await async_playwright().start()
+        self._browser = await getattr(self._driver, self.browser_name).launch(
+            headless=self.headless,
+            args=list(LAUNCH_ARGS),
+        )
+        return self._browser
+
+    async def aclose(self) -> None:
+        if self._browser is not None:
+            await self._browser.close()
+            self._browser = None
+        if self._driver is not None:
+            await self._driver.stop()
+            self._driver = None
+
+
+@dataclass(slots=True)
+class BrowserRetrievalAdapter:
+    """One robots.txt per call, through a browser, with everything else aborted."""
+
+    policy_factory: Callable[[], RetrievalPolicy]
+    ssrf_factory: Callable[[], SsrfGuard]
+    clock: Clock
+    rate_limiter: RateLimiter | None = None
+    engine: BrowserEngine = field(default_factory=ChromiumEngine)
+
+    @property
+    def name(self) -> AdapterName:
+        return self.engine.adapter
+
+    @property
+    def profile(self) -> str:
+        return self.engine.profile
+
+    async def availability(self) -> AdapterAvailability:
+        return await self.engine.availability()
 
     async def health(self, base_url: str | None = None) -> AdapterHealth:
         """Launch the browser, and fetch from a fixture server if one is given.
@@ -245,11 +321,11 @@ class PlaywrightRetrievalAdapter:
         """
         started = time.perf_counter()
         try:
-            browser = await self._ensure_browser()
+            browser = await self.engine.launch()
         except Exception as error:
             return self._health(started, healthy=False, detail=f"{type(error).__name__}: {error}")
 
-        detail = f"{self.browser_name} {browser.version} launched"
+        detail = f"{self.profile} {browser.version} launched"
         if base_url is None:
             return self._health(started, healthy=True, detail=detail)
 
@@ -301,12 +377,7 @@ class PlaywrightRetrievalAdapter:
             return self._refused(builder, _status_for_error(error), error, guard)
 
     async def aclose(self) -> None:
-        if self._browser is not None:
-            await self._browser.close()
-            self._browser = None
-        if self._driver is not None:
-            await self._driver.stop()
-            self._driver = None
+        await self.engine.aclose()
 
     # -- one attempt ------------------------------------------------------- #
 
@@ -323,7 +394,7 @@ class PlaywrightRetrievalAdapter:
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)
 
-        browser = await self._ensure_browser()
+        browser = await self.engine.launch()
         context = await self._new_context(browser, request)
         leash = _Leash(
             policy=policy,
@@ -407,25 +478,6 @@ class PlaywrightRetrievalAdapter:
         )
 
     # -- the pieces -------------------------------------------------------- #
-
-    async def _ensure_browser(self) -> Browser:
-        """One browser per adapter, one context per fetch.
-
-        A launch is expensive and a context is not, and the context is what
-        holds cookies and storage — so a fresh context per attempt is both the
-        cheap choice and the one that makes cookie reuse impossible.
-        """
-        if self._browser is not None and self._browser.is_connected():
-            return self._browser
-        if self._driver is None:
-            from playwright.async_api import async_playwright  # noqa: PLC0415 - optional dependency
-
-            self._driver = await async_playwright().start()
-        self._browser = await getattr(self._driver, self.browser_name).launch(
-            headless=self.headless,
-            args=list(LAUNCH_ARGS),
-        )
-        return self._browser
 
     async def _new_context(self, browser: Browser, request: RobotsFetchRequest) -> BrowserContext:
         """A fresh context: our User-Agent, no stored state, no cookie to reuse.

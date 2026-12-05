@@ -26,7 +26,8 @@ from robots_intel.application.ports.retrieval import RobotsFetchRequest
 from robots_intel.domain.status import AdapterName, ContentValidity, RetrievalStatus
 from robots_intel.infrastructure.retrieval.browser import (
     ADAPTER_VERSION,
-    PlaywrightRetrievalAdapter,
+    BrowserRetrievalAdapter,
+    ChromiumEngine,
     playwright_availability,
 )
 from robots_intel.interfaces.composition import Container
@@ -53,7 +54,7 @@ def fetch_request(origin: str, *, max_bytes: int = 512 * 1024) -> RobotsFetchReq
 
 
 @pytest.fixture
-async def adapter(local_container: Container) -> AsyncIterator[PlaywrightRetrievalAdapter]:
+async def adapter(local_container: Container) -> AsyncIterator[BrowserRetrievalAdapter]:
     """One browser for the whole test, closed at the end.
 
     A launch costs about a second, which is why the adapter keeps one browser
@@ -61,11 +62,12 @@ async def adapter(local_container: Container) -> AsyncIterator[PlaywrightRetriev
     per-fetch contexts are both the cheap choice and the one that makes reuse
     impossible.
     """
-    built = PlaywrightRetrievalAdapter(
+    built = BrowserRetrievalAdapter(
         policy_factory=local_container.retrieval_policy,
         ssrf_factory=local_container.ssrf_guard,
         clock=local_container.clock,
         rate_limiter=local_container.rate_limiter,
+        engine=ChromiumEngine(),
     )
     try:
         yield built
@@ -84,7 +86,7 @@ def server_in(mode: str | None = None, *, redirect_to: str | None = None) -> Ite
 
 
 async def test_the_browser_requests_the_robots_txt_and_nothing_else(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     execution = await adapter.fetch(fetch_request(fixture_server.origin))
 
@@ -95,7 +97,7 @@ async def test_the_browser_requests_the_robots_txt_and_nothing_else(
 
 
 async def test_a_plain_text_robots_txt_makes_the_page_want_nothing(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     """Measured, not assumed: Chromium's plain-text viewer asks for nothing.
 
@@ -108,7 +110,7 @@ async def test_a_plain_text_robots_txt_makes_the_page_want_nothing(
 
 
 async def test_what_the_page_would_have_fetched_is_recorded(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """The soft-404 body is a homepage, with a stylesheet, a script and an image.
 
@@ -128,7 +130,7 @@ async def test_what_the_page_would_have_fetched_is_recorded(
 
 
 async def test_the_evidence_records_the_adapter_and_its_fixed_profile(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     execution = await adapter.fetch(fetch_request(fixture_server.origin))
     assert execution.adapter is AdapterName.PLAYWRIGHT
@@ -137,7 +139,7 @@ async def test_the_evidence_records_the_adapter_and_its_fixed_profile(
 
 
 async def test_the_user_agent_on_the_wire_is_ours(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     """A browser's default User-Agent is a browser's. Ours replaces it, so a
     server that wants to refuse this bot by name still can."""
@@ -149,7 +151,7 @@ async def test_the_user_agent_on_the_wire_is_ours(
 
 
 async def test_the_body_and_its_validation_match_the_other_rungs(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     execution = await adapter.fetch(fetch_request(fixture_server.origin))
     body = execution.body
@@ -160,7 +162,7 @@ async def test_the_body_and_its_validation_match_the_other_rungs(
 
 
 async def test_the_approved_address_is_recorded_though_it_is_not_a_pin(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     """What the guard approved, not what Chromium connected to.
 
@@ -175,7 +177,7 @@ async def test_the_approved_address_is_recorded_though_it_is_not_a_pin(
 
 
 async def test_no_cookie_is_offered_back_on_the_next_fetch(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """The challenge route sets ``__cf_bm``. A fresh context per fetch is what
     makes replaying it impossible rather than merely unintended."""
@@ -189,7 +191,7 @@ async def test_no_cookie_is_offered_back_on_the_next_fetch(
 
 
 async def test_a_redirect_the_browser_would_have_followed_is_ours_to_decide(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """The measurement that shaped this adapter, kept as a test.
 
@@ -208,7 +210,7 @@ async def test_a_redirect_the_browser_would_have_followed_is_ours_to_decide(
 
 
 async def test_a_cookie_value_never_reaches_the_evidence(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for server in server_in("challenge"):
         execution = await adapter.fetch(fetch_request(server.origin))
@@ -224,7 +226,7 @@ async def test_a_cookie_value_never_reaches_the_evidence(
 
 
 async def test_a_challenge_is_classified_and_its_own_scripts_are_aborted(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """Running the page is how the classification gets made. It is not how the
     challenge gets solved: the page's scripts are aborted like everything
@@ -252,7 +254,7 @@ async def test_a_challenge_is_classified_and_its_own_scripts_are_aborted(
     ],
 )
 async def test_each_failure_mode_is_classified_identically_to_the_http_rung(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
     mode: str,
     status: RetrievalStatus,
     http_status: int,
@@ -266,7 +268,7 @@ async def test_each_failure_mode_is_classified_identically_to_the_http_rung(
 
 
 async def test_an_html_soft_404_is_not_accepted_as_a_robots_txt(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """The browser renders it, which is exactly the trap: a rendered "not
     found" page parses to a robots.txt with no rules at all."""
@@ -283,7 +285,7 @@ async def test_an_html_soft_404_is_not_accepted_as_a_robots_txt(
 
 
 async def test_a_redirect_to_another_origins_robots_txt_is_followed_and_audited(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for target in server_in():
         for source in server_in(redirect_to=f"{target.origin}/robots.txt"):
@@ -302,7 +304,7 @@ async def test_a_redirect_to_another_origins_robots_txt_is_followed_and_audited(
 
 
 async def test_a_redirect_to_a_homepage_is_refused_and_the_homepage_is_not_fetched(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """The hop is aborted in the route handler, so Chromium never requests it.
 
@@ -319,7 +321,7 @@ async def test_a_redirect_to_a_homepage_is_refused_and_the_homepage_is_not_fetch
 
 
 async def test_a_redirect_to_a_sitemap_is_refused(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for server in server_in("redirect-sitemap"):
         execution = await adapter.fetch(fetch_request(server.origin))
@@ -328,7 +330,7 @@ async def test_a_redirect_to_a_sitemap_is_refused(
 
 
 async def test_a_redirect_loop_stops_at_the_hop_limit(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for server in server_in("loop"):
         execution = await adapter.fetch(fetch_request(server.origin))
@@ -341,7 +343,7 @@ async def test_a_redirect_loop_stops_at_the_hop_limit(
 
 
 async def test_a_redirect_to_the_cloud_metadata_address_is_blocked(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for server in server_in("redirect-metadata"):
         execution = await adapter.fetch(fetch_request(server.origin))
@@ -355,7 +357,7 @@ async def test_a_redirect_to_the_cloud_metadata_address_is_blocked(
 
 
 async def test_an_oversize_body_is_truncated_for_storage(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     """``Response.body()`` hands over the whole body, so the cap bounds what is
     stored and parsed, not what was transferred (docs/LIMITATIONS.md)."""
@@ -369,7 +371,7 @@ async def test_an_oversize_body_is_truncated_for_storage(
 
 
 async def test_truncating_below_the_parse_limit_is_reported_as_oversize(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     for server in server_in("oversize"):
         execution = await adapter.fetch(fetch_request(server.origin, max_bytes=4096))
@@ -384,7 +386,7 @@ async def test_truncating_below_the_parse_limit_is_reported_as_oversize(
 
 
 async def test_availability_finds_the_browser_without_launching_it(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     availability = await adapter.availability()
     assert availability.installed is True
@@ -428,7 +430,7 @@ async def test_availability_reports_a_missing_browser_binary_as_unusable(
 
 
 async def test_health_launches_the_browser_and_fetches_from_the_fixture_only(
-    adapter: PlaywrightRetrievalAdapter, fixture_server: FixtureServer
+    adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:
     health = await adapter.health(fixture_server.origin)
     assert health.healthy is True
@@ -439,7 +441,7 @@ async def test_health_launches_the_browser_and_fetches_from_the_fixture_only(
 
 
 async def test_a_host_that_does_not_resolve_is_a_dns_failure(
-    adapter: PlaywrightRetrievalAdapter,
+    adapter: BrowserRetrievalAdapter,
 ) -> None:
     execution = await adapter.fetch(fetch_request("http://does-not-exist.invalid"))
     assert execution.status is RetrievalStatus.DNS_FAILURE

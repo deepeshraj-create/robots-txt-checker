@@ -92,6 +92,15 @@ class RobotsDirective:
 
     Reported, never silently applied.
     """
+    terminator: str = "\n"
+    r"""The line terminator exactly as it appeared: ``\n``, ``\r\n``, ``\r``, or
+    ``""`` for a last line with none.
+
+    Kept so the document can be reconstructed byte for byte, including a file
+    with mixed terminators. Without it "lossless" would mean "lossless apart
+    from the line endings", which is the kind of qualification that makes a
+    round-trip property test pass while the claim it supports is false.
+    """
 
     @property
     def is_rule(self) -> bool:

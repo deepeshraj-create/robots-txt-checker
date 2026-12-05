@@ -1,0 +1,311 @@
+"""Analyse one origin: retrieve, validate, parse, match.
+
+The use case the whole system is shaped around. It owns the *order* of the
+steps and nothing else: the retrieval is an adapter behind a port, the parsing
+and the matching are pure domain functions, and the persistence happens one
+level up in :mod:`analyse_run`. Nothing here knows what an HTTP client is.
+
+One rule runs through all of it. Every axis of the result is derived from
+evidence that was actually obtained, and where no evidence exists the answer is
+``unknown`` rather than a default. An unreadable robots.txt yields
+``BotVerdict.UNKNOWN``, never ``ALLOWED`` — which is the one substantive thing
+the legacy system got right and is worth keeping exactly.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from robots_intel.application.ports.retrieval import (
+    AdapterExecution,
+    RetrievalAdapter,
+    RobotsFetchRequest,
+)
+from robots_intel.application.ports.system import Clock
+from robots_intel.domain.origins.models import RobotsResourceRef
+from robots_intel.domain.robots.matcher import (
+    GroupSelection,
+    GroupSource,
+    effective_policy,
+    match_path,
+    select_group,
+)
+from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RuleMatch
+from robots_intel.domain.robots.parser import parse_robots
+from robots_intel.domain.status import (
+    BotVerdict,
+    ContentValidity,
+    EffectivePolicyStatus,
+    ParserProfile,
+    RetrievalStatus,
+)
+
+__all__ = [
+    "AgentAssessment",
+    "AnalyseOrigin",
+    "AnalysisOptions",
+    "OriginAnalysis",
+    "interpret_execution",
+]
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisOptions:
+    """What to ask of one origin.
+
+    ``probe_paths`` are matched against the file's rules. They are **never**
+    requested: this is arithmetic on the rules, and the only URL this system
+    ever fetches is ``/robots.txt``.
+    """
+
+    agents: tuple[str, ...] = ("*",)
+    probe_paths: tuple[str, ...] = ("/",)
+    profile: ParserProfile = ParserProfile.RFC9309
+    user_agent: str = ""
+    timeout_seconds: float = 20.0
+    max_bytes: int = 512 * 1024
+    max_redirects: int = 5
+
+
+@dataclass(frozen=True, slots=True)
+class AgentAssessment:
+    """What one crawler may do, and the working that led there."""
+
+    token: str
+    selection: GroupSelection
+    verdict: BotVerdict
+    matches: tuple[RuleMatch, ...]
+    crawl_delay_seconds: float | None
+    named_in_file: bool
+
+    @property
+    def allowed_paths(self) -> tuple[str, ...]:
+        return tuple(match.path for match in self.matches if match.allowed)
+
+    @property
+    def blocked_paths(self) -> tuple[str, ...]:
+        return tuple(match.path for match in self.matches if not match.allowed)
+
+
+@dataclass(frozen=True, slots=True)
+class OriginAnalysis:
+    """Everything concluded about one origin, on every axis separately."""
+
+    resource: RobotsResourceRef
+    execution: AdapterExecution
+    retrieval_status: RetrievalStatus
+    policy_status: EffectivePolicyStatus
+    content_validity: ContentValidity | None
+    parse: ParseResult | None
+    agents: tuple[AgentAssessment, ...]
+    correlation_id: str = ""
+    notes: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def warnings(self) -> tuple[AnalysisWarning, ...]:
+        return self.parse.warnings if self.parse is not None else ()
+
+    @property
+    def readable(self) -> bool:
+        """Were the origin's own rules obtained?
+
+        Deliberately not the same question as "did the request succeed". A 404
+        is a successful answer and means the rules are known to be absent, which
+        is not the same as having read them.
+        """
+        return self.parse is not None
+
+
+@dataclass(slots=True)
+class AnalyseOrigin:
+    """Retrieve and analyse one origin's robots.txt."""
+
+    adapter: RetrievalAdapter
+    clock: Clock
+
+    async def __call__(
+        self,
+        resource: RobotsResourceRef,
+        options: AnalysisOptions,
+        *,
+        correlation_id: str = "",
+    ) -> OriginAnalysis:
+        execution = await self.adapter.fetch(
+            RobotsFetchRequest(
+                resource=resource,
+                user_agent=options.user_agent,
+                timeout_seconds=options.timeout_seconds,
+                max_bytes=options.max_bytes,
+                max_redirects=options.max_redirects,
+                correlation_id=correlation_id,
+            )
+        )
+        return self.interpret(resource, execution, options, correlation_id=correlation_id)
+
+    def interpret(
+        self,
+        resource: RobotsResourceRef,
+        execution: AdapterExecution,
+        options: AnalysisOptions,
+        *,
+        correlation_id: str = "",
+    ) -> OriginAnalysis:
+        """Derive every conclusion from one execution. Delegates, keeps no state."""
+        return interpret_execution(resource, execution, options, correlation_id=correlation_id)
+
+
+# --------------------------------------------------------------------------- #
+
+
+def interpret_execution(
+    resource: RobotsResourceRef,
+    execution: AdapterExecution,
+    options: AnalysisOptions,
+    *,
+    correlation_id: str = "",
+) -> OriginAnalysis:
+    """Derive every conclusion from one execution, without any I/O.
+
+    A free function rather than only a method, because a stored attempt can be
+    reinterpreted — a new parser version, a new probe path, a different profile
+    — straight from the evidence store. That is the whole reason the evidence is
+    immutable, and the caller doing it has no adapter and no clock to hand:
+    making it build one it never uses would be a lie about what the work needs.
+    """
+    policy_status = effective_policy(execution.status, execution.http_status)
+    parse = _parse_if_usable(resource, execution)
+    agents = tuple(_assess(parse, token, options, policy_status) for token in options.agents)
+    return OriginAnalysis(
+        resource=resource,
+        execution=execution,
+        retrieval_status=execution.status,
+        policy_status=policy_status,
+        content_validity=execution.validation.validity if execution.validation else None,
+        parse=parse,
+        agents=agents,
+        correlation_id=correlation_id,
+        notes=resource.notes,
+    )
+
+
+# --------------------------------------------------------------------------- #
+
+
+def _parse_if_usable(resource: RobotsResourceRef, execution: AdapterExecution) -> ParseResult | None:
+    """Parse the body, or return ``None`` when there is nothing to parse.
+
+    ``None`` is a load-bearing answer: it is what makes
+    :attr:`OriginAnalysis.readable` false and every verdict ``UNKNOWN``. Parsing
+    an HTML challenge page would produce a ``ParseResult`` with no rules, which
+    reads exactly like a permissive robots.txt — the single most dangerous
+    thing this system could get wrong.
+    """
+    if execution.body is None or execution.validation is None:
+        return None
+    if execution.validation.validity not in _PARSEABLE:
+        return None
+    return parse_robots(
+        execution.body.content,
+        declared_charset=execution.validation.declared_charset,
+        truncated=execution.body.truncated,
+        origin_host=resource.origin.host,
+    )
+
+
+_PARSEABLE: frozenset[ContentValidity] = frozenset(
+    {
+        ContentValidity.VALID_ROBOTS,
+        ContentValidity.EMPTY,
+        ContentValidity.WRONG_CONTENT_TYPE_BUT_PARSEABLE,
+    }
+)
+
+
+def _assess(
+    parse: ParseResult | None,
+    token: str,
+    options: AnalysisOptions,
+    policy_status: EffectivePolicyStatus,
+) -> AgentAssessment:
+    if parse is None:
+        return AgentAssessment(
+            token=token,
+            selection=GroupSelection(
+                token=token.strip().lower(),
+                source=GroupSource.NONE,
+                groups=(),
+                rules=(),
+                matched_token=None,
+                profile=options.profile,
+            ),
+            verdict=_verdict_without_rules(policy_status),
+            matches=(),
+            crawl_delay_seconds=None,
+            named_in_file=False,
+        )
+
+    selection = select_group(parse, token, profile=options.profile)
+    matches = tuple(_match(selection, path) for path in options.probe_paths)
+    return AgentAssessment(
+        token=token,
+        selection=selection,
+        verdict=_verdict(matches),
+        matches=matches,
+        crawl_delay_seconds=_crawl_delay(selection),
+        named_in_file=selection.source is GroupSource.NAMED,
+    )
+
+
+def _match(selection: GroupSelection, probe: str) -> RuleMatch:
+    path, separator, query = probe.partition("?")
+    return match_path(selection, path, query if separator else "")
+
+
+def _verdict(matches: tuple[RuleMatch, ...]) -> BotVerdict:
+    """The verdict across the probe paths.
+
+    With no probe paths there is nothing to report, so the answer is ``UNKNOWN``
+    rather than ``ALLOWED``: an empty test proves nothing, and saying otherwise
+    would turn "we did not check" into "you may crawl".
+    """
+    if not matches:
+        return BotVerdict.UNKNOWN
+    allowed = sum(1 for match in matches if match.allowed)
+    if allowed == len(matches):
+        return BotVerdict.ALLOWED
+    if allowed == 0:
+        return BotVerdict.FULLY_BLOCKED
+    return BotVerdict.PARTIALLY_BLOCKED
+
+
+def _verdict_without_rules(policy_status: EffectivePolicyStatus) -> BotVerdict:
+    """The verdict when no rules could be read.
+
+    ``FULL_ALLOW`` means the origin answered that there is no robots.txt, which
+    really is permission; ``FULL_DISALLOW`` means it was unreachable, which RFC
+    9309 section 2.3.1.4 says to treat as a complete disallow. Anything else —
+    a challenge, a refusal, a rate limit, a body that was not a robots.txt — is
+    ``UNKNOWN``, and the taxonomy says that is never to be shown as permission.
+    """
+    if policy_status is EffectivePolicyStatus.FULL_ALLOW:
+        return BotVerdict.ALLOWED
+    if policy_status is EffectivePolicyStatus.FULL_DISALLOW:
+        return BotVerdict.FULLY_BLOCKED
+    return BotVerdict.UNKNOWN
+
+
+def _crawl_delay(selection: GroupSelection) -> float | None:
+    """The first numeric ``Crawl-delay`` in the selected groups.
+
+    The first rather than the smallest or the last: no specification says which
+    of several wins, so the file's own order is the only defensible choice, and
+    the parser has already warned that there is more than one.
+    """
+    for _line, raw in selection.crawl_delays:
+        try:
+            value = float(raw)
+        except ValueError:
+            continue
+        if value >= 0:
+            return value
+    return None

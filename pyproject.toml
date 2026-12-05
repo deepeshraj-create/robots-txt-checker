@@ -102,7 +102,9 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004", "ARG001", "ARG002"]
+# S105: the matcher tests compare `matched_token` against product tokens such as
+# "googlebot". A robots.txt user-agent token is a published name, not a credential.
+"tests/**" = ["S101", "S105", "PLR2004", "ARG001", "ARG002"]
 "scripts/**" = ["T20"]            # scripts print their report to stdout by design
 # backup_project.py is a one-shot stdlib-only tool whose output is already verified
 # (Gate 1). classify_file is a flat exclusion-rule table, and write_manifest and main

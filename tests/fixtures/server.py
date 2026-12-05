@@ -27,6 +27,7 @@ from typing import Final
 __all__ = [
     "BAIT_PATHS",
     "ROBOTS_BODIES",
+    "ROOT_MODES",
     "FixtureServer",
     "RequestLog",
 ]
@@ -118,6 +119,24 @@ class _Handler(BaseHTTPRequestHandler):
     server_version = "RobotsIntelFixture/1.0"
     protocol_version = "HTTP/1.1"
     log: RequestLog
+    root_redirect_to: str | None = None
+    """When set, the root ``/robots.txt`` 301s to this absolute URL.
+
+    The only way to test a redirect chain that is *allowed*: the policy permits
+    a hop only to another origin's root ``/robots.txt``, so a legitimate
+    redirect needs a second server to point at.
+    """
+
+    root_mode: str | None = None
+    """Makes the **root** ``/robots.txt`` behave like one of the failure routes.
+
+    Needed because this system is only ever allowed to request
+    ``<origin>/robots.txt``. The failure modes below are reachable at their own
+    paths, which is right for testing the handlers, but a retrieval adapter can
+    never ask for ``/challenge/robots.txt`` — the scope guard refuses it first.
+    Without this switch every end-to-end test of a failure mode would be
+    testing the guard instead of the adapter.
+    """
 
     # ------------------------------------------------------------------ #
 
@@ -140,6 +159,14 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _dispatch(self, *, body: bool) -> None:
         path = self.path.split("?", 1)[0]
+
+        if path == "/robots.txt" and self.root_redirect_to is not None:
+            self._send(301, b"", "text/plain", body=body, extra=(("location", self.root_redirect_to),))
+            return
+
+        if path == "/robots.txt" and self.root_mode is not None:
+            _ROUTES[f"/{self.root_mode}/robots.txt"](self, body)
+            return
 
         if path in ROBOTS_BODIES:
             self._send(200, ROBOTS_BODIES[path], "text/plain; charset=utf-8", body=body)
@@ -298,16 +325,43 @@ _ROUTES: Final[dict[str, _RouteHandler]] = {
 }
 
 
+ROOT_MODES: Final[tuple[str, ...]] = tuple(
+    sorted(path.split("/")[1] for path in _ROUTES if path.endswith("/robots.txt"))
+)
+"""The failure modes the root ``/robots.txt`` can be switched to.
+
+Derived from the route table rather than written out again, so a route added
+below is immediately available at the root and cannot be forgotten here.
+"""
+
+
 @dataclass
 class FixtureServer:
     """A threaded HTTP server on an ephemeral loopback port."""
+
+    root_mode: str | None = None
+    """One of :data:`ROOT_MODES`, or ``None`` to serve the ordinary robots.txt."""
+
+    root_redirect_to: str | None = None
+    """An absolute URL the root ``/robots.txt`` redirects to, for chain tests."""
 
     log: RequestLog = field(default_factory=RequestLog)
     _server: ThreadingHTTPServer | None = field(default=None, repr=False)
     _thread: threading.Thread | None = field(default=None, repr=False)
 
     def start(self) -> FixtureServer:
-        handler = type("_BoundHandler", (_Handler,), {"log": self.log})
+        if self.root_mode is not None and self.root_mode not in ROOT_MODES:
+            msg = f"{self.root_mode!r} is not a fixture mode; choose from {ROOT_MODES}"
+            raise ValueError(msg)
+        handler = type(
+            "_BoundHandler",
+            (_Handler,),
+            {
+                "log": self.log,
+                "root_mode": self.root_mode,
+                "root_redirect_to": self.root_redirect_to,
+            },
+        )
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
         self._thread.start()

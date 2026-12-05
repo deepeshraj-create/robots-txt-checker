@@ -41,6 +41,22 @@ BANNED_IMPORTS: dict[str, str] = {
     "xml.sax": "sitemap XML is parsed nowhere in this system",
 }
 
+ALLOWED_NAME_SUBSTRINGS: tuple[str, ...] = (
+    "crawl_delay",
+    "crawldelay",
+)
+"""Robots.txt vocabulary that legitimately contains a banned fragment.
+
+``Crawl-delay`` is a real directive, so ``_on_crawl_delay`` and
+``crawl_delays`` are the right names for the code that handles it. These
+substrings are removed from a name before it is checked, so ``crawl_pages`` is
+still caught while ``crawl_delays`` is not.
+
+Short and explicit, like the URL allow-list below: the point of the harness is
+that widening it is a visible edit a reviewer sees, not a regex that quietly
+stops matching.
+"""
+
 BANNED_NAME_FRAGMENTS: tuple[str, ...] = (
     "fetch_sitemap",
     "download_sitemap",
@@ -68,6 +84,15 @@ ALLOWED_URL_LITERALS: dict[str, str] = {
     "http://localhost": "illustrates a refused redirect target in a docstring",
     # Illustrates an archive URL that must be *refused*, in the guard's own docstring.
     "https://example.com/page.html?x=/robots.txt": "a refused archive URL, in the guard's docstring",
+    # Examples of operator *input* whose path is dropped, in the docstrings that
+    # explain that it is dropped. Each one is a URL this system refuses to
+    # request, quoted to say so.
+    "https://example.com/": "an input shape that deduplicates to one origin (inputs.py)",
+    "https://example.com:443/products": "an input shape that deduplicates to one origin (inputs.py)",
+    "http://": "the scheme an operator typed, in a note about the normalised result (inputs.py)",
+    "https://example.com/products/42?page=3": (
+        "a pasted product URL, in the docstring explaining that its path is dropped (derive.py)"
+    ),
 }
 """Every URL the source may contain that is not a robots.txt, with its reason.
 
@@ -115,6 +140,8 @@ def test_no_function_or_class_is_named_after_crawling(path: Path) -> None:
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         lowered = node.name.lower()
+        for allowed in ALLOWED_NAME_SUBSTRINGS:
+            lowered = lowered.replace(allowed, "")
         for fragment in BANNED_NAME_FRAGMENTS:
             assert fragment not in lowered, (
                 f"{path.relative_to(SRC.parent.parent)} defines {node.name!r}, "

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-__all__ = ["InputProvenance", "NormalizedUrl", "RejectedInput", "percent_encoded_target"]
+__all__ = ["InputProvenance", "NormalizedUrl", "RejectedInput"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,18 +89,3 @@ class RejectedInput:
     code: str
     reason: str
     notes: tuple[str, ...] = field(default_factory=tuple)
-
-
-def percent_encoded_target(path: str, query: str) -> str:
-    """The comparison target for rule matching: percent-encoded path plus query.
-
-    RFC 9309 section 2.2.2 compares the percent-encoded path, and Google's
-    documented behaviour includes the query string. The real implementation
-    lands in Stage 5a together with the normalisation rules; the signature is
-    fixed here so the matcher and the analysis can be written against it.
-
-    Unlike the legacy system, which normalised in the analysis but not in the
-    enforcement parser (``docs/AUDIT.md`` R-05), there is exactly one
-    normalisation and both use it.
-    """
-    raise NotImplementedError("Stage 5a: domain/urls/normalization.py")

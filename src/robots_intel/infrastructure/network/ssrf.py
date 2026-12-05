@@ -34,7 +34,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Final
 
-from robots_intel.domain.errors import SsrfBlockedError
+from robots_intel.domain.errors import HostResolutionError, SsrfBlockedError
 
 type ResolveFn = Callable[[str, int | None], Sequence[str]]
 """Turns a hostname into the addresses it resolves to.
@@ -107,6 +107,22 @@ MAX_IPV4: Final = 0xFFFFFFFF
 
 ALLOWED_PORTS: Final = frozenset({80, 443, 8080, 8443})
 """HTTP(S) ports only. A robots.txt does not live on port 22 or 6379."""
+
+UNPRIVILEGED_PORT_FLOOR: Final = 1024
+"""With ``allow_private`` set, ports at or above this are also allowed.
+
+Found by running the thin slice: the local fixture server binds an **ephemeral**
+port, so every test of a real retrieval was refused by the port check before it
+reached a socket.
+
+The widening is tied to ``allow_private`` and to nothing else. That switch
+already means "this is a local, non-production environment" — ``Settings``
+refuses it in production — and where it is set, loopback is reachable anyway, so
+permitting the port a test server happens to land on adds no target that was not
+already open. Ports **below** 1024 stay restricted to the four above whatever
+the switch says, which is what keeps the relaxation away from SSH, SMTP, SMB and
+the rest of the privileged range.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -299,7 +315,7 @@ class SsrfGuard:
 
         resolved = self._resolve(host, port)
         if not resolved:
-            raise SsrfBlockedError(host, "-", reason="did not resolve to any address")
+            raise HostResolutionError(host, "-", reason="did not resolve to any address")
 
         approved: list[str] = []
         for text in resolved:
@@ -327,12 +343,20 @@ class SsrfGuard:
                 raise SsrfBlockedError(host, text, reason="never approved by the SSRF guard")
 
     def _check_port(self, host: str, port: int | None) -> None:
-        if port is not None and port not in ALLOWED_PORTS:
-            raise SsrfBlockedError(
-                host,
-                f"port {port}",
-                reason=f"not an HTTP(S) port; only {sorted(ALLOWED_PORTS)} are allowed",
+        if port is None or self._port_allowed(port):
+            return
+        allowed = f"only {sorted(ALLOWED_PORTS)} are allowed"
+        if self.allow_private:
+            allowed = (
+                f"only {sorted(ALLOWED_PORTS)} and ports at or above "
+                f"{UNPRIVILEGED_PORT_FLOOR} are allowed while private addresses are permitted"
             )
+        raise SsrfBlockedError(host, f"port {port}", reason=f"not an HTTP(S) port; {allowed}")
+
+    def _port_allowed(self, port: int) -> bool:
+        if port in ALLOWED_PORTS:
+            return True
+        return self.allow_private and port >= UNPRIVILEGED_PORT_FLOOR
 
     def _resolve(self, host: str, port: int | None) -> tuple[str, ...]:
         if self.resolver is not None:
@@ -340,5 +364,5 @@ class SsrfGuard:
         try:
             infos = socket.getaddrinfo(host, port or 443, type=socket.SOCK_STREAM)
         except OSError as exc:
-            raise SsrfBlockedError(host, "-", reason=f"did not resolve: {exc}") from exc
+            raise HostResolutionError(host, "-", reason=f"did not resolve: {exc}") from exc
         return tuple(dict.fromkeys(str(info[4][0]) for info in infos))

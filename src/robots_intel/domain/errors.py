@@ -13,8 +13,11 @@ from __future__ import annotations
 
 __all__ = [
     "AdapterUnavailableError",
+    "BareLabelInputError",
     "ConfigurationError",
     "DomainError",
+    "EmailAddressInputError",
+    "HostResolutionError",
     "InputRejectedError",
     "OutOfScopeUrlError",
     "ParserProfileError",
@@ -58,6 +61,27 @@ class InputRejectedError(DomainError):
 
 class UrlNormalizationError(InputRejectedError):
     code = "url_normalization_failed"
+
+
+class EmailAddressInputError(UrlNormalizationError):
+    """A row that is an email address rather than an origin.
+
+    Its own code because it is the most common thing in a pasted spreadsheet
+    column that is not a domain, and an operator is better served by "14 rows
+    look like email addresses" than by 14 generic normalisation failures.
+    """
+
+    code = "input_looks_like_an_email_address"
+
+
+class BareLabelInputError(UrlNormalizationError):
+    """A single word with no dot and no scheme, such as a column heading.
+
+    Separate from the generic failure for the same reason: a run whose rejected
+    rows are all bare labels almost certainly swallowed a header row.
+    """
+
+    code = "input_looks_like_a_label"
 
 
 class UnsafeUploadError(InputRejectedError):
@@ -119,6 +143,21 @@ class SsrfBlockedError(PolicyViolationError):
         self.host = host
         self.address = address
         self.reason = reason
+
+
+class HostResolutionError(SsrfBlockedError):
+    """The host could not be resolved at all.
+
+    A subclass of :class:`SsrfBlockedError` because the guard's contract is
+    "raises when it will not let you connect", and every caller that handles a
+    blocked address must handle this too. It carries its own ``code`` because
+    the two are not the same fact: an SSRF block means the name resolved to an
+    address we refuse, and this means there was no address. Reporting a dead
+    domain as a policy violation would send an operator looking for a
+    configuration problem that is not there.
+    """
+
+    code = "host_resolution_failed"
 
 
 class TooManyRedirectsError(PolicyViolationError):

@@ -17,7 +17,10 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
+from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.config import Settings
+from robots_intel.domain.status import ParserProfile
 from robots_intel.infrastructure.network.policy import RobotsOnlyPolicy
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
 from robots_intel.infrastructure.observability.logging import configure_logging, get_logger
@@ -33,6 +36,7 @@ from robots_intel.infrastructure.persistence.schema_version import (
     read_schema_version,
 )
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
+from robots_intel.infrastructure.retrieval.http import HttpRetrievalAdapter
 from robots_intel.infrastructure.system import (
     PrefixedIdGenerator,
     SystemClock,
@@ -83,6 +87,7 @@ class Container:
     worker_running: bool = False
     """Set by the worker loop when it starts. False here means this process
     serves the API only, which is a valid deployment and is reported as such."""
+    _adapter: HttpRetrievalAdapter | None = None
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -97,6 +102,67 @@ class Container:
         return RobotsOnlyPolicy(
             max_redirects=self.settings.retrieval.max_redirects,
             allow_archives=self.settings.history.enabled,
+        )
+
+    def ssrf_guard(self) -> SsrfGuard:
+        """A per-attempt SSRF guard, for the same two reasons as the policy.
+
+        It records every address decision as that attempt's evidence, and the
+        list is unbounded: one shared guard across a run of fifty thousand
+        origins would accumulate a decision per resolved address for the whole
+        run and attribute them all to whichever origin asked last.
+        """
+        return SsrfGuard(allow_private=self.settings.retrieval.allow_private_addresses)
+
+    def retrieval_adapter(self) -> HttpRetrievalAdapter:
+        """The default rung of the ladder.
+
+        One adapter per container, holding one connection pool. The policy and
+        the guard are passed as factories rather than instances, which is how
+        the adapter gets a fresh one per attempt without knowing where they
+        come from.
+        """
+        if self._adapter is None:
+            self._adapter = HttpRetrievalAdapter(
+                policy_factory=self.retrieval_policy,
+                ssrf_factory=self.ssrf_guard,
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+            )
+        return self._adapter
+
+    def analyse_run(self) -> AnalyseRun:
+        return AnalyseRun(
+            analyse_origin=AnalyseOrigin(adapter=self.retrieval_adapter(), clock=self.clock),
+            unit_of_work=self.unit_of_work,
+            clock=self.clock,
+            ids=self.ids,
+        )
+
+    def analysis_options(
+        self,
+        *,
+        agents: tuple[str, ...] = ("*",),
+        probe_paths: tuple[str, ...] | None = None,
+        profile: ParserProfile | None = None,
+    ) -> AnalysisOptions:
+        """Options built from the configuration, with per-run overrides.
+
+        The User-Agent, the timeout, the byte cap and the redirect limit always
+        come from ``Settings``: they are policy, not a per-call choice, and a
+        caller that could pass its own would be able to bypass the honest-UA
+        check that ``config.py`` enforces at startup.
+        """
+        analysis = self.settings.analysis
+        retrieval = self.settings.retrieval
+        return AnalysisOptions(
+            agents=agents,
+            probe_paths=probe_paths if probe_paths is not None else analysis.probe_paths,
+            profile=profile or ParserProfile(analysis.parser_profile),
+            user_agent=retrieval.user_agent,
+            timeout_seconds=retrieval.timeout_seconds,
+            max_bytes=retrieval.max_bytes,
+            max_redirects=retrieval.max_redirects,
         )
 
     async def readiness(self) -> Readiness:
@@ -140,6 +206,9 @@ class Container:
         )
 
     async def aclose(self) -> None:
+        if self._adapter is not None:
+            await self._adapter.aclose()
+            self._adapter = None
         await self.engine.dispose()
 
     async def __aenter__(self) -> Self:

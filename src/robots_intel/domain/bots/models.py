@@ -13,7 +13,7 @@ from datetime import date
 from robots_intel.domain.robots.models import ContentSignals, RuleMatch
 from robots_intel.domain.status import BotPurpose, BotVerdict, ParserProfile
 
-__all__ = ["BotCatalogue", "BotDefinition", "BotPolicy", "GroupSelection"]
+__all__ = ["BotCatalogue", "BotDefinition", "BotPolicy", "GroupSelectionReport"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,8 +63,14 @@ class BotCatalogue:
 
 
 @dataclass(frozen=True, slots=True)
-class GroupSelection:
-    """Which group applies to a bot, and why.
+class GroupSelectionReport:
+    """Which group applies to a bot, and why, in report form.
+
+    The report projection of :class:`robots_intel.domain.robots.matcher.GroupSelection`,
+    which is the type that does the selecting and carries the live groups and
+    rules. This one carries the prose and the line numbers a reader needs and
+    nothing else, so a serialised report never depends on the matcher's
+    internals.
 
     ``source`` is ``"named"`` when the file names the bot (its own group wins and
     the ``*`` group does not apply to it), ``"wildcard"`` when it falls back to
@@ -91,7 +97,7 @@ class BotPolicy:
     """
 
     bot: BotDefinition
-    selection: GroupSelection
+    selection: GroupSelectionReport
     verdict: BotVerdict
     probe_results: tuple[RuleMatch, ...]
     effective_crawl_delay: float | None

@@ -287,16 +287,28 @@ challenge stays `unknown` — never permission to crawl.
 `valid_robots` · `empty` · `html_soft_404` · `wrong_content_type_but_parseable` · `binary` ·
 `not_robots`
 
-### 5.4 `ProviderDetection`
+### 5.4 `ProviderName`
 
-Cloudflare · Akamai · Fastly · Imperva · AWS CloudFront · Sucuri · other · none — each with evidence
-and a confidence. Evidence sources: response headers, published provider IP ranges (versioned and
-cached), TLS certificate issuer, body signatures.
+Named `ProviderName` in code; `ProviderDiagnosis` carries it with its findings and a confidence.
+Cloudflare · Cloudflare Bot Management · Akamai · Fastly · Imperva · DataDome · PerimeterX ·
+AWS WAF · AWS CloudFront · Sucuri · Kasada · other · none. Evidence sources: response headers and
+header families, `server` tokens, cookie *names*, body signatures, and — Stage 6e — published
+provider IP ranges (versioned and cached) and the TLS certificate issuer.
+
+The confidence never reaches `confirmed`. A client cannot confirm who is in front of an origin,
+because every signal it can see is chosen by whoever answers; `INDICATED` is the ceiling, stated in
+the code as `WHY_NEVER_CONFIRMED`
+([ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md)).
 
 ### 5.5 `ChallengeClass`
 
 `managed_challenge` · `js_challenge` · `turnstile` · `interactive_captcha` · `block_page` (with the
-provider error code, e.g. Cloudflare 1020) · `rate_limit_page`
+provider error code, e.g. Cloudflare 1020) · `rate_limit_page` · `access_denied` · `unspecified` ·
+`none`.
+
+`unspecified` is the honest answer when a challenge is *confirmed* by `cf-mitigated: challenge` but
+the body carries no marker saying which kind it is. Guessing a kind would put a specific claim on
+general evidence; `none` would deny the challenge outright.
 
 Confirmation discipline, inherited from the legacy agent (AUDIT.md CF-01): a confirming **header**
 such as `cf-mitigated: challenge` confirms; `server: cloudflare`, a bare 403 or challenge-looking
@@ -315,7 +327,7 @@ graph LR
     A --> C["ContentValidity"]
     B --> D["EffectivePolicyStatus<br/>RFC 9309 §2.3.1"]
     C --> D
-    B --> E["ProviderDiagnosis<br/>ProviderDetection + ChallengeClass"]
+    B --> E["ProviderDiagnosis<br/>ProviderName + ChallengeClass"]
     C --> E
     D --> F["BotPolicy per bot<br/>allowed / partially_blocked / fully_blocked"]
     C --> G["ParseResult<br/>directives, groups, rules, warnings"]

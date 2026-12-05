@@ -66,6 +66,22 @@ All 46 inventory entries are **REIMPLEMENT**. Grouped here rather than repeated 
 | `src/reports.js` | clear | `diagnostics.test.js` | `infrastructure/reporting/diagnostics.py` |
 | `src/robots/diagnosis.js` | clear | `agent_diagnosis.test.js` | `application/diagnostics/retrieval_diagnosis.py` |
 
+### Departures recorded at Stage 6a
+
+Two of these are reimplemented *against* the legacy behaviour rather than
+matching it, so a diff of the outputs will differ on purpose
+([ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md)):
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| `server: cloudflare` is a positive provider identification (AUDIT CF-04, CF-07) | the ceiling for any provider is `Confidence.INDICATED`; `WHY_NEVER_CONFIRMED` states why in the code | `domain/diagnostics/providers.py` |
+| a 403 or challenge-looking HTML reaches `challenge_detected` alongside `cf-mitigated` (AUDIT CF-01) | `cf-mitigated: challenge` is the only confirming signal; a bare 403 is `ACCESS_DENIED` at `INDICATED` | `domain/diagnostics/challenges.py` |
+
+And one has no legacy counterpart at all: `domain/diagnostics/managed_robots.py`
+splits a Cloudflare-prepended managed block from the origin's own file. There is
+nothing to regress against, and its marker strings are unverified
+(`docs/LIMITATIONS.md` §2.11).
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

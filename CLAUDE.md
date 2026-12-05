@@ -74,6 +74,28 @@ rate limiter owned by the orchestrator (the legacy system had two — AUDIT R-13
 An unreadable robots.txt is reported as `unknown`. It is never reported as
 permission to crawl.
 
+## Confirmation discipline
+
+A client cannot confirm who sits in front of an origin. Every signal available —
+a response header, a cookie name, page text — is chosen by whoever answers, so
+`Confidence.CONFIRMED` is **never** returned by provider detection;
+`INDICATED` is the ceiling, and `WHY_NEVER_CONFIRMED` in
+`domain/diagnostics/providers.py` says so in the code. This is a deliberate
+departure from the legacy detector, which reports `server: cloudflare` as a
+positive identification.
+
+For a *challenge*, `cf-mitigated: challenge` is the one confirming signal — it
+is forgeable too, but a forged one can only make this system stop, which is the
+safe direction. Everything below it is graded: a bare 403 is `ACCESS_DENIED` at
+`INDICATED`, never a challenge. The branch order in `_classify_one`
+(`domain/diagnostics/challenges.py`) *is* the discipline; do not reorder it.
+
+No remediation ever proposes a way around a refusal. The geographic and
+browser-signature blocks carry `NO_LOCATION_WORKAROUND` and
+`NO_IDENTITY_WORKAROUND`, and a test asserts no catalogued error code is
+answered with a location, identity or client change.
+[ADR 0010](docs/adr/0010-diagnostics-confidence-and-the-managed-robots-block.md).
+
 ## No secrets
 
 Never put real `.env` values, API keys, tokens, cookies or credentials into this
@@ -106,7 +128,7 @@ The rule is machine-checked by four `import-linter` contracts in
 
 Status is **multi-axis** and never collapsed into one field:
 `RetrievalStatus`, `EffectivePolicyStatus`, `ContentValidity`,
-`DiscoveryStatus`, `HistoricalStatus`, `ProviderDetection`, `ChallengeClass`,
+`DiscoveryStatus`, `HistoricalStatus`, `ProviderName`, `ChallengeClass`,
 `BotVerdict`. A `BotVerdict` is only meaningful next to its
 `EffectivePolicyStatus`, so the two always travel together.
 

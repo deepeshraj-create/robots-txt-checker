@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 5b)
+## 2. Not yet proven (Stage 6a)
 
 ### 2.1 No live origin has been analysed
 
@@ -169,6 +169,38 @@ is claimed.
 full-suite runs before being reworked to claim in rounds. The invariant that
 matters — no job handed to two workers — is asserted after every round. Open
 issue 13 in `docs/PROGRESS.md`.
+
+### 2.10 No provider or challenge signal has been seen on a live origin
+
+`domain/diagnostics/` is proven against constructed observations only. The
+header names, cookie prefixes, body markers and Cloudflare error codes in
+`providers.py` and `challenges.py` were read out of the legacy implementation
+(`cloudflare-master-agent/src/detector.js`, `src/diagnostics/challenge.js`) and
+out of published documentation. Which of them a real Cloudflare origin actually
+emits today is unmeasured, so a *non*-detection proves nothing.
+
+The grading is the deliberate part and is not a limitation: a provider is never
+`CONFIRMED`, because every signal a client can see is chosen by whoever answers
+([ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md)).
+
+Resolved by the Stage 10 validation run, with the signals actually observed
+recorded against the table.
+
+### 2.11 The managed-robots.txt markers are unverified
+
+`split_managed_block` detects a Cloudflare-prepended block by comment markers —
+`cloudflare-generated robots.txt`, `cloudflare managed robots.txt`,
+`managed-robots-txt` — and those exact strings have not been seen on a live
+managed origin. No managed block appears anywhere in the legacy capture corpus
+either (`cloudflare-master-agent/data/robots/`, searched), so there is no
+fixture to check them against.
+
+The failure mode is a missed split, not a wrong one: with no marker the file is
+reported whole, and with a start marker but no end marker the module refuses to
+guess a boundary. `MARKERS_ARE_UNVERIFIED` states this in the code and
+`tests/unit/test_managed_robots_block.py` asserts the statement is there.
+
+Resolved by observing one managed origin and recording what its markers say.
 
 ---
 

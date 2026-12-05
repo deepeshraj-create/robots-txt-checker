@@ -33,20 +33,6 @@ CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
 NOT_YET: Final[dict[str, str]] = {
-    "CF-01": (
-        "Stage 6a: challenge confirmation discipline. No provider detection or challenge "
-        "classifier exists yet."
-    ),
-    "CF-02": ("Stage 6a: the challenge taxonomy. ChallengeClass exists as an enum; nothing assigns it."),
-    "CF-03": "Stage 6a: Cloudflare error-code pages (1020, 1009).",
-    "CF-04": "Stage 6a: provider identification from response headers.",
-    "CF-05": (
-        "Stage 6a: bot-management detection from cookie names. The other half is covered - no "
-        "cookie value reaches the evidence (tests/integration/test_browser_adapter.py) or a log "
-        "(tests/unit/test_logging_redaction.py) - but nothing yet detects __cf_bm by name."
-    ),
-    "CF-06": "Stage 6a: protection indicators attached to a retrieval attempt.",
-    "CF-07": "Stage 6a: 'served via Cloudflare' wording for a bare server header.",
     "CF-08": "Stage 6b: the active DNS/TCP/TLS probe. No probe adapter exists.",
     "CF-09": (
         "Stage 6b: network error classification into stable codes. The adapters classify into "
@@ -81,10 +67,6 @@ NOT_YET: Final[dict[str, str]] = {
     "CF-23": "Stage 6d: browser diagnostics against a local probe site only.",
     "CF-24": "Stage 6d: the JavaScript capability categories.",
     "CF-25": "Stage 6d: telling a JS-only page from a challenge.",
-    "CF-26": (
-        "Stage 6d: navigator.webdriver read and never altered. The tree test forbids overriding "
-        "it; nothing reads it."
-    ),
     "CF-27": "Stage 6d: browser launch/load/crash/timeout/redirect outcomes as classifications.",
     "CF-28": (
         "Stage 6d: the operator host allow-list. availability() and the ladder's fallback "
@@ -104,8 +86,6 @@ NOT_YET: Final[dict[str, str]] = {
     "CF-36": "Stage 6e: allowed-method checking against the caller's authorization reference.",
     "CF-37": "Stage 6e: human verification as a task, never an automated action.",
     "CF-38": "Stage 6e: configuration-patch proposals, validated.",
-    "CF-39": "Stage 6e: the diagnosis is pure - a network-less test proving no I/O.",
-    "CF-40": "Stage 6e: observation validation, and a cookie value in the input refused.",
     "CF-41": "Stage 6e: a human explanation and a machine code for every failure class.",
     "CF-42": "Stage 6e: the known-defect catalogue.",
     "CF-43": "Stage 6e: reports built on demand, so deleting the record removes its report.",

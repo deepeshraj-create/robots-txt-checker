@@ -154,16 +154,23 @@ class ContentValidity(StrEnum):
 
 @unique
 class ProviderName(StrEnum):
-    """A CDN, WAF or bot-management provider detected in front of an origin."""
+    """A CDN, WAF or bot-management provider detected in front of an origin.
+
+    ``AWS_WAF`` is separate from ``AWS_CLOUDFRONT`` on purpose: the CDN and the
+    firewall are different products with different signals, and a CloudFront
+    distribution with no WAF in front of it is a different fact.
+    """
 
     CLOUDFLARE = "cloudflare"
     AKAMAI = "akamai"
     FASTLY = "fastly"
     IMPERVA = "imperva"
     AWS_CLOUDFRONT = "aws_cloudfront"
+    AWS_WAF = "aws_waf"
     SUCURI = "sucuri"
     DATADOME = "datadome"
     PERIMETERX = "perimeterx"
+    KASADA = "kasada"
     OTHER = "other"
     NONE = "none"
 
@@ -173,6 +180,11 @@ class ChallengeClass(StrEnum):
     """The kind of interstitial or refusal page served instead of robots.txt.
 
     Classified and reported. Never solved, waited out, clicked or worked around.
+
+    ``UNSPECIFIED`` is the honest answer when a challenge is *confirmed* by its
+    header but the body carries no marker saying which kind it is. Guessing a
+    kind there would put a specific claim on general evidence, and ``NONE``
+    would deny the challenge outright; both are worse than saying so.
     """
 
     MANAGED_CHALLENGE = "managed_challenge"
@@ -181,6 +193,7 @@ class ChallengeClass(StrEnum):
     INTERACTIVE_CAPTCHA = "interactive_captcha"
     BLOCK_PAGE = "block_page"
     RATE_LIMIT_PAGE = "rate_limit_page"
+    UNSPECIFIED = "unspecified"
     NONE = "none"
 
 

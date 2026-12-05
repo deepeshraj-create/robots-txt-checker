@@ -20,6 +20,7 @@ __all__ = [
     "HostResolutionError",
     "InputRejectedError",
     "NoUsableAdapterError",
+    "ObservationRejectedError",
     "OutOfScopeUrlError",
     "ParserProfileError",
     "PolicyViolationError",
@@ -179,6 +180,29 @@ class RetrievalPolicyError(PolicyViolationError):
     """
 
     code = "retrieval_policy_error"
+
+
+# --------------------------------------------------------------------------- #
+# Diagnostics
+# --------------------------------------------------------------------------- #
+
+
+class ObservationRejectedError(DomainError):
+    """A diagnosis was asked to read something it may not read.
+
+    Raised rather than silently repaired. The only rule it enforces today is
+    that a cookie *value* may not reach a diagnosis (``docs/AUDIT.md`` CF-40),
+    and a value that got this far means redaction failed upstream — which is
+    worth a loud failure, because the quiet alternative is a credential in a
+    stored finding.
+    """
+
+    code = "observation_rejected"
+
+    def __init__(self, url: str, *, reason: str) -> None:
+        super().__init__(f"The observation of {url} was refused: {reason}.", detail=reason)
+        self.url = url
+        self.reason = reason
 
 
 # --------------------------------------------------------------------------- #

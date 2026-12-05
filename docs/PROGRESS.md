@@ -7,14 +7,14 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 5b complete, Gate 5b passed
-- **Next step:** Stage 6 — the Cloudflare Master Agent. The capability inventory in
-  `docs/AUDIT.md` §5 (CF-01…CF-46) is the checklist, and each capability needs a passing test;
-  the known legacy bugs R-01…R-13 in §8 each need a regression test proving the new behaviour.
-  Provider detection, challenge classification and root-cause analysis over the evidence the
-  ladder already records — the headers, the challenge markers, the attempt trail — with no new
-  retrieval and no circumvention. The `ladder` block also wants an API projection
-  (`docs/LIMITATIONS.md` §2.6, open issue 18).
+- **Current stage:** Stage 6a complete (the pure diagnostics core). Stage 6 is in flight.
+- **Next step:** Stage 6b — network, DNS and TLS diagnosis, and the active probe
+  (CF-08 … CF-13, R-09). The capability ledger is machine-checked:
+  `tests/unit/test_capability_matrix.py` holds the uncovered ids with the sub-stage that will
+  clear each, and currently reports **21 of 59 covered** (CF-01 … CF-46 plus R-01 … R-13).
+  Then 6c (HTTP, headers, rate limit, own behaviour), 6d (browser and JavaScript), 6e
+  (orchestration, root cause, recovery planning, reports, IP intelligence). The `ladder` block
+  also still wants an API projection (`docs/LIMITATIONS.md` §2.6, open issue 18).
 
 ---
 
@@ -28,7 +28,7 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | ⬜ not started |
+| 6 | Master Agent | 🟡 in flight — 6a complete (diagnostics core); 6b … 6e to go |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
@@ -462,6 +462,85 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 6a — the pure diagnostics core (2026-12-05)
+
+The part of the Cloudflare Master Agent that has no I/O: an `Observation` of what a response looked
+like goes in, and what can honestly be said about it comes out. `domain/diagnostics/` imports
+nothing but the standard library's `re`, `dataclasses`, `enum` and `typing`, so every claim below is
+testable without a network. 138 tests, 99.75% of the package.
+
+Stage 6 opened by refusing to assert coverage it did not have.
+`tests/unit/test_capability_matrix.py` parses the ids out of `docs/AUDIT.md` §5 and §8, greps
+`tests/` for each, and fails on an uncovered id that is not on a `NOT_YET` list where every entry
+names the sub-stage that will clear it. The honest starting count was **11 of 59**; Stage 6a took it
+to **21 of 59**. [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md) records
+the three decisions.
+
+| # | Task | Verified by |
+|---|---|---|
+| 6a.1 | **The capability ledger, machine-checked.** An id is covered when a test file mentions it; the uncovered ones are listed with a reason and skip with it printed, so the count cannot drift from the documentation. A per-id parametrised test means the matrix reads as 46 + 13 individual results rather than one pass/fail. | `uv run pytest tests/unit/test_capability_matrix.py -q` → **21 passed, 31 skipped**, each skip naming its sub-stage |
+| 6a.2 | **`Observation` and `ResponseObservation`** — the one input shape, with cookie *values* refused at the boundary. `validate_observation` raises `ObservationRejectedError` on an empty observation and on any `cookie`/`set-cookie` whose value is not `[redacted]`, so an unredacted header cannot reach a finding even by mistake. | `uv run pytest tests/unit/test_observation.py -q` → **22 passed** (CF-39, CF-40, CF-26) |
+| 6a.3 | **The diagnosis is pure, proved by taking the network away.** `test_a_whole_diagnosis_runs_with_the_network_taken_away` monkeypatches `builtins.__import__` to raise on `socket`, `ssl`, `httpx`, `curl_cffi`, `urllib.request` and `asyncio`, then runs provider detection, challenge classification and the managed-block split. | `tests/unit/test_observation.py::test_a_whole_diagnosis_runs_with_the_network_taken_away` |
+| 6a.4 | **Provider detection over 11 signal tables** (Cloudflare CDN and Bot Management, Akamai, Imperva, DataDome, PerimeterX, AWS WAF, CloudFront, Sucuri, Kasada, Fastly), each matching headers, header families, `server` tokens, cookie prefixes and body markers. The primary provider is ranked deterministically — strongest confidence, then more findings, then table order — so the answer does not depend on dictionary iteration. | `uv run pytest tests/unit/test_provider_detection.py -q` → **43 passed** (CF-04 … CF-07) |
+| 6a.5 | **No provider is ever `CONFIRMED`**, and the reason is in the code as `WHY_NEVER_CONFIRMED`. A test walks every entry in `SIGNALS` and asserts none can produce it. This is a deliberate departure from the legacy detector, which reports `server: cloudflare` as a positive identification. | `tests/unit/test_provider_detection.py`; `docs/REUSED_COMPONENTS.md` "Departures recorded at Stage 6a" |
+| 6a.6 | **Challenge classification, with the confirmation discipline as branch order.** `cf-mitigated: challenge` first, then the catalogued Cloudflare error codes (1009, 1010, 1012, 1015, 1020 — each carrying its *own* remediation, so the geographic one is never answered with a workaround), then gate-page text, then a bare refusal status. A 403 alone is `ACCESS_DENIED` at `INDICATED`, never a challenge. | `uv run pytest tests/unit/test_challenge_classification.py -q` → **53 passed** (CF-01 … CF-03) |
+| 6a.7 | **No remediation ever suggests a way around a refusal.** A test asserts that no catalogued error code and no challenge class is answered with a location, identity or client change; the geographic and browser-signature cases get `NO_LOCATION_WORKAROUND` and `NO_IDENTITY_WORKAROUND`, which say so explicitly. | `tests/unit/test_challenge_classification.py` |
+| 6a.8 | **The Cloudflare-managed robots.txt block, split from the origin's own file.** A new build: the legacy system has no such detection (open issue 6). Markers match inside a comment line only, line endings survive, `managed + origin_authored` reproduces the input byte for byte, and either half goes through the real parser untouched. | `uv run pytest tests/unit/test_managed_robots_block.py -q` → **20 passed** |
+| 6a.9 | **It refuses to guess a boundary.** A start marker with no end marker reports `delimited=False`, leaves the file whole and records `managed_block_not_delimited` at `POSSIBLE`. The marker strings themselves are documented as unverified — no managed block appears anywhere in the legacy capture corpus (`cloudflare-master-agent/data/robots/`, searched). | `tests/unit/test_managed_robots_block.py::test_an_unterminated_block_is_reported_and_not_located`; `docs/LIMITATIONS.md` §2.11 |
+
+#### The demonstration, and the defect it found
+
+Every gate command above was green before this was run, which is again the point of running it. The
+pure core was fed an `Observation` built from a **real `AdapterExecution`** — the fixture server in
+`challenge` mode, fetched by the real HTTP adapter — rather than a constructed one.
+
+It found that CF-07 silently did not fire. The response carried **two** `server` headers: the
+fixture server's own first, then `cloudflare`. `ResponseObservation.header()` returns the first
+value by design, so the token scan never saw the second, and the "served via Cloudflare" finding was
+missing from real adapter output while all 41 constructed tests passed. The shape is not a fixture
+artefact — a proxy in front of an origin appends its `server` rather than replacing it.
+
+`ResponseObservation.header_values` now exists and token scans use it. After the fix the same
+demonstration reports all three provider findings (`provider_header` on `cf-ray`,
+`served_via_provider` on `server`, `provider_cookie_name` on `__cf_bm`), `js_challenge` at
+`confirmed` via `cf-mitigated: challenge`, one request to `/robots.txt` and no bait touched.
+
+#### Coverage found four branches no test had ever run
+
+`coverage report --include="*/domain/diagnostics/*"` put `challenges.py` at 92% with four whole
+return blocks unreached — the geographic branch, the widget-on-a-refusal branch, the widget-at-200
+branch and the block-page-markers branch. Those are the hardest part of the taxonomy, because each
+decides what a page *is* with no header saying so. Thirteen tests now cover them, including the two
+that matter in the other direction: a reCAPTCHA on a contact form with real prose around it is
+reported as `NONE` and *not* a challenge (otherwise the orchestrator would stop on an origin that
+never refused), and a "you have been blocked" string on a **200** is not a block, because a page may
+simply discuss one.
+
+Two guards were unexercised too: `Finding.__post_init__`'s refusal to carry a cookie value, and
+`ResponseObservation.has`. A safety guard nothing tests is a comment — it can be broken by an edit
+with the suite still green.
+
+One deliberate hole is left: `RootCauseAnalysis.is_confident` (`models.py:178`) is Stage 6e's model
+and has no caller yet.
+
+| — | Verified by |
+|---|---|
+| the whole suite, after Stage 6a | `uv run pytest` → **1521 passed, 32 skipped, 79 deselected**; `uv run coverage report --fail-under=85` → **91%**; `uv run coverage report --include="*/domain/robots/*" --fail-under=95` → **98%** |
+| diagnostics package coverage | `uv run pytest tests/unit/test_{challenge_classification,provider_detection,observation,managed_robots_block}.py --cov=src/robots_intel/domain/diagnostics --cov-report=term-missing` → **138 passed**, **99.75%**, one line missing |
+
+#### What this stage deliberately did not do
+
+- **Nothing is wired.** The diagnostics core is not called by the ladder, the report, the CLI or the
+  API yet; that is Stage 6e. `ParseResult.cloudflare_managed_lines`, reserved in Stage 4, is still
+  unused — `split_managed_block` works on text and returns text, so connecting the two costs
+  nothing later.
+- **No probe, no DNS, no TLS.** Stage 6b, and the only part of Stage 6 that needs I/O at all.
+- **No root cause, no recovery plan.** Stage 6e, once there are findings from every module to
+  correlate.
+- **No live origin, still.** Every signal table was read out of the legacy implementation and
+  published documentation; which of them a real Cloudflare origin emits today is unmeasured
+  (`docs/LIMITATIONS.md` §2.10).
+
 ## Decisions
 
 | # | Decision | Record |
@@ -498,6 +577,9 @@ build; Camoufox's says it did not, and why.
 | 31 | `live`, `browser` and `camoufox` are deselected by `pytest_collection_modifyitems` unless the `-m` expression names them — enforcing what `CLAUDE.md` had claimed since Stage 3. An item is kept when *any* of its markers was named, so the Camoufox rung of the scope harness appears in both browser jobs | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §8, `tests/conftest.py` |
 | 32 | Each rung's deadline is enforced by `asyncio.timeout` in the adapter, not trusted to the client library: `curl_cffi`'s `timeout=` does not bound a streaming request in 0.17.0 (measured) | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §9 |
 | 33 | A browser that will not start raises `AdapterUnavailableError` and the ladder records a skipped rung. An adapter's own failure is never reported as the origin's | [ADR 0009](adr/0009-adapter-ladder-and-browser-leash.md) §10 |
+| 34 | No provider detection is ever `Confidence.CONFIRMED`. Every signal a client can see — a header, a cookie name, page text — is chosen by whoever answers, so `INDICATED` is the ceiling. `cf-mitigated: challenge` stays the one confirming signal for a *challenge*, because a forged one can only make this system stop | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `domain/diagnostics/providers.py` `WHY_NEVER_CONFIRMED` |
+| 35 | `split_managed_block` refuses to guess a boundary: a start marker with no end marker leaves the file whole. A guessed boundary would credit the site owner's own rules to their CDN, or the reverse. Markers are matched inside a comment line only, so a `User-agent:` line containing one stays a directive | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `tests/unit/test_managed_robots_block.py` |
+| 36 | Provider token matching reads every value of a header, not the first (`ResponseObservation.header_values`). A proxy appends its `server` rather than replacing the origin's | [ADR 0010](adr/0010-diagnostics-confidence-and-the-managed-robots-block.md), `tests/unit/test_provider_detection.py::test_a_second_server_header_is_read_too` |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -524,7 +606,11 @@ build; Camoufox's says it did not, and why.
 6. **Two capabilities the brief requires do not exist in the legacy code** and so have no inventory
    entry to regress against: provider **IP-range lists** with versioned refresh and caching, and
    detection of the **Cloudflare-managed prepended robots.txt block** with managed vs
-   origin-authored splitting. Both are new builds in Stage 6, not ports.
+   origin-authored splitting. Both are new builds in Stage 6, not ports. *Half done:*
+   `domain/diagnostics/managed_robots.py` and `tests/unit/test_managed_robots_block.py` landed in
+   Stage 6a (**20 passed**), with the marker strings recorded as unverified
+   (`docs/LIMITATIONS.md` §2.11) and nothing wired into the report yet. The IP-range lists are
+   Stage 6e.
 7. **`parser.js` carries a ReDoS risk and global mutable state** (R-01, R-02). The port must use a
    linear-time matcher with an adversarial-pattern time-bound test. Do not translate the regex
    approach.
@@ -615,6 +701,18 @@ build; Camoufox's says it did not, and why.
    Chromium measurement; Firefox and WebKit have not been checked for it, so nothing should be
    assumed about their interception behaviour. Resolve by installing them and running
    `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
+
+23. **38 of the 59 capability and defect ids are still uncovered.** Each is listed in
+   `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the sub-stage that will clear it, and
+   skips with that reason printed. The remaining defects are R-02, R-08 … R-13; the remaining
+   capabilities are CF-08 … CF-25, CF-27 … CF-29 and CF-32 … CF-45. Resolve by finishing Stages
+   6b … 6e; the ledger fails the build if an id is dropped from the audit or quietly marked done.
+
+24. **The diagnostics core is unreachable from outside the tests.** Nothing in `application/`,
+   `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge` or
+   `split_managed_block`, so no report, CLI run or API response carries a diagnosis yet. The
+   Stage 6a demonstration had to build the `Observation` itself. Stage 6e owns the wiring, and
+   that is also when `ParseResult.cloudflare_managed_lines` stops being an unused field.
 
 ---
 

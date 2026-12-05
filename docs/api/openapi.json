@@ -474,7 +474,7 @@
         "type": "string"
       },
       "ChallengeClass": {
-        "description": "The kind of interstitial or refusal page served instead of robots.txt.\n\nClassified and reported. Never solved, waited out, clicked or worked around.",
+        "description": "The kind of interstitial or refusal page served instead of robots.txt.\n\nClassified and reported. Never solved, waited out, clicked or worked around.\n\n``UNSPECIFIED`` is the honest answer when a challenge is *confirmed* by its\nheader but the body carries no marker saying which kind it is. Guessing a\nkind there would put a specific claim on general evidence, and ``NONE``\nwould deny the challenge outright; both are worse than saying so.",
         "enum": [
           "managed_challenge",
           "js_challenge",
@@ -482,6 +482,7 @@
           "interactive_captcha",
           "block_page",
           "rate_limit_page",
+          "unspecified",
           "none"
         ],
         "title": "ChallengeClass",
@@ -1245,16 +1246,18 @@
         "type": "object"
       },
       "ProviderName": {
-        "description": "A CDN, WAF or bot-management provider detected in front of an origin.",
+        "description": "A CDN, WAF or bot-management provider detected in front of an origin.\n\n``AWS_WAF`` is separate from ``AWS_CLOUDFRONT`` on purpose: the CDN and the\nfirewall are different products with different signals, and a CloudFront\ndistribution with no WAF in front of it is a different fact.",
         "enum": [
           "cloudflare",
           "akamai",
           "fastly",
           "imperva",
           "aws_cloudfront",
+          "aws_waf",
           "sucuri",
           "datadome",
           "perimeterx",
+          "kasada",
           "other",
           "none"
         ],

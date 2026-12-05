@@ -20,7 +20,7 @@ import gzip
 import socketserver
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Final
@@ -31,6 +31,7 @@ __all__ = [
     "ROOT_MODES",
     "FixtureServer",
     "RequestLog",
+    "RequestRecord",
 ]
 
 POLL_INTERVAL_SECONDS: Final = 0.02
@@ -91,21 +92,43 @@ _CHALLENGE = b"""<!doctype html>
 """
 
 
+@dataclass(frozen=True, slots=True)
+class RequestRecord:
+    """One request as the server saw it, headers included.
+
+    The headers are kept because some scope and honesty claims are only
+    checkable on the wire: that the User-Agent an adapter sent is the
+    identifying one rather than an impersonation profile's, that a pinned
+    request still presented the right ``Host``, and that no cookie was offered
+    back after a challenge set one.
+    """
+
+    method: str
+    path: str
+    headers: Mapping[str, str]
+
+
 @dataclass
 class RequestLog:
     """Every request the server received, in order."""
 
-    entries: list[tuple[str, str]] = field(default_factory=list)
+    entries: list[RequestRecord] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
-    def record(self, method: str, path: str) -> None:
+    def record(self, method: str, path: str, headers: Iterable[tuple[str, str]] = ()) -> None:
         with self._lock:
-            self.entries.append((method, path))
+            self.entries.append(
+                RequestRecord(
+                    method=method,
+                    path=path,
+                    headers={name.lower(): value for name, value in headers},
+                )
+            )
 
     @property
     def paths(self) -> tuple[str, ...]:
         with self._lock:
-            return tuple(path for _method, path in self.entries)
+            return tuple(entry.path for entry in self.entries)
 
     def bait_hits(self) -> tuple[str, ...]:
         """Any request for a path that is not a robots.txt.
@@ -148,15 +171,15 @@ class _Handler(BaseHTTPRequestHandler):
         """Silence the default stderr logging; the RequestLog is the record."""
 
     def do_GET(self) -> None:
-        self.log.record("GET", self.path)
+        self.log.record("GET", self.path, self.headers.items())
         self._dispatch(body=True)
 
     def do_HEAD(self) -> None:
-        self.log.record("HEAD", self.path)
+        self.log.record("HEAD", self.path, self.headers.items())
         self._dispatch(body=False)
 
     def do_POST(self) -> None:
-        self.log.record("POST", self.path)
+        self.log.record("POST", self.path, self.headers.items())
         self._send(405, b"", "text/plain", body=True)
 
     # ------------------------------------------------------------------ #

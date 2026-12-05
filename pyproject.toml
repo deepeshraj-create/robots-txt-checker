@@ -152,7 +152,18 @@ markers = [
     "nocrawl: proves only permitted resources are requested.",
     "slow: takes more than a few seconds.",
 ]
-filterwarnings = ["error"]
+# A warning is a failure, so a DeprecationWarning cannot accumulate unnoticed.
+# The one exception is curl_cffi's Proactor notice on Windows: libcurl's multi
+# interface needs ``add_reader``, which asyncio's default Windows loop dropped,
+# so curl_cffi registers a selector thread and says so. It is a working
+# fallback, not a deprecation, and the alternative — forcing
+# ``WindowsSelectorEventLoopPolicy`` process-wide from library code — would
+# take subprocess support away from whatever else shares the loop. Recorded in
+# docs/LIMITATIONS.md.
+filterwarnings = [
+    "error",
+    'ignore:\s*Proactor event loop does not implement add_reader:curl_cffi.utils.CurlCffiWarning',
+]
 
 # --------------------------------------------------------------------------- #
 # coverage

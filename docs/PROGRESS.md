@@ -7,14 +7,12 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 6c **complete** (2026-12-05), resumed from `HANDOFF.md` by a new
-  session and finished there. Stage 6 continues with 6d.
-- **Next step:** Stage 6d — browser and JavaScript diagnostics (CF-23, CF-24, CF-25, CF-27,
-  CF-28, CF-29). Then 6e (orchestration, root cause, recovery planning, reports, IP
-  intelligence), which also wires the diagnostics core to a report (open issue 24) and the
-  limiter's circuit breaker to the ladder (open issue 26). The capability ledger now reports
-  **36 of 59 covered**. The `ladder` block still wants an API projection
-  (`docs/LIMITATIONS.md` §2.6, open issue 18).
+- **Current stage:** Stage 6d **complete** (2026-12-05). Stage 6 continues with 6e.
+- **Next step:** Stage 6e — orchestration and reporting: CF-32 … CF-38, CF-41 … CF-45 and R-08,
+  plus the cheap R-02, R-11 and R-12. 6e also wires the diagnostics core to a report (open issue
+  24, which now includes the 6d browser and JavaScript findings) and the limiter's breaker to the
+  ladder (open issue 26). The capability ledger reports **42 of 59 covered**. Then the Gate 6
+  report. The `ladder` block still wants an API projection (`docs/LIMITATIONS.md` §2.6, issue 18).
 
 ---
 
@@ -28,7 +26,7 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | 🟡 in flight — 6a (diagnostics core), 6b (network/TLS) and 6c (HTTP, headers, rate limiting, our own behaviour) complete and committed; 6d and 6e to go |
+| 6 | Master Agent | 🟡 in flight — 6a, 6b, 6c and 6d (browser and JavaScript) complete and committed; 6e to go |
 | 7 | Discovery + history | ⬜ not started |
 | 8 | Analysis engine | ⬜ not started |
 | 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
@@ -472,6 +470,44 @@ build; Camoufox's says it did not, and why.
 
 ---
 
+### Stage 6d — browser and JavaScript diagnostics (2026-12-05)
+
+Decisions: [ADR 0013](adr/0013-browser-and-javascript-diagnostics.md).
+
+| # | Task | Verified by |
+|---|---|---|
+| 6d.1 | **CF-27 browser outcomes.** `domain/diagnostics/browser.py`: one `BrowserOutcome` vocabulary, `outcome_for_status`, `classify_browser_failure` (launch / crash / timeout / navigation, most specific rule first), and findings carrying adapter and browser versions. Outcomes about us are `OUR_OWN_BEHAVIOUR`; no remediation proposes another client. | `uv run pytest tests/unit/test_browser_outcomes.py -q` → **71 passed** |
+| 6d.2 | **CF-27 a crash is no longer an origin failure.** A mid-attempt browser crash used to map to `CONNECTION_FAILURE` — escalatable, and blamed on the origin. It now raises `BrowserCrashedError`, a per-request skip. | `test_cf_27_the_ladder_does_not_escalate_on_our_own_crash_and_does_not_forget_the_rung` |
+| 6d.3 | **CF-28 the operator allow-list.** `retrieval.browser_allowed_hosts`; checked before the guard, the limiter and the launch; per-request skip (`HostNotAllowedError`); a redirect may not leave the list; an unavailable rung still falls back. | `uv run pytest tests/integration/test_browser_policy.py -q` → **31 passed** |
+| 6d.4 | **CF-29 the Camoufox gate.** Explicit list required (empty = loopback only); launch options checked against an allow-list, each legacy forbidden option refused by name, `humanize`/`geoip` must be off, fingerprint must be pinned. The engine's real options pass. | same file, `test_cf_29_*` |
+| 6d.5 | **CF-24 JavaScript capability categories** from a probe visit, legacy precedence kept (configuration > execution > network). | `uv run pytest tests/unit/test_javascript_diagnosis.py -q` → **29 passed** |
+| 6d.6 | **CF-25 JavaScript-only versus challenge.** `diagnose_javascript` asks `challenges.py` first; an application shell at `/robots.txt` is reported with `NOTHING_TO_RENDER`, never advice to render. | same file, `test_cf_25_*` |
+| 6d.7 | **CF-23 the browser self-test**, loopback only, no URL parameter, two witnesses (aborted outside requests; served-path log). Real Chromium 151.0.7922.34: probe → `ok`, js-error → `javascript_execution_issue`, broken-resource → `network_resource_failure`, JS disabled → `browser_configuration_issue`, zero outside requests. | `uv run pytest tests/integration/test_browser_selftest.py -m "browser or not browser" -q` → **5 passed**; `uv run robots-intel adapters --selftest` printed the four categories |
+| 6d.8 | **Defect found in committed code: quadratic markup stripping.** `challenges.gate_page_reason` took **31.37 s** on 280 KB of `<html><script>` repeated (measured). Replaced in both modules by linear `domain/diagnostics/markup.py` `readable_text`; existing challenge tests unchanged and green. | `test_the_gate_page_check_is_linear_on_unclosed_script_tags`; `uv run pytest tests/unit/test_markup.py -q` → **14 passed** |
+
+#### Gate 6d — commands run
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q --cov --cov-fail-under=85` | **2116 passed, 13 skipped, 81 deselected** in 281.00s; **Total coverage: 91.86%** (before `test_markup.py` was added) |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0, **98%** |
+| `uv run pytest -m nocrawl -q` | **429 passed, 1 skipped** |
+| `uv run pytest -m browser -q` | **54 passed, 20 skipped** (the skips are Camoufox, which will not launch on this host) |
+| `uv run ruff check .` / `uv run ruff format --check .` | clean |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 148 source files |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date |
+
+The new domain modules: `browser.py` 100%, `javascript.py` 96%, `markup.py` 88% before its own
+test file. `browser_selftest.py` is 70% in the default run because its Chromium test is marked
+`browser` and deselected there, the same pattern as `infrastructure/retrieval/browser.py`.
+
+#### What this stage deliberately did not do
+
+- No report carries the browser or JavaScript findings yet (open issue 24, Stage 6e).
+- Camoufox was not launched: the gate is proven by unit tests and by the engine's real option
+  set passing it (`docs/LIMITATIONS.md` §2.3).
+
 ### Stage 6c — HTTP, headers, rate limiting and our own behaviour (2026-12-05)
 
 Pure half written by the handed-over session; infrastructure half, the adapter repoint, the
@@ -740,6 +776,12 @@ and has no caller yet.
 | 44 | R-13 is asserted by construction site (AST scan), not only by wiring | ADR 0012 §19 |
 | 45 | The adapters' `Retry-After` helper delegates to the domain parser with the injected clock; the value is not capped in the parser, only in the limiter | ADR 0012 §5, §6 |
 | 46 | `@settings(deadline=None)` on the one cold-start-flaky property test, rather than a project-wide profile, so every other property test keeps its deadline | open issue 25 |
+| 47 | Browser outcomes about this system (crash, unavailable, host not allowed) are skipped rungs, never attempts with a status; a crash is no longer `CONNECTION_FAILURE` | [ADR 0013](adr/0013-browser-and-javascript-diagnostics.md) §1–3 |
+| 48 | `retrieval.browser_allowed_hosts`: optional for Playwright, mandatory for Camoufox (empty = loopback only); checked before the guard, limiter and launch, and at every redirect hop | ADR 0013 §4–5 |
+| 49 | The Camoufox gate is an allow-list of launch options; `fingerprint` and `i_know_what_im_doing` are required here though forbidden in the legacy, because this tree pins one identity | ADR 0013 §6–7 |
+| 50 | The browser self-test takes no URL and serves its own loopback pages; its probe page reads no fingerprint surface | ADR 0013 §8 |
+| 51 | A JavaScript-only answer at `/robots.txt` is never advice to render; challenge classification runs first | ADR 0013 §9–10 |
+| 52 | Readable text is extracted in linear time (`markup.readable_text`), replacing a quadratic regex in `challenges.py` | ADR 0013 §11 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -862,12 +904,11 @@ and has no caller yet.
    assumed about their interception behaviour. Resolve by installing them and running
    `-m "nocrawl and browser"` against each, or by narrowing the parameter to Chromium and saying so.
 
-23. **23 of the 59 capability and defect ids are still uncovered** (25 at handover, 31 before
-   Stage 6c). Each is listed in `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the
-   sub-stage that will clear it, and skips with that reason printed. The remaining defects are
-   R-02, R-08, R-10, R-11 and R-12; the remaining capabilities are CF-23 … CF-25, CF-27 … CF-29
-   and CF-32 … CF-45. Resolve by finishing Stages 6d and 6e; the ledger fails the build if an id
-   is dropped from the audit or quietly marked done.
+23. **17 of the 59 capability and defect ids are still uncovered** (23 after Stage 6c). Each is
+   listed in `tests/unit/test_capability_matrix.py`'s `NOT_YET` with the sub-stage that will clear
+   it, and skips with that reason printed. The remaining defects are R-02, R-08, R-10, R-11 and
+   R-12; the remaining capabilities are CF-32 … CF-38 and CF-41 … CF-45. Resolve by finishing
+   Stage 6e; the ledger fails the build if an id is dropped from the audit or quietly marked done.
 
 24. **The diagnostics core is unreachable from outside the tests.** Nothing in `application/`,
    `interfaces/` or `infrastructure/` calls `detect_providers`, `classify_challenge`,
@@ -875,7 +916,9 @@ and has no caller yet.
    run or API response carries a diagnosis yet. `Container.network_probe()` builds a probe that
    nothing calls, and `should_probe` guards a call site that does not exist. The Stage 6a and 6b
    demonstrations had to assemble their own inputs. Stage 6e owns the wiring, and that is also
-   when `ParseResult.cloudflare_managed_lines` stops being an unused field.
+   when `ParseResult.cloudflare_managed_lines` stops being an unused field. Stage 6d added `browser_findings`, `diagnose_javascript` and the
+   browser self-test to the same list: the self-test is reachable through `robots-intel adapters
+   --selftest`, the other two only from tests.
 
 25. ~~A Hypothesis deadline flake on a cold run.~~ **Resolved in Stage 6c** with
    `@settings(deadline=None)` on the test (decision 46); the full suite then ran 1957 passed.

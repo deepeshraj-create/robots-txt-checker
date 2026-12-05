@@ -184,21 +184,27 @@ class Container:
                 )
             )
         if retrieval.enable_playwright:
-            adapters.append(self._browser_adapter(ChromiumEngine()))
+            adapters.append(self._browser_adapter(ChromiumEngine(), retrieval.browser_allow_list))
         if retrieval.enable_camoufox:
-            adapters.append(self._browser_adapter(CamoufoxEngine()))
+            # Never ``None``: an empty list confines Camoufox to loopback (CF-29).
+            adapters.append(
+                self._browser_adapter(CamoufoxEngine(), frozenset(retrieval.browser_allowed_hosts))
+            )
 
         self._adapters = adapters
         self._ladder = AdapterLadder(adapters)
         return self._ladder
 
-    def _browser_adapter(self, engine: BrowserEngine) -> BrowserRetrievalAdapter:
+    def _browser_adapter(
+        self, engine: BrowserEngine, allowed_hosts: frozenset[str] | None
+    ) -> BrowserRetrievalAdapter:
         return BrowserRetrievalAdapter(
             policy_factory=self.retrieval_policy,
             ssrf_factory=self.ssrf_guard,
             clock=self.clock,
             rate_limiter=self.rate_limiter,
             engine=engine,
+            allowed_hosts=allowed_hosts,
         )
 
     def analyse_run(self) -> AnalyseRun:

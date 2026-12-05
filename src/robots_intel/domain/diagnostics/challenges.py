@@ -25,6 +25,7 @@ from __future__ import annotations
 import re
 from typing import Final
 
+from robots_intel.domain.diagnostics.markup import readable_text
 from robots_intel.domain.diagnostics.models import ChallengeDiagnosis, Finding
 from robots_intel.domain.diagnostics.observation import Observation, ResponseObservation
 from robots_intel.domain.status import (
@@ -159,8 +160,6 @@ _GATE_TITLE = re.compile(
     r"|human verification|security check|captcha|just a moment|checking your browser)",
     re.IGNORECASE,
 )
-_MARKUP = re.compile(r"<(script|style|noscript|template)\b.*?</\1>|<[^>]+>", re.DOTALL)
-_WHITESPACE = re.compile(r"\s+")
 
 GATE_TEXT_LIMIT: Final = 300
 """Below this much readable text, a page carrying a widget *is* the widget.
@@ -185,7 +184,7 @@ def gate_page_reason(body: str) -> str | None:
     """Is this page little more than its widget? Returns why, or ``None``."""
     if _GATE_TITLE.search(body):
         return "a verification title"
-    text = _WHITESPACE.sub(" ", _MARKUP.sub(" ", body)).strip()
+    text = readable_text(body)  # linear: the old pattern was quadratic on unclosed tags
     if len(text) < GATE_TEXT_LIMIT:
         return f"{len(text)} characters of readable text"
     return None

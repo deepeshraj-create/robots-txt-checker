@@ -130,6 +130,7 @@ def test_the_adapter_reports_camoufox_as_its_name() -> None:
         ssrf_factory=lambda: pytest.fail("the name needs no guard"),
         clock=pytest.fail,  # type: ignore[arg-type]
         engine=CamoufoxEngine(),
+        allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     )
     assert adapter.name is AdapterName.CAMOUFOX
     assert adapter.profile.startswith("camoufox-")
@@ -218,6 +219,7 @@ async def test_a_browser_that_will_not_start_is_an_unusable_adapter(
         clock=local_container.clock,
         rate_limiter=local_container.rate_limiter,
         engine=engine,
+        allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     )
 
     for server in server_in():
@@ -248,6 +250,7 @@ async def adapter(local_container: Container) -> AsyncIterator[BrowserRetrievalA
         clock=local_container.clock,
         rate_limiter=local_container.rate_limiter,
         engine=CamoufoxEngine(),
+        allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     )
     health = await built.health()
     if not health.healthy:

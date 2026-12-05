@@ -65,8 +65,17 @@ from robots_intel.application.ports.retrieval import (
     RobotsFetchRequest,
 )
 from robots_intel.application.ports.system import Clock, RateLimiter
+from robots_intel.domain.diagnostics.browser import (
+    BrowserOutcome,
+    classify_browser_failure,
+    host_allowed,
+)
 from robots_intel.domain.errors import (
+    AdapterSkippedError,
     AdapterUnavailableError,
+    BrowserCrashedError,
+    ConfigurationError,
+    HostNotAllowedError,
     HostResolutionError,
     OutOfScopeUrlError,
     SsrfBlockedError,
@@ -301,6 +310,13 @@ class BrowserRetrievalAdapter:
     clock: Clock
     rate_limiter: RateLimiter | None = None
     engine: BrowserEngine = field(default_factory=ChromiumEngine)
+    allowed_hosts: frozenset[str] | None = None
+    """The operator's browser allow-list (CF-28). ``None`` means no list: any host.
+
+    Loopback is always allowed (``host_allowed``). Camoufox may not run without
+    a list — an empty one confines it to loopback — because it is the rung that
+    presents a generated identity (CF-29, ADR 0013).
+    """
 
     name: AdapterName = field(init=False)
     """Taken from the engine, not passed in.
@@ -312,6 +328,12 @@ class BrowserRetrievalAdapter:
 
     def __post_init__(self) -> None:
         self.name = self.engine.adapter
+        if self.name is AdapterName.CAMOUFOX and self.allowed_hosts is None:
+            msg = (
+                "the Camoufox rung needs an explicit host allow-list; pass an empty one "
+                "to confine it to loopback (CF-29)"
+            )
+            raise ConfigurationError(msg)
 
     @property
     def profile(self) -> str:
@@ -369,7 +391,7 @@ class BrowserRetrievalAdapter:
         )
         try:
             return await self._attempt(request, policy, guard, builder)
-        except AdapterUnavailableError:
+        except (AdapterUnavailableError, AdapterSkippedError):
             # Out past the broad handler below: the ladder has to see this as a
             # skipped rung, not as an attempt with a status.
             raise
@@ -386,6 +408,14 @@ class BrowserRetrievalAdapter:
             # Chromium ``net::`` code in the message. Importing the concrete type
             # at module scope would break a minimal install, and the
             # classification is what the evidence needs either way.
+            if classify_browser_failure(f"{type(error).__name__}: {error}") is BrowserOutcome.BROWSER_CRASHED:
+                # A dead browser is not a connection failure at the origin, and
+                # reporting it as one would escalate on our own fault (CF-27).
+                raise BrowserCrashedError(
+                    str(self.name),
+                    reason=f"the browser crashed mid-attempt; the origin may have received the request "
+                    f"({type(error).__name__}: {str(error)[:160]})",
+                ) from error
             return self._refused(builder, _status_for_error(error), error, guard)
 
     async def aclose(self) -> None:
@@ -402,6 +432,13 @@ class BrowserRetrievalAdapter:
     ) -> AdapterExecution:
         policy.check_target(request.resource.url)
         host, port = host_and_port(request.resource.url)
+        if not host_allowed(host, port, self.allowed_hosts):
+            # Before the guard, the limiter and the launch: nothing is resolved,
+            # waited for or started for a host the operator did not approve.
+            raise HostNotAllowedError(
+                str(self.name),
+                reason=f"{host} is not on retrieval.browser_allowed_hosts; nothing was requested",
+            )
         builder.note_addresses(approve_host(guard, host, port))
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)
@@ -425,6 +462,7 @@ class BrowserRetrievalAdapter:
             guard=guard,
             builder=builder,
             rate_limiter=self.rate_limiter,
+            allowed_hosts=self.allowed_hosts,
             target=request.resource.url,
             max_redirects=request.max_redirects,
             timeout_ms=request.timeout_seconds * 1000,
@@ -569,6 +607,7 @@ class _Leash:
     guard: SsrfGuard
     builder: ExecutionBuilder
     rate_limiter: RateLimiter | None
+    allowed_hosts: frozenset[str] | None
     target: str
     max_redirects: int
     timeout_ms: float
@@ -658,6 +697,9 @@ class _Leash:
         target = urljoin(current, location)
         self.policy.check_redirect(current, target, hop + 1)
         host, port = host_and_port(target)
+        if not host_allowed(host, port, self.allowed_hosts):
+            # A redirect may not carry the browser off the approved hosts.
+            raise OutOfScopeUrlError(target, reason="the redirect leaves the operator's browser allow-list")
         pinned = approve_host(self.guard, host, port)
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)

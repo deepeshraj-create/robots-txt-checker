@@ -56,7 +56,7 @@ blocked it. The two are different systems with different owners.
 
 ---
 
-## 2. Not yet proven (Stage 6c)
+## 2. Not yet proven (Stage 6d)
 
 ### 2.1 No live origin has been analysed
 
@@ -244,6 +244,27 @@ The per-host in-flight cap (`RateLimiter.hold`, default 1) holds regardless,
 because `AnalyseOrigin` takes it around the ladder. The global and browser caps
 become live when the job worker runs origins concurrently (Stage 9, open issue
 27).
+
+### 2.16 Browser and JavaScript findings reach no report
+
+`browser_findings` (CF-27) and `diagnose_javascript` (CF-25) are tested and called by nothing
+outside the tests; no report, CLI run or API response carries them yet. The browser self-test
+(CF-23, CF-24) is reachable through `robots-intel adapters --selftest` and nowhere else. Open
+issue 24; Stage 6e owns the wiring.
+
+### 2.17 The Camoufox gate is proven without a launch
+
+`check_camoufox_options` and the allow-list requirement are proven by unit tests and by the
+engine's real option set passing the gate. Camoufox itself still does not launch on the
+development host (§2.3), so no run has shown the gated options producing a working browser.
+
+### 2.18 The JavaScript-shell heuristic is the legacy one, unmeasured
+
+`js_signals` keeps the legacy thresholds (an empty application root or a `<noscript>` asking for
+JavaScript under 800 readable characters; any script under 300). They were not re-derived, and no
+live application shell answering `/robots.txt` has been observed. The failure mode is a soft 404
+reported as `possible` rather than `likely`; a challenge is never affected, because challenge
+classification runs first.
 
 ---
 

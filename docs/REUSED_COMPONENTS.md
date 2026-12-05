@@ -111,6 +111,19 @@ All listed with their tests in [ADR 0012](adr/0012-http-headers-rate-limiting-an
 | `behavior.js` limits: 60/min, 4 concurrent, 250 ms floor; flags endpoint concentration; parses URLs | our own limits (1/s, one at a time); concentration dropped (all our traffic is `/robots.txt`); host and path arrive split | `domain/diagnostics/behaviour.py` |
 | `x-forwarded-for` on a response is a proxy signal | not a signal; origins echo it from their own load balancer | `domain/diagnostics/http_headers.py` |
 
+### Departures recorded at Stage 6d
+
+All listed with their tests in [ADR 0013](adr/0013-browser-and-javascript-diagnostics.md).
+
+| Legacy behaviour | New behaviour | Where |
+|---|---|---|
+| a browser crash or launch failure is an outcome of the *visit*, and the manager falls back to the other adapter | a crash or an unapproved host is a per-request skipped rung, never an attempt with a status and never a reason to escalate | `domain/diagnostics/browser.py`, `domain/errors.py`, `application/use_cases/retrieve_robots.py` |
+| `BROWSER_ALLOWED_HOSTS` empty refuses every non-loopback host for every adapter, with an authorization reference per visit | empty: Playwright any host, Camoufox loopback only; non-empty: both only listed hosts; no per-visit reference, because a robots.txt fetch is not a handoff | `config.py`, `infrastructure/retrieval/browser.py` |
+| `FORBIDDEN_OPTIONS` deny-list, including `fingerprint` and `i_know_what_im_doing` | an allow-list of launch options; both of those are required, because one identity is pinned | `infrastructure/retrieval/camoufox.py` |
+| probe page reads `navigator.userAgent` and `navigator.platform` | reads no fingerprint surface | `infrastructure/retrieval/browser_selftest.py` |
+| a JavaScript-only page is answered with "render it in a browser for extraction" | `NOTHING_TO_RENDER`: rendered output would be site content, never a robots.txt | `domain/diagnostics/javascript.py` |
+| markup stripped by a lazy regex, quadratic on unclosed tags | linear `readable_text` | `domain/diagnostics/markup.py` |
+
 ## Network and transport
 
 | Component | Interface | Legacy tests | Decision | Target | Notes |

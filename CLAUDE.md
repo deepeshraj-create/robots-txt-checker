@@ -165,6 +165,7 @@ uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
 uv run alembic upgrade head                # migrations
 uv run pytest -m nocrawl                   # includes the probe's zero-bytes proof
 uv run robots-intel adapters               # which rungs are usable here, and which will not launch
+uv run robots-intel adapters --selftest    # plus the browser JavaScript self-test, on loopback only
 uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
 ```

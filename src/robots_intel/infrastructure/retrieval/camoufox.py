@@ -53,20 +53,25 @@ implemented and unproven. It is not claimed to work.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final
 
 from robots_intel.application.ports.retrieval import AdapterAvailability
+from robots_intel.domain.errors import ConfigurationError
 from robots_intel.domain.status import AdapterName
 
 if TYPE_CHECKING:
     from playwright.async_api import Browser, Playwright
 
 __all__ = [
+    "ALLOWED_LAUNCH_OPTIONS",
     "FIXED_FINGERPRINT_SEED",
     "FIXED_OS",
+    "FORBIDDEN_LAUNCH_OPTIONS",
     "CamoufoxEngine",
     "camoufox_availability",
+    "check_camoufox_options",
     "fixed_fingerprint",
 ]
 
@@ -87,6 +92,73 @@ identity is then traceable to a commit and a lockfile rather than to chance.
 
 FIXED_OS: Final = "windows"
 """One declared platform, not sampled per launch, for the same reason."""
+
+ALLOWED_LAUNCH_OPTIONS: Final = frozenset(
+    {
+        "headless",
+        "humanize",
+        "os",
+        "fingerprint",
+        "block_images",
+        "enable_cache",
+        "geoip",
+        "i_know_what_im_doing",
+    }
+)
+"""Every option this engine may pass. Anything else is refused (CF-29).
+
+An allow-list, where the legacy adapter kept a deny-list: Camoufox grows
+options release by release, and a deny-list says yes to each new one until
+someone remembers to add it. ``fingerprint`` and ``i_know_what_im_doing`` are on
+the legacy deny-list and on this allow-list, deliberately: the legacy agent
+let Camoufox rotate its identity per launch, and this engine pins one, which
+needs both (ADR 0003 §2, ADR 0013).
+"""
+
+FORBIDDEN_LAUNCH_OPTIONS: Final[dict[str, str]] = {
+    "proxy": "proxy routing changes who appears to ask",
+    "geoip_db": "a location lookup exists to make the identity match a proxy's address",
+    "disable_coop": "disables a browser isolation protection",
+    "ff_version": "spoofs the browser version",
+    "addons": "an extension can do anything a page cannot",
+    "firefox_user_prefs": "arbitrary preferences reopen everything this list closes",
+    "args": "arbitrary command-line flags reopen everything this list closes",
+    "config": "a raw identity override",
+    "webgl_config": "a spoofed GPU identity",
+    "main_world_eval": "evaluates scripts in the page's own world",
+    "window": "a chosen window size is part of a chosen identity",
+    "locale": "a chosen locale is part of a chosen identity",
+    "block_webrtc": "an identity-lab setting with no place in a robots.txt fetch",
+}
+"""The legacy ``FORBIDDEN_OPTIONS``, each with the reason, kept so each one has a
+named test. The allow-list already refuses them; this list is what the refusal
+message cites."""
+
+_MUST_BE_FALSE: Final = ("humanize", "geoip")
+
+
+def check_camoufox_options(options: Mapping[str, Any]) -> None:
+    """Refuse a launch configuration outside the fixed one, before anything starts.
+
+    Raised as ``ConfigurationError`` — the configuration is wrong, not the
+    origin — and checked inside ``launch_options`` so no code path can launch
+    with options this function has not seen.
+    """
+    problems: list[str] = []
+    for name in sorted(options):
+        if name in FORBIDDEN_LAUNCH_OPTIONS:
+            problems.append(f"{name!r} is never used: {FORBIDDEN_LAUNCH_OPTIONS[name]}")
+        elif name not in ALLOWED_LAUNCH_OPTIONS:
+            problems.append(f"{name!r} is not an option this engine passes")
+    problems.extend(
+        f"{name!r} must be False" for name in _MUST_BE_FALSE if options.get(name, False) is not False
+    )
+    if "fingerprint" not in options:
+        problems.append(
+            "the fingerprint must be pinned; without one Camoufox rotates its identity per launch"
+        )
+    if problems:
+        raise ConfigurationError("Camoufox launch options refused (CF-29): " + "; ".join(problems))
 
 
 def camoufox_availability(adapter: AdapterName = AdapterName.CAMOUFOX) -> AdapterAvailability:
@@ -182,7 +254,7 @@ class CamoufoxEngine:
         ``block_images`` and ``enable_cache`` are scope, not stealth: there are
         no images to want and nothing to cache between attempts.
         """
-        return {
+        options = {
             "headless": self.headless,
             "humanize": False,
             "os": FIXED_OS,
@@ -192,6 +264,8 @@ class CamoufoxEngine:
             "geoip": False,
             "i_know_what_im_doing": True,
         }
+        check_camoufox_options(options)
+        return options
 
     async def launch(self) -> Browser:
         """Start Camoufox through Playwright, with the fixed options.

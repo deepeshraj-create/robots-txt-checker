@@ -34,6 +34,8 @@ from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
 from robots_intel.domain.status import AdapterName, ParserProfile
 from robots_intel.infrastructure.reporting.json_report import render_json
+from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
+from robots_intel.infrastructure.retrieval.browser_selftest import run_browser_selftest
 from robots_intel.interfaces.composition import Container, build_container
 
 __all__ = ["build_parser", "main"]
@@ -124,7 +126,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     sub.add_parser("version", help="print the version and the configured User-Agent")
-    sub.add_parser("adapters", help="report which retrieval adapters are usable here")
+    adapters = sub.add_parser("adapters", help="report which retrieval adapters are usable here")
+    adapters.add_argument(
+        "--selftest",
+        action="store_true",
+        help=(
+            "also run each launchable browser through the JavaScript self-test, against a probe "
+            "site this command serves on 127.0.0.1. No origin is contacted."
+        ),
+    )
     return parser
 
 
@@ -144,7 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "version":
         return _version(settings)
     if args.command == "adapters":
-        return asyncio.run(_adapters(settings))
+        return asyncio.run(_adapters(settings, selftest=args.selftest))
     try:
         settings = _with_adapters(settings, args.adapter)
     except (ConfigurationError, ValueError) as error:
@@ -191,7 +201,7 @@ def _with_adapters(settings: Settings, names: Sequence[str] | None) -> Settings:
     )
 
 
-async def _adapters(settings: Settings) -> int:
+async def _adapters(settings: Settings, *, selftest: bool = False) -> int:
     """What is usable here, asked of each adapter rather than assumed.
 
     Prints every rung the ladder knows, not only the ones this configuration
@@ -231,9 +241,21 @@ async def _adapters(settings: Settings) -> int:
                 health = await adapter.health()
                 verdict = "launches" if health.healthy else "WILL NOT LAUNCH"
                 print(f"  launch: {verdict} - {health.detail}")
+                if selftest and health.healthy and isinstance(adapter, BrowserRetrievalAdapter):
+                    await _print_selftest(adapter, settings)
     finally:
         await container.aclose()
     return EXIT_OK
+
+
+async def _print_selftest(adapter: BrowserRetrievalAdapter, settings: Settings) -> None:
+    """CF-23: the browser's JavaScript capability, measured on loopback only."""
+    result = await run_browser_selftest(adapter.engine, user_agent=settings.retrieval.user_agent)
+    print(f"  selftest: {result.category.value} (browser {result.browser_version or 'unknown'})")
+    for page, report in result.pages.items():
+        print(f"    {page}: {report.category.value}")
+    if result.outside_requests:  # pragma: no cover - the route handler aborts them; reported if ever seen
+        print(f"    requests outside the probe site, aborted: {len(result.outside_requests)}")
 
 
 async def _analyse(args: argparse.Namespace, settings: Settings) -> int:

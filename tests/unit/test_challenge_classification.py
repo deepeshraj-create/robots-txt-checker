@@ -554,3 +554,19 @@ def test_managed_markers_with_no_confirming_header_are_only_possible() -> None:
     finding = next(f for f in result.findings if f.code == "managed_challenge_indicated")
     assert f"no {CONFIRMING_HEADER}" in finding.evidence
     assert finding.remediation == ORDINARY_RESTRICTION
+
+
+def test_the_gate_page_check_is_linear_on_unclosed_script_tags() -> None:
+    """Regression: the old markup pattern took 31 s on 280 KB of unclosed tags.
+
+    Found at Stage 6d. ``<(script|...)\b.*?</\1>`` starts a lazy scan to the
+    end of the body at every unclosed tag, so an origin could stall a diagnosis
+    by choosing its body. ``readable_text`` walks the body once.
+    """
+    import time  # noqa: PLC0415 - this test only
+
+    body = "<html><script>" * 20_000
+    started = time.perf_counter()
+    reason = gate_page_reason(body)
+    assert time.perf_counter() - started < 1.0
+    assert reason is not None  # an unclosed script has no readable text after it

@@ -389,3 +389,18 @@ def test_the_adapter_flag_only_accepts_the_rungs_that_exist() -> None:
     """argparse refuses an unknown name, rather than silently enabling nothing."""
     with pytest.raises(SystemExit):
         build_parser().parse_args(["analyse", "https://example.test", "--adapter", "selenium"])
+
+
+@pytest.mark.browser
+def test_cf_23_the_adapters_selftest_runs_on_loopback_only(capsys: pytest.CaptureFixture[str]) -> None:
+    """``robots-intel adapters --selftest`` prints a category per probe page."""
+    assert main(["adapters", "--selftest"]) == EXIT_OK
+    out = capsys.readouterr().out
+    if (
+        "playwright: usable" not in out
+        or "WILL NOT LAUNCH" in out.split("playwright:")[1].split("camoufox:")[0]
+    ):
+        pytest.skip("Chromium is not launchable here")
+    assert "selftest: ok" in out
+    assert "probe-js-error: javascript_execution_issue" in out
+    assert "requests outside the probe site" not in out

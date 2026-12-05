@@ -33,18 +33,6 @@ CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
 NOT_YET: Final[dict[str, str]] = {
-    "CF-23": "Stage 6d: browser diagnostics against a local probe site only.",
-    "CF-24": "Stage 6d: the JavaScript capability categories.",
-    "CF-25": "Stage 6d: telling a JS-only page from a challenge.",
-    "CF-27": "Stage 6d: browser launch/load/crash/timeout/redirect outcomes as classifications.",
-    "CF-28": (
-        "Stage 6d: the operator host allow-list. availability() and the ladder's fallback "
-        "exist; the allow-list does not."
-    ),
-    "CF-29": (
-        "Stage 6d: the Camoufox policy gates. The engine hard-codes the safe options and "
-        "nothing rejects a forbidden one."
-    ),
     "CF-32": ("Stage 6e: orchestration of every module for one failure, with a recorded diagnostic version."),
     "CF-33": "Stage 6e: root-cause scoring with contradicting evidence and UNKNOWN on a tie.",
     "CF-34": (

@@ -12,11 +12,14 @@ errors are for inputs we reject, invariants we broke, and policy we enforce.
 from __future__ import annotations
 
 __all__ = [
+    "AdapterSkippedError",
     "AdapterUnavailableError",
     "BareLabelInputError",
+    "BrowserCrashedError",
     "ConfigurationError",
     "DomainError",
     "EmailAddressInputError",
+    "HostNotAllowedError",
     "HostResolutionError",
     "InputRejectedError",
     "NoUsableAdapterError",
@@ -229,6 +232,40 @@ class AdapterUnavailableError(DomainError):
         super().__init__(f"Adapter {adapter!r} is unavailable: {reason}.", detail=reason)
         self.adapter = adapter
         self.reason = reason
+
+
+class AdapterSkippedError(DomainError):
+    """This rung is skipped for *this request* only; the next origin may use it.
+
+    Unlike ``AdapterUnavailableError``, which the ladder remembers for the rest
+    of the run, a skip is per request: a host missing from the browser
+    allow-list says nothing about the next host, and one browser crash says
+    nothing about the next launch. Raised where nothing the origin said is
+    being reported, so the ladder records a skip rather than an attempt.
+    """
+
+    code = "adapter_skipped"
+
+    def __init__(self, adapter: str, *, reason: str) -> None:
+        super().__init__(f"Adapter {adapter!r} skipped: {reason}.", detail=reason)
+        self.adapter = adapter
+        self.reason = reason
+
+
+class HostNotAllowedError(AdapterSkippedError):
+    """The host is not on the operator's browser allow-list (CF-28). Nothing was requested."""
+
+    code = "host_not_allowed"
+
+
+class BrowserCrashedError(AdapterSkippedError):
+    """The browser process died mid-attempt (CF-27).
+
+    A fact about the browser, not an answer from the origin. The origin may
+    have received the request before the crash, and the reason says so.
+    """
+
+    code = "browser_crashed"
 
 
 class NoUsableAdapterError(AdapterUnavailableError):

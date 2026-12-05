@@ -70,6 +70,7 @@ BUILDERS: dict[AdapterName, Builder] = {
         clock=container.clock,
         rate_limiter=container.rate_limiter,
         engine=CamoufoxEngine(),
+        allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     ),
 }
 

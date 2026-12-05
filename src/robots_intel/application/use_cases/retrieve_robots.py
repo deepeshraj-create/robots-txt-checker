@@ -38,7 +38,7 @@ from robots_intel.application.ports.retrieval import (
     RetrievalAdapter,
     RobotsFetchRequest,
 )
-from robots_intel.domain.errors import AdapterUnavailableError
+from robots_intel.domain.errors import AdapterSkippedError, AdapterUnavailableError
 from robots_intel.domain.status import (
     REFUSAL_STATUSES,
     AdapterName,
@@ -112,6 +112,12 @@ class AdapterLadder:
 
             try:
                 execution = await adapter.fetch(request)
+            except AdapterSkippedError as error:
+                # Per request, and not remembered: a host missing from the
+                # browser allow-list, or one browser crash, says nothing about
+                # the next origin (CF-27, CF-28).
+                skipped.append(SkippedAdapter(adapter=adapter.name, reason=error.reason))
+                continue
             except AdapterUnavailableError as error:
                 # Raised after ``availability()`` said yes: a browser that
                 # passes every install check and then fails to start. Recorded

@@ -23,6 +23,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from robots_intel.domain.diagnostics.browser import normalise_allowed_hosts
+
 __all__ = ["Settings", "get_settings"]
 
 DEFAULT_USER_AGENT = "RobotsIntelligenceBot/1.0 (+https://example.invalid/robots-intelligence-bot)"
@@ -56,6 +58,24 @@ class RetrievalSettings(BaseModel):
 
     browser_concurrency: Annotated[int, Field(ge=1, le=8)] = 2
     global_concurrency: Annotated[int, Field(ge=1, le=128)] = 8
+    browser_allowed_hosts: tuple[str, ...] = ()
+    """The operator's record of hosts whose owners approved browser access (CF-28).
+
+    Entries are ``host`` or ``host:port``, never URLs. Empty: the Playwright
+    rung may serve any host, and the Camoufox rung only loopback. Non-empty:
+    both browser rungs serve only these hosts (and loopback), and a redirect
+    may not carry a browser off them. Never taken from a request. ADR 0013.
+    """
+
+    @field_validator("browser_allowed_hosts")
+    @classmethod
+    def _allowed_hosts_are_hosts(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(sorted(normalise_allowed_hosts(value)))
+
+    @property
+    def browser_allow_list(self) -> frozenset[str] | None:
+        """The list for the Playwright rung: ``None`` when none is configured."""
+        return frozenset(self.browser_allowed_hosts) or None
 
     @field_validator("user_agent")
     @classmethod
@@ -233,6 +253,11 @@ class Settings(BaseSettings):
             warnings.append("retrieval.allow_private_addresses is enabled: the SSRF guard is relaxed.")
         if self.server.api_key is None and not self.server.is_loopback:
             warnings.append("No API key is configured.")
+        if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:
+            warnings.append(
+                "retrieval.enable_camoufox is on with no retrieval.browser_allowed_hosts: "
+                "the Camoufox rung will serve loopback only and skip every real origin."
+            )
         return tuple(warnings)
 
 

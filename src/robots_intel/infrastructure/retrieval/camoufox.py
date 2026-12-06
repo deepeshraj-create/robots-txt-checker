@@ -24,31 +24,26 @@ What is removed, by ADR 0003 and enforced below:
   draws and leaves fpgen generating a fresh navigator and screen. Seeding the
   generator and passing the resulting fingerprint is what actually fixes it,
   measured as three identical configurations in a row, and a test asserts it.
-* The **honest User-Agent** is set on the context, as on every other rung, so
-  the identity Camoufox assembles does not get to speak for us.
+* The **honest User-Agent** is what goes on the wire, as on every other rung.
+  Setting it on the context is not enough here: Camoufox applies it to
+  ``navigator.userAgent`` but builds the request with its generated identity's
+  Firefox User-Agent. The shared leash therefore sends every hop with our
+  header forced in (``browser.honest_request_headers``; open issue 35, found by
+  the first real launch on 2026-12-06), and
+  ``test_the_user_agent_on_the_wire_is_ours_not_the_generated_identitys`` is
+  the proof.
 * Everything else is the shared browser adapter: the same leash, the same hop
   loop, the same aborting of anything that is not the target robots.txt.
 
-**This engine is unverified on the development host.** Camoufox will not start
-here, and the cause is in the Camoufox build rather than in this code:
-
-    >>> node -e "require('child_process').spawnSync(EXE, ['-version'])"
-    spawn UNKNOWN   (errno -4094)
-    # with shell: true, the real message appears —
-    "The application has failed to start because its side-by-side
-     configuration is incorrect."
-
-The Windows Application log names the dependency: ``Activation context
-generation failed ... Dependent Assembly mozglue, type="win32",
-version="1.0.0.0" could not be found``. ``mozglue.dll`` is present and carries
-that assembly manifest as a resource, and the failure is identical on all three
-builds installed here (135.0.1-beta.24, the paired 158.0.1-beta.41 and
-159.0-beta.42), so it is not a bad download. Supplying the private assembly
-manifest on disk, in both documented probing locations, did not change it.
-``availability()`` therefore launches nothing and ``health()`` reports the
-launch error verbatim, the Camoufox tests are marked ``camoufox`` and skip with
-that reason printed, and ``docs/LIMITATIONS.md`` records the adapter as
-implemented and unproven. It is not claimed to work.
+**Launching on the development host.** Camoufox does not start when it was
+fetched from inside the Claude desktop app: that app is MSIX-packaged, its
+``%LOCALAPPDATA%`` writes are redirected into the package store, and Windows
+resolves ``camoufox.exe``'s private ``mozglue`` assembly outside the
+redirection, so the launch fails with ``spawn UNKNOWN`` ("side-by-side
+configuration is incorrect"). The same build launched by its real path starts
+(``docs/REVIEW_GATES_6_7_8.md`` §1). ``availability()`` launches nothing and
+``health()`` reports the launch error verbatim; the Camoufox tests are marked
+``camoufox`` and skip with that reason printed.
 """
 
 from __future__ import annotations

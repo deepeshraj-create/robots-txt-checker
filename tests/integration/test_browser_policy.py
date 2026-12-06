@@ -188,6 +188,7 @@ async def test_cf_28_a_redirect_may_not_carry_the_browser_off_the_list() -> None
         target="https://approved.example/robots.txt",
         max_redirects=5,
         timeout_ms=5000,
+        user_agent="RobotsIntelTest/1.0 (+https://example.invalid/robots-intelligence-bot)",
     )
     with pytest.raises(OutOfScopeUrlError, match="browser allow-list"):
         await leash._approve_hop(

@@ -52,7 +52,7 @@ stored and parsed, not what was transferred.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from urllib.parse import urljoin
@@ -114,10 +114,12 @@ __all__ = [
     "BrowserEngine",
     "BrowserRetrievalAdapter",
     "ChromiumEngine",
+    "honest_request_headers",
     "playwright_availability",
 ]
 
-ADAPTER_VERSION: Final = "1.0.0"
+ADAPTER_VERSION: Final = "1.1.0"
+"""1.1.0: every hop is sent with our User-Agent forced in (open issue 35)."""
 _IMPORT_HINT: Final = (
     "install the 'browser' extra and the browser: uv sync --extra browser; uv run playwright install chromium"
 )
@@ -466,6 +468,7 @@ class BrowserRetrievalAdapter:
             target=request.resource.url,
             max_redirects=request.max_redirects,
             timeout_ms=request.timeout_seconds * 1000,
+            user_agent=request.user_agent,
         )
         # Installed on the context before any page exists: a route added after a
         # page could miss that page's first requests.
@@ -547,6 +550,12 @@ class BrowserRetrievalAdapter:
         ``storage_state`` is left unset, so there is nothing to replay. The
         User-Agent is ours for the reason it is everywhere else: a server that
         wants to refuse this bot by name must be able to see who is asking.
+
+        Setting it here is **not** what puts it on the wire. Camoufox applies the
+        context's User-Agent to ``navigator.userAgent`` but builds the request
+        with its generated identity's header, and ``route.fetch()`` would reuse
+        that (measured 2026-12-06, open issue 35). The leash therefore sends the
+        headers itself, with ours forced in: :func:`honest_request_headers`.
         """
         headers = {}
         if request.accept_language:
@@ -571,6 +580,24 @@ class BrowserRetrievalAdapter:
             error,
             addresses=approved_addresses(guard),
         )
+
+
+def honest_request_headers(browser_headers: Mapping[str, str], user_agent: str) -> dict[str, str]:
+    """The headers the leash sends: the browser's, with **our** User-Agent and no other.
+
+    Every hop is sent with these, so the browser's own idea of its identity never
+    reaches the wire, whatever engine built the request (open issue 35: Camoufox
+    puts its generated Firefox User-Agent on the request even when the context
+    sets ours). Any spelling of ``user-agent`` the browser supplied is dropped
+    rather than overwritten, so there cannot be two. An empty User-Agent is
+    refused: sending none would let a server see the client library's default.
+    """
+    if not user_agent or not user_agent.strip():
+        msg = "no User-Agent to send: a browser rung never sends the browser's own identity"
+        raise ConfigurationError(msg)
+    headers = {name: value for name, value in browser_headers.items() if name.lower() != "user-agent"}
+    headers["user-agent"] = user_agent
+    return headers
 
 
 # --------------------------------------------------------------------------- #
@@ -611,8 +638,14 @@ class _Leash:
     target: str
     max_redirects: int
     timeout_ms: float
+    user_agent: str
     captured: _Captured | None = None
     refusal: Exception | None = None
+
+    def __post_init__(self) -> None:
+        # Fail closed before the route is installed: with no User-Agent of ours
+        # the browser's own would be the one on the wire.
+        honest_request_headers({}, self.user_agent)
 
     async def handle(self, route: Route) -> None:
         url = route.request.url
@@ -653,6 +686,7 @@ class _Leash:
             started = time.perf_counter()
             response = await route.fetch(
                 url=current,
+                headers=honest_request_headers(route.request.headers, self.user_agent),
                 max_redirects=0,
                 timeout=self.timeout_ms,
             )

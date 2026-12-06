@@ -289,6 +289,21 @@ async def test_the_user_agent_on_the_wire_is_ours_not_the_generated_identitys(
 
 
 @pytest.mark.camoufox
+async def test_every_redirect_hop_carries_our_user_agent_not_camoufoxs(
+    adapter: BrowserRetrievalAdapter,
+) -> None:
+    """Open issue 35: the first real launch sent ``... Firefox/158.0`` here. Every hop, not
+    only the first, goes out with our header."""
+    for target in server_in():
+        for source in server_in(redirect_to=f"{target.origin}/robots.txt"):
+            execution = await adapter.fetch(fetch_request(source.origin))
+
+            assert execution.status is RetrievalStatus.REDIRECTED_SUCCESS
+            sent = [entry.headers["user-agent"] for entry in (*source.log.entries, *target.log.entries)]
+            assert sent == [TEST_UA, TEST_UA]
+
+
+@pytest.mark.camoufox
 async def test_the_content_is_validated_as_a_robots_txt(
     adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:

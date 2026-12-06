@@ -154,6 +154,17 @@ async def test_the_user_agent_on_the_wire_is_ours(
     assert "Chrome/" not in sent["user-agent"]
 
 
+async def test_every_redirect_hop_carries_our_user_agent(adapter: BrowserRetrievalAdapter) -> None:
+    """Open issue 35: the leash sends each hop's headers itself, so each hop carries ours."""
+    for target in server_in():
+        for source in server_in(redirect_to=f"{target.origin}/robots.txt"):
+            execution = await adapter.fetch(fetch_request(source.origin))
+
+            assert execution.status is RetrievalStatus.REDIRECTED_SUCCESS
+            sent = [entry.headers["user-agent"] for entry in (*source.log.entries, *target.log.entries)]
+            assert sent == [TEST_UA, TEST_UA]
+
+
 async def test_the_body_and_its_validation_match_the_other_rungs(
     adapter: BrowserRetrievalAdapter, fixture_server: FixtureServer
 ) -> None:

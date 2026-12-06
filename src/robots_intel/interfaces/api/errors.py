@@ -179,7 +179,8 @@ def install_error_handlers(app: FastAPI) -> None:
     """Map every error path to problem+json."""
 
     async def _api_error(request: Request, exc: Exception) -> JSONResponse:
-        assert isinstance(exc, ApiError)  # noqa: S101 - registered for ApiError only
+        if not isinstance(exc, ApiError):  # registered for ApiError only
+            raise TypeError(type(exc).__name__)
         return problem_response(
             request,
             status=exc.status,
@@ -190,7 +191,8 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     async def _http_error(request: Request, exc: Exception) -> JSONResponse:
-        assert isinstance(exc, StarletteHTTPException)  # noqa: S101 - registered for it only
+        if not isinstance(exc, StarletteHTTPException):  # registered for StarletteHTTPException only
+            raise TypeError(type(exc).__name__)
         detail = exc.detail if isinstance(exc.detail, str) else _title(exc.status_code)
         headers: dict[str, Any] | None = getattr(exc, "headers", None)
         return problem_response(
@@ -202,7 +204,8 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
-        assert isinstance(exc, RequestValidationError)  # noqa: S101 - registered for it only
+        if not isinstance(exc, RequestValidationError):  # registered for RequestValidationError only
+            raise TypeError(type(exc).__name__)
         errors = _field_errors(exc)
         return problem_response(
             request,
@@ -213,7 +216,8 @@ def install_error_handlers(app: FastAPI) -> None:
         )
 
     async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
-        assert isinstance(exc, DomainError)  # noqa: S101 - registered for it only
+        if not isinstance(exc, DomainError):  # registered for DomainError only
+            raise TypeError(type(exc).__name__)
         return problem_response(
             request,
             status=DOMAIN_STATUS.get(exc.code, 400),

@@ -94,7 +94,7 @@ class MockIpIntelligence:
 
 def check_url_template(template: str) -> str:
     """Refuse a template that is not HTTPS or does not say where the address goes."""
-    parts = urlsplit(template.replace(PLACEHOLDER, "0.0.0.0"))  # noqa: S104 - a placeholder, never bound
+    parts = urlsplit(template.replace(PLACEHOLDER, "0.0.0.0"))  # noqa: S104  # nosec B104 - placeholder, never bound
     if parts.scheme != "https" or not parts.hostname:
         msg = "the IP-information URL template must be an https:// URL"
         raise ConfigurationError(msg)

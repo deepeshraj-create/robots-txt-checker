@@ -336,7 +336,9 @@ async def run_browser_selftest(
             outside.extend(escaped)
             pages["javascript-disabled"] = analyse_capabilities(visit)
 
-        assert main is not None  # noqa: S101 - SELFTEST_PAGES is not empty
+        if main is None:  # pragma: no cover - SELFTEST_PAGES is not empty
+            msg = "the self-test visited no page"
+            raise RuntimeError(msg)
         findings = browser_findings(
             BrowserVisit(
                 adapter=adapter, outcome=main.outcome, browser_version=browser.version, error=main.error

@@ -70,6 +70,8 @@ class RunRecord:
     failed_count: int
     options: str
     """The run's options, serialised, so a run can be explained or repeated."""
+    note: str | None = None
+    """The operator's free-text note, stored as given (Stage 9b)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +92,8 @@ class OriginRecord:
     """Set by ``set_statuses`` after discovery; the default until then."""
     historical_status: HistoricalStatus = HistoricalStatus.NOT_REQUESTED
     """Set by ``set_statuses`` after history is collected; the default until then."""
+    provider: str | None = None
+    """The provider the diagnosis *indicated* (never confirmed), set when stored (Stage 9b)."""
 
     @property
     def host_for_display(self) -> str:
@@ -116,6 +120,15 @@ class RunRepository(Protocol):
 
     async def set_state(self, run_id: str, state: RunState, *, at: datetime) -> None: ...
 
+    async def add_progress(self, run_id: str, *, succeeded: bool) -> None:
+        """Count one stored origin as completed or failed (Stage 9b), so a run's
+        progress is readable while it runs."""
+        ...
+
+    async def set_counts(self, run_id: str, *, completed: int, failed: int) -> None:
+        """Set the final counts when a run closes, from what was stored."""
+        ...
+
     async def record_rejected_inputs(self, run_id: str, rejected: Sequence[RejectedInput]) -> None:
         """Rejected inputs are stored with the run, never dropped."""
         ...
@@ -134,8 +147,18 @@ class OriginRepository(Protocol):
     async def find_by_key(self, run_id: str, origin_key: str) -> OriginRecord | None: ...
 
     async def list_for_run(
-        self, run_id: str, *, cursor: str | None = None, limit: int = 50
-    ) -> Page[OriginRecord]: ...
+        self,
+        run_id: str,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+        policy_status: str | None = None,
+        provider: str | None = None,
+        bot_verdict: tuple[str, str] | None = None,
+    ) -> Page[OriginRecord]:
+        """A run's origins by origin key. Filters (Stage 9b) narrow the page and the
+        ``total``; ``bot_verdict`` is ``(token, verdict)`` and reads the projection."""
+        ...
 
     async def set_statuses(
         self,

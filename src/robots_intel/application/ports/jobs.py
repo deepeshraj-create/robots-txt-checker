@@ -120,6 +120,14 @@ class JobQueue(Protocol):
 
     async def cancel_run(self, run_id: str) -> int: ...
 
+    async def requeue_run(self, run_id: str, *, now: datetime) -> int:
+        """Put a run's failed and cancelled jobs back to ``PENDING`` with fresh attempts.
+
+        Resuming (Stage 9b). Done jobs are left alone, and a requeued job whose
+        origin is already stored completes without a request (ADR 0021 §3).
+        """
+        ...
+
     async def reclaim_expired(self, *, now: datetime, limit: int = 100) -> int:
         """Return expired leases to ``PENDING``. Returns how many were reclaimed."""
         ...

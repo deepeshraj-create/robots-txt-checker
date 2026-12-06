@@ -204,7 +204,13 @@ class AnalyseRun:
     # -- persistence ------------------------------------------------------- #
 
     async def _open_run(
-        self, run_id: str, plan: InputPlan, options: AnalysisOptions, *, state: RunState = RunState.RUNNING
+        self,
+        run_id: str,
+        plan: InputPlan,
+        options: AnalysisOptions,
+        *,
+        state: RunState = RunState.RUNNING,
+        note: str | None = None,
     ) -> None:
         now = self.clock.now()
         async with self.unit_of_work() as uow:
@@ -219,6 +225,7 @@ class AnalyseRun:
                     completed_count=0,
                     failed_count=0,
                     options=_serialise(options),
+                    note=note,
                 )
             )
             if plan.rejected:
@@ -226,7 +233,12 @@ class AnalyseRun:
             await uow.commit()
 
     async def open_run(
-        self, plan: InputPlan, options: AnalysisOptions, *, state: RunState = RunState.PENDING
+        self,
+        plan: InputPlan,
+        options: AnalysisOptions,
+        *,
+        state: RunState = RunState.PENDING,
+        note: str | None = None,
     ) -> str:
         """Create a run and record its rejected inputs, without analysing anything.
 
@@ -234,7 +246,7 @@ class AnalyseRun:
         one job each, so the run starts ``PENDING``.
         """
         run_id = self.ids.new_id("run")
-        await self._open_run(run_id, plan, options, state=state)
+        await self._open_run(run_id, plan, options, state=state, note=note)
         return run_id
 
     async def store(
@@ -306,8 +318,15 @@ class AnalyseRun:
                 origin_id,
                 retrieval_status=analysis.retrieval_status,
                 policy_status=analysis.policy_status,
+                provider=(
+                    str(analysis.diagnosis.diagnosis.provider.provider)
+                    if analysis.diagnosis is not None
+                    else None
+                ),
                 discovery_status=outcome.status,
             )
+            # Live progress (Stage 9b): the same "succeeded" RunResult counts.
+            await uow.runs.add_progress(run_id, succeeded=analysis.execution.succeeded)
             await uow.commit()
         return origin_id
 

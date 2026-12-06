@@ -1,0 +1,369 @@
+"""Domain and application objects, as the API's response models (Stage 9b).
+
+Pure mapping and nothing else: no decision is made here that a test of the use
+case would not see. Every value comes from the stored, rebuilt analysis
+(:mod:`robots_intel.application.use_cases.stored_results`); a field the
+analysis does not have is left at its documented empty value, never filled in.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, cast
+
+from robots_intel.application.inputs import InputPlan
+from robots_intel.application.ports.repositories import AttemptRecord, OriginRecord, RunRecord
+from robots_intel.application.ports.retrieval import AdapterExecution
+from robots_intel.application.use_cases.adapter_status import AdapterStatus
+from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
+from robots_intel.application.use_cases.diagnose_retrieval import RetrievalDiagnosis
+from robots_intel.application.use_cases.stored_results import StoredOrigin
+from robots_intel.domain.bots.models import BotPolicy
+from robots_intel.domain.diagnostics.models import Finding
+from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RobotsRule, UserAgentGroup
+from robots_intel.domain.robots.rules import RulesReport
+from robots_intel.domain.status import (
+    ContentValidity,
+    EffectivePolicyStatus,
+    ProviderName,
+    RootCause,
+)
+from robots_intel.domain.urls.models import RejectedInput
+from robots_intel.interfaces.api.schemas import (
+    AdapterStatusOut,
+    AnalysisOut,
+    AttemptOut,
+    BotPolicyOut,
+    DirectiveOut,
+    EncodingOut,
+    FindingOut,
+    GroupOut,
+    InputValidationOut,
+    OriginOut,
+    ProviderDiagnosisOut,
+    RedirectHopOut,
+    RejectedInputOut,
+    RuleOut,
+    RunOut,
+    SitemapOut,
+    WarningOut,
+)
+
+__all__ = [
+    "adapter_out",
+    "analysis_out",
+    "attempt_out",
+    "bot_out",
+    "headline",
+    "origin_out",
+    "plan_out",
+    "rejected_out",
+    "run_out",
+    "warning_out",
+]
+
+_HEADLINES: dict[EffectivePolicyStatus, str] = {
+    EffectivePolicyStatus.RULES_APPLY: "robots.txt was read; its rules apply.",
+    EffectivePolicyStatus.FULL_ALLOW: (
+        "No robots.txt was served (a 4xx): RFC 9309 treats that as no restriction."
+    ),
+    EffectivePolicyStatus.FULL_DISALLOW: (
+        "The server failed (a 5xx or unreachable): RFC 9309 treats that as complete disallow."
+    ),
+    EffectivePolicyStatus.UNKNOWN: (
+        "robots.txt could not be read; the policy is unknown, which is never permission to crawl."
+    ),
+}
+
+
+def headline(policy: EffectivePolicyStatus) -> str:
+    """One factual sentence for a policy status. ``unknown`` never reads as permission."""
+    return _HEADLINES.get(policy, f"Policy status: {policy}.")
+
+
+def rejected_out(rejected: RejectedInput) -> RejectedInputOut:
+    return RejectedInputOut(
+        original=rejected.provenance.original,
+        source=rejected.provenance.source,
+        row=rejected.provenance.row,
+        code=rejected.code,
+        reason=rejected.reason,
+    )
+
+
+def plan_out(plan: InputPlan) -> InputValidationOut:
+    return InputValidationOut(
+        accepted_origins=tuple(resource.origin.key for resource in plan.resources),
+        duplicate_count=len(plan.duplicates),
+        rejected=tuple(rejected_out(r) for r in plan.rejected),
+    )
+
+
+def run_out(run: RunRecord, rejected: tuple[RejectedInput, ...] = ()) -> RunOut:
+    return RunOut(
+        run_id=run.run_id,
+        state=run.state,
+        created_at=run.created_at,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        origin_count=run.origin_count,
+        completed_count=run.completed_count,
+        failed_count=run.failed_count,
+        rejected=tuple(rejected_out(r) for r in rejected),
+        note=run.note,
+    )
+
+
+def _provider(value: str | None) -> ProviderName | None:
+    if value is None:
+        return None
+    try:
+        return ProviderName(value)
+    except ValueError:
+        return None
+
+
+def origin_out(record: OriginRecord, *, content_validity: ContentValidity | None = None) -> OriginOut:
+    return OriginOut(
+        origin_id=record.origin_id,
+        origin=record.origin.key,
+        robots_url=record.origin.robots_url,
+        display_host=record.host_for_display,
+        retrieval_status=record.retrieval_status,
+        policy_status=record.policy_status,
+        content_validity=content_validity,
+        provider=_provider(record.provider),
+        discovery_status=record.discovery_status,
+        historical_status=record.historical_status,
+        source=record.provenance.source,
+    )
+
+
+def _attempt(attempt_id: str, sequence: int, execution: AdapterExecution) -> AttemptOut:
+    body = execution.body
+    return AttemptOut(
+        attempt_id=attempt_id,
+        sequence=sequence,
+        adapter=execution.adapter,
+        adapter_version=execution.adapter_version,
+        profile=execution.profile,
+        requested_url=execution.requested_url,
+        final_url=execution.final_url,
+        status=execution.status,
+        http_status=execution.http_status,
+        started_at=execution.started_at,
+        finished_at=execution.finished_at,
+        total_ms=execution.timing.total_ms,
+        resolved_ips=execution.resolved_ips,
+        redirect_chain=tuple(
+            RedirectHopOut(
+                index=hop.index,
+                url=hop.url,
+                status=hop.status,
+                location=hop.location,
+                resolved_ip=hop.resolved_ip,
+                elapsed_ms=hop.elapsed_ms,
+            )
+            for hop in execution.redirect_chain
+        ),
+        raw_sha256=body.sha256 if body is not None else None,
+        raw_truncated=body.truncated if body is not None else False,
+        error_class=execution.error_class,
+        aborted_requests=execution.aborted_requests,
+    )
+
+
+def attempt_out(record: AttemptRecord) -> AttemptOut:
+    return _attempt(record.attempt_id, record.sequence, record.execution)
+
+
+def warning_out(warning: AnalysisWarning) -> WarningOut:
+    return WarningOut(
+        code=warning.code,
+        severity=warning.severity,
+        message=warning.message,
+        line=warning.line,
+        lines=tuple(getattr(warning, "lines", ()) or ()),
+    )
+
+
+def bot_out(policy: BotPolicy, analysis: OriginAnalysis) -> BotPolicyOut:
+    bot = policy.bot
+    source = policy.selection.source
+    group_source = cast(
+        "Literal['named', 'wildcard', 'none']",
+        source if source in ("named", "wildcard", "none") else "none",
+    )
+    return BotPolicyOut(
+        token=bot.token,
+        name=bot.name,
+        operator=bot.operator,
+        purpose=str(bot.purpose),
+        verified=bot.verified,
+        verdict=policy.verdict,
+        policy_status=analysis.policy_status,
+        named_in_file=policy.named_in_file,
+        group_source=group_source,
+        group_lines=tuple(policy.selection.group_lines),
+        explanation=policy.selection.explanation,
+        effective_crawl_delay=policy.effective_crawl_delay,
+        crawl_delay_honoured=policy.crawl_delay_honoured_by_bot,
+        profile_used=str(policy.profile_used),
+        profile_disagreements=tuple(policy.profile_disagreements),
+    )
+
+
+def _rule(rule: RobotsRule, rules: RulesReport | None) -> RuleOut:
+    analysed = rules.for_line(rule.line) if rules is not None else None
+    return RuleOut(
+        line=rule.line,
+        allow=rule.allow,
+        pattern=rule.pattern,
+        normalized_pattern=rule.normalized_pattern,
+        specificity=rule.specificity,
+        meaning=analysed.meaning if analysed else "",
+        applies_to=tuple(analysed.applies_to) if analysed else (),
+        beaten_by_line=analysed.beaten_by.line if analysed and analysed.beaten_by else None,
+        shadowed=bool(analysed and analysed.shadowed),
+        redundant=bool(analysed and analysed.redundant),
+        unreachable=bool(analysed and analysed.unreachable),
+    )
+
+
+def _group(group: UserAgentGroup, rules: RulesReport | None) -> GroupOut:
+    delays = group.crawl_delays
+    return GroupOut(
+        index=group.index,
+        start_line=group.start_line,
+        tokens=tuple(group.tokens),
+        rules=tuple(_rule(rule, rules) for rule in group.rules),
+        crawl_delay=str(delays[-1][1]) if delays else None,
+        merged_from=tuple(group.merged_from),
+    )
+
+
+def _finding(finding: Finding) -> FindingOut:
+    return FindingOut(
+        module=finding.module,
+        code=finding.code,
+        severity=finding.severity,
+        confidence=str(finding.confidence),
+        basis=str(finding.basis),
+        summary=finding.summary,
+        evidence=finding.evidence,
+        remediation=finding.remediation,
+    )
+
+
+def _diagnosis(result: RetrievalDiagnosis | None) -> ProviderDiagnosisOut | None:
+    if result is None:
+        return None
+    diagnosis = result.diagnosis
+    root = diagnosis.root_cause
+    return ProviderDiagnosisOut(
+        provider=diagnosis.provider.provider,
+        confidence=str(diagnosis.provider.confidence),
+        challenge_class=diagnosis.challenge.challenge_class,
+        error_code=diagnosis.challenge.error_code,
+        root_cause=root.cause if root is not None else RootCause.UNKNOWN,
+        root_cause_score=root.score if root is not None else 0.0,
+        explanation=root.explanation if root is not None else "Nothing failed, so no root cause is named.",
+        findings=tuple(_finding(f) for f in diagnosis.findings),
+        ip_range_version=diagnosis.provider.ip_range_version,
+    )
+
+
+def _summary_points(stored: StoredOrigin, parse: ParseResult | None) -> tuple[str, ...]:
+    analysis = stored.analysis
+    points = [
+        f"Retrieval: {analysis.retrieval_status} after {len(stored.attempts)} attempt(s).",
+        f"Policy status: {analysis.policy_status}.",
+    ]
+    if parse is not None:
+        points.append(
+            f"{len(parse.groups)} group(s), {len(parse.sitemaps)} sitemap declaration(s) "
+            "(parsed, never fetched)."
+        )
+    if analysis.warnings:
+        points.append(f"{len(analysis.warnings)} warning(s).")
+    if stored.catalogue_note:
+        points.append(stored.catalogue_note)
+    points.append(
+        "Rebuilt from the stored bytes; the adapters the ladder skipped and its stop reason "
+        "were not stored and are not shown."
+    )
+    return tuple(points)
+
+
+def analysis_out(stored: StoredOrigin) -> AnalysisOut:
+    analysis = stored.analysis
+    parse = analysis.parse
+    rules = analysis.rules
+    return AnalysisOut(
+        origin_id=stored.record.origin_id,
+        origin=stored.record.origin.key,
+        parser_version=parse.parser_version if parse is not None else "",
+        policy_status=analysis.policy_status,
+        content_validity=analysis.content_validity,
+        encoding=(
+            EncodingOut(
+                encoding=parse.encoding.encoding,
+                confidence=round(parse.encoding.confidence, 3),
+                had_bom=parse.encoding.had_bom,
+                declared_charset=parse.encoding.declared_charset,
+                lossy=parse.encoding.lossy,
+                eol_style=str(parse.encoding.eol_style),
+                byte_length=parse.encoding.byte_length,
+                truncated=parse.encoding.truncated,
+            )
+            if parse is not None
+            else None
+        ),
+        headline=headline(analysis.policy_status),
+        summary_points=_summary_points(stored, parse),
+        directives=(
+            tuple(
+                DirectiveOut(
+                    line=d.line,
+                    raw=d.raw,
+                    key=d.key,
+                    value=d.value,
+                    comment=d.comment,
+                    classification=str(d.classification),
+                    standing=str(d.standing),
+                    suggested_key=d.suggested_key,
+                )
+                for d in parse.directives
+            )
+            if parse is not None
+            else ()
+        ),
+        groups=tuple(_group(g, rules) for g in parse.groups) if parse is not None else (),
+        sitemaps=(
+            tuple(
+                SitemapOut(line=s.line, url=s.url, is_absolute=s.is_absolute, cross_host=s.cross_host)
+                for s in parse.sitemaps
+            )
+            if parse is not None
+            else ()
+        ),
+        bots=tuple(bot_out(p, analysis) for p in analysis.bots),
+        warnings=tuple(warning_out(w) for w in analysis.warnings),
+        diagnosis=_diagnosis(analysis.diagnosis),
+        cloudflare_managed_lines=tuple(parse.cloudflare_managed_lines) if parse is not None else (),
+    )
+
+
+def adapter_out(status: AdapterStatus) -> AdapterStatusOut:
+    availability = status.availability
+    return AdapterStatusOut(
+        adapter=availability.adapter,
+        installed=availability.installed,
+        usable=availability.usable,
+        version=availability.version,
+        browser_present=availability.browser_present,
+        healthy=status.healthy,
+        latency_ms=status.latency_ms,
+        profile=status.profile,
+        reason=availability.reason or status.health_detail,
+        install_hint=availability.install_hint,
+    )

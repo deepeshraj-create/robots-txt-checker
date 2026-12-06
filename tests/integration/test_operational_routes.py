@@ -8,6 +8,7 @@ that reports its own absence rather than an empty success.
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 from pathlib import Path
 
@@ -136,13 +137,38 @@ def test_readyz_reports_a_missing_worker_without_failing_readiness(
     """An API-only instance is a valid deployment: it serves reads correctly.
     But no run will progress, so that is reported rather than hidden."""
     migrate_to_head(file_settings)
+    # Stage 9b: the worker runs by default; an API-only instance turns it off.
+    api_only = file_settings.model_copy(
+        update={"server": file_settings.server.model_copy(update={"run_worker": False})}
+    )
 
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=api_only)) as client:
         body = client.get("/readyz").json()
 
     assert body["ready"] is True
     assert body["job_worker"] is False
     assert any("no job worker" in warning for warning in body["warnings"])
+
+
+def test_the_api_runs_its_worker_by_default_and_stops_it_on_shutdown(file_settings: Settings) -> None:
+    """Stage 9b, decision 2: the worker runs in the API process, started by the
+    lifespan and drained on shutdown."""
+    migrate_to_head(file_settings)
+    app = create_app(settings=file_settings)
+    with TestClient(app) as client:
+        body = client.get("/readyz").json()
+        container = app.state.container
+        assert body["job_worker"] is True
+        assert not any("no job worker" in warning for warning in body["warnings"])
+    assert container.worker_running is False
+
+
+def test_no_worker_starts_against_an_unmigrated_database(file_settings: Settings) -> None:
+    """Starting a worker that can only fail would hide the real problem; /readyz names it."""
+    with TestClient(create_app(settings=file_settings)) as client:
+        body = client.get("/readyz").json()
+    assert body["job_worker"] is False
+    assert body["ready"] is False
 
 
 def test_readyz_is_not_ready_when_the_database_is_unreachable(tmp_path: Path) -> None:
@@ -196,7 +222,9 @@ def test_the_lifespan_disposes_only_what_it_built(file_settings: Settings) -> No
         # Still usable: the lifespan did not dispose it.
         assert injected.engine.pool is not None
     finally:
-        pass
+        # The lifespan checked the schema through this engine (Stage 9b); the
+        # caller owns it, so the caller disposes it.
+        asyncio.run(injected.aclose())
 
 
 async def test_a_disposed_container_is_closed(file_settings: Settings) -> None:

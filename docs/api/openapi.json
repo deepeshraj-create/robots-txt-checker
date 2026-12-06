@@ -132,7 +132,15 @@
             "type": "array"
           },
           "content_validity": {
-            "$ref": "#/components/schemas/ContentValidity"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContentValidity"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "None when no response body was received to judge."
           },
           "diagnosis": {
             "anyOf": [
@@ -229,8 +237,7 @@
           "origin_id",
           "origin",
           "parser_version",
-          "policy_status",
-          "content_validity"
+          "policy_status"
         ],
         "title": "AnalysisOut",
         "type": "object"
@@ -769,6 +776,34 @@
         "title": "ExportRequestIn",
         "type": "object"
       },
+      "FieldErrorOut": {
+        "additionalProperties": false,
+        "description": "One failing field of a request. Never carries the rejected value itself.",
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "location": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location",
+          "message",
+          "kind"
+        ],
+        "title": "FieldErrorOut",
+        "type": "object"
+      },
       "FindingOut": {
         "additionalProperties": false,
         "properties": {
@@ -1187,6 +1222,15 @@
               }
             ],
             "title": "Detail"
+          },
+          "errors": {
+            "default": [],
+            "description": "Failing fields, for a 422.",
+            "items": {
+              "$ref": "#/components/schemas/FieldErrorOut"
+            },
+            "title": "Errors",
+            "type": "array"
           },
           "instance": {
             "anyOf": [
@@ -1789,6 +1833,24 @@
         "title": "SitemapOut",
         "type": "object"
       },
+      "UploadIn": {
+        "additionalProperties": false,
+        "description": "The upload form: one file, nothing else (``extra=\"forbid\"`` like every boundary model).",
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "TXT, CSV, XLSX, YAML or JSON; one URL or origin per row.",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "UploadIn",
+        "type": "object"
+      },
       "WarningCode": {
         "description": "Machine-readable anomaly codes.\n\nEvery warning carries one of these alongside its human-readable explanation,\nso reports can be filtered and regressions asserted on a stable key rather\nthan on wording. Seeded from the legacy warning catalogue\n(``docs/AUDIT.md`` section 6.5) plus the anomalies the brief adds.",
         "enum": [
@@ -1873,10 +1935,17 @@
         "title": "WarningOut",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "description": "The API key (ADR 0005). Enforced by middleware.",
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
-    "description": "This service requests **only** `scheme://host[:port]/robots.txt`, validated redirect targets of such a URL, and approved archive endpoints. It never requests homepages, product pages, login pages, sitemap XML or any other site content: `Sitemap:` declarations are parsed and never fetched. It contains no crawling code.\n\nIt does not circumvent anything. There is no CAPTCHA solving, challenge bypass, proxy rotation, cookie replay or fingerprint randomisation; one fixed documented client profile is used with an honest identifying User-Agent, and a challenge or an explicit refusal ends work on that origin.\n\nAn unreadable robots.txt is reported as `unknown`, never as permission to crawl.",
+    "description": "This service requests **only** `scheme://host[:port]/robots.txt`, validated redirect targets of such a URL, and approved archive endpoints. It never requests homepages, product pages, login pages, sitemap XML or any other site content: `Sitemap:` declarations are parsed and never fetched. It contains no crawling code.\n\nIt does not circumvent anything. There is no CAPTCHA solving, challenge bypass, proxy rotation, cookie replay or fingerprint randomisation; one fixed documented client profile is used with an honest identifying User-Agent, and a challenge or an explicit refusal ends work on that origin.\n\nAn unreadable robots.txt is reported as `unknown`, never as permission to crawl.\n\nWhen an API key is configured every `/api/v1` route and `/metrics` require it as an HTTP bearer token; `/healthz` and `/readyz` are open. Every error is `application/problem+json` and carries the request's `X-Request-ID`.",
     "summary": "Retrieves and analyses robots.txt only, and diagnoses why a retrieval failed.",
     "title": "Robots.txt Intelligence Platform",
     "version": "0.1.0"
@@ -1885,17 +1954,17 @@
   "paths": {
     "/api/v1/adapters": {
       "get": {
-        "description": "Availability always; health only when asked, and only against the local fixture server.",
+        "description": "Availability of every rung, enabled or not, without a request.\n\nWith ``check_health`` a present browser is launched (one check at a time)\nand nothing is requested; a plain rung's health is reported as not run.",
         "operationId": "list_adapters_api_v1_adapters_get",
         "parameters": [
           {
-            "description": "Run each adapter's local self-test.",
+            "description": "Launch each present browser once; nothing is fetched.",
             "in": "query",
             "name": "check_health",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Run each adapter's local self-test.",
+              "description": "Launch each present browser once; nothing is fetched.",
               "title": "Check Health",
               "type": "boolean"
             }
@@ -1956,6 +2025,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1964,9 +2043,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -1974,9 +2053,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Adapter status",
         "tags": [
           "system"
@@ -1985,8 +2069,18 @@
     },
     "/api/v1/inputs/upload": {
       "post": {
-        "description": "Size, row-count, extension and MIME are all checked; macros are refused.",
+        "description": "Size, row-count, extension and MIME are all checked; macros are refused.\n\nReturns what the file would become, exactly like ``/inputs/validate``. It\n**never** starts a run: send the accepted origins to ``POST /runs`` for that.",
         "operationId": "upload_input_api_v1_inputs_upload_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -2038,6 +2132,26 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unsupported file type or MIME."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2046,9 +2160,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2056,9 +2170,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Upload TXT, CSV, XLSX, YAML or JSON",
         "tags": [
           "inputs"
@@ -2067,7 +2186,7 @@
     },
     "/api/v1/inputs/validate": {
       "post": {
-        "description": "Show what the list would become, without starting a run.",
+        "description": "Show what the list would become. Starts nothing and makes no request.",
         "operationId": "validate_inputs_api_v1_inputs_validate_post",
         "requestBody": {
           "content": {
@@ -2130,6 +2249,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2138,9 +2267,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2148,9 +2277,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Dry-run an input list",
         "tags": [
           "inputs"
@@ -2222,6 +2356,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2230,9 +2374,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2240,9 +2384,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get one origin",
         "tags": [
           "origins"
@@ -2251,6 +2400,7 @@
     },
     "/api/v1/origins/{origin_id}/analysis": {
       "get": {
+        "description": "Rebuilt from the stored bytes; never refetched. An unknown profile is a 400.",
         "operationId": "get_analysis_api_v1_origins__origin_id__analysis_get",
         "parameters": [
           {
@@ -2332,6 +2482,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2340,9 +2500,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2350,9 +2510,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Full robots.txt analysis",
         "tags": [
           "origins"
@@ -2429,6 +2594,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2437,9 +2612,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2447,9 +2622,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Every retrieval attempt",
         "tags": [
           "origins"
@@ -2458,6 +2638,7 @@
     },
     "/api/v1/origins/{origin_id}/bots": {
       "get": {
+        "description": "Every catalogued bot's verdict, each beside the origin's policy status.",
         "operationId": "get_bot_policies_api_v1_origins__origin_id__bots_get",
         "parameters": [
           {
@@ -2525,6 +2706,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2533,9 +2724,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2543,9 +2734,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Per-bot verdicts",
         "tags": [
           "origins"
@@ -2622,6 +2818,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2630,9 +2836,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2640,9 +2846,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Archived copies",
         "tags": [
           "history"
@@ -2754,6 +2965,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2762,9 +2983,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2772,9 +2993,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Diff two snapshots",
         "tags": [
           "history"
@@ -2783,7 +3009,7 @@
     },
     "/api/v1/origins/{origin_id}/raw": {
       "get": {
-        "description": "Served as ``text/plain; charset=utf-8`` with ``nosniff``.\n\nThe bytes are immutable and content-addressed, so the SHA-256 in the\nattempt record identifies exactly what is returned.",
+        "description": "Served as an attachment, ``text/plain; charset=utf-8``, ``nosniff`` and a\nsandboxing CSP, so a browser never renders it as HTML.\n\nThe bytes are immutable and content-addressed; ``X-Content-SHA256`` names\nthem. 404 when no attempt received a body.",
         "operationId": "get_raw_document_api_v1_origins__origin_id__raw_get",
         "parameters": [
           {
@@ -2847,6 +3073,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "text/plain": {
@@ -2855,9 +3091,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "text/plain": {
                 "schema": {
@@ -2865,9 +3101,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Download the stored robots.txt exactly as received",
         "tags": [
           "origins"
@@ -2876,7 +3117,7 @@
     },
     "/api/v1/origins/{origin_id}/reanalyse": {
       "post": {
-        "description": "Reparse the stored document with the current parser. No network access.",
+        "description": "Reparse the stored document with the current parser and store the result. No network access.",
         "operationId": "reanalyse_api_v1_origins__origin_id__reanalyse_post",
         "parameters": [
           {
@@ -2940,6 +3181,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2948,9 +3199,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2958,9 +3209,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Reparse from stored bytes",
         "tags": [
           "origins"
@@ -3036,6 +3292,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3044,9 +3310,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3054,9 +3320,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Anomalies found",
         "tags": [
           "origins"
@@ -3147,6 +3418,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3155,9 +3436,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3165,16 +3446,21 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List runs, newest first",
         "tags": [
           "runs"
         ]
       },
       "post": {
-        "description": "Normalise the inputs, create the run and enqueue one job per origin.\n\nInvalid inputs are reported in ``rejected`` and never abort the batch.",
+        "description": "Normalise the inputs, create the run and enqueue one job per origin.\n\nInvalid inputs are reported in ``rejected`` and never abort the batch. An\noption the queued path cannot honour (discovery, variants, history, or an\nadapter list other than the configured ladder) is a 422, never ignored.",
         "operationId": "create_run_api_v1_runs_post",
         "requestBody": {
           "content": {
@@ -3237,6 +3523,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3245,9 +3541,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3255,9 +3551,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Start an analysis run",
         "tags": [
           "runs"
@@ -3266,6 +3567,7 @@
     },
     "/api/v1/runs/{run_id}": {
       "get": {
+        "description": "The run, its progress counts and the inputs it rejected.",
         "operationId": "get_run_api_v1_runs__run_id__get",
         "parameters": [
           {
@@ -3329,6 +3631,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3337,9 +3649,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3347,9 +3659,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get one run",
         "tags": [
           "runs"
@@ -3358,7 +3675,7 @@
     },
     "/api/v1/runs/{run_id}/cancel": {
       "post": {
-        "description": "Stop claiming new jobs and let in-flight work drain.",
+        "description": "Cancel unfinished jobs; a job in flight loses its lease and records nothing. 409 if closed.",
         "operationId": "cancel_run_api_v1_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -3422,6 +3739,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3430,9 +3757,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3440,9 +3767,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Cancel a run",
         "tags": [
           "runs"
@@ -3518,6 +3850,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3526,7 +3868,17 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error; logged with the request id."
           },
           "501": {
             "content": {
@@ -3536,9 +3888,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Implemented in Stage 9c."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List a run's exports",
         "tags": [
           "exports"
@@ -3619,6 +3976,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3627,7 +3994,17 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error; logged with the request id."
           },
           "501": {
             "content": {
@@ -3637,9 +4014,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Implemented in Stage 9c."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Create Export",
         "tags": [
           "exports"
@@ -3648,6 +4030,7 @@
     },
     "/api/v1/runs/{run_id}/origins": {
       "get": {
+        "description": "Cursor-paged. ``bot_verdict`` filters on one bot's verdict, so it needs ``bot``.\n\n``content_validity`` is not on the stored origin row and is left empty here;\n``GET /origins/{id}`` fills it.",
         "operationId": "list_run_origins_api_v1_runs__run_id__origins_get",
         "parameters": [
           {
@@ -3694,7 +4077,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/EffectivePolicyStatus"
                 },
                 {
                   "type": "null"
@@ -3704,35 +4087,58 @@
             }
           },
           {
+            "description": "The provider *indicated*.",
             "in": "query",
             "name": "provider",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "$ref": "#/components/schemas/ProviderName"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "The provider *indicated*.",
               "title": "Provider"
             }
           },
           {
+            "description": "Requires `bot`.",
             "in": "query",
             "name": "bot_verdict",
             "required": false,
             "schema": {
               "anyOf": [
                 {
+                  "$ref": "#/components/schemas/BotVerdict"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Requires `bot`.",
+              "title": "Bot Verdict"
+            }
+          },
+          {
+            "description": "Bot token for `bot_verdict`.",
+            "in": "query",
+            "name": "bot",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Bot Verdict"
+              "description": "Bot token for `bot_verdict`.",
+              "title": "Bot"
             }
           }
         ],
@@ -3787,6 +4193,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3795,9 +4211,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3805,9 +4221,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Origins in a run",
         "tags": [
           "runs"
@@ -3816,7 +4237,7 @@
     },
     "/api/v1/runs/{run_id}/resume": {
       "post": {
-        "description": "Pick up whatever is unfinished. Jobs are idempotent, so nothing is redone.",
+        "description": "Pick up whatever is unfinished. An origin already stored is not fetched again. 409 if complete.",
         "operationId": "resume_run_api_v1_runs__run_id__resume_post",
         "parameters": [
           {
@@ -3880,6 +4301,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -3888,9 +4319,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3898,9 +4329,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Resume an interrupted run",
         "tags": [
           "runs"
@@ -3925,66 +4361,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request or an input was rejected."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing or invalid API key."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such resource."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Conflicts with the resource's current state."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request failed schema validation."
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Declared but not yet implemented."
           }
         },
         "summary": "Liveness",
@@ -3995,7 +4371,7 @@
     },
     "/metrics": {
       "get": {
-        "description": "Prometheus text format.\n\n404 when metrics are switched off, rather than an empty 200 that a scraper\nwould record as a healthy target reporting nothing.",
+        "description": "Prometheus text format. Requires the API key when one is configured.\n\n404 when metrics are switched off, rather than an empty 200 that a scraper\nwould record as a healthy target reporting nothing.",
         "operationId": "metrics_metrics_get",
         "responses": {
           "200": {
@@ -4048,6 +4424,16 @@
             },
             "description": "Conflicts with the resource's current state."
           },
+          "413": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
           "422": {
             "content": {
               "text/plain": {
@@ -4056,9 +4442,9 @@
                 }
               }
             },
-            "description": "The request failed schema validation."
+            "description": "The request failed validation, or asked for an unsupported option."
           },
-          "501": {
+          "500": {
             "content": {
               "text/plain": {
                 "schema": {
@@ -4066,9 +4452,14 @@
                 }
               }
             },
-            "description": "Declared but not yet implemented."
+            "description": "Unexpected error; logged with the request id."
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Prometheus metrics",
         "tags": [
           "system"
@@ -4089,66 +4480,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request or an input was rejected."
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing or invalid API key."
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such resource."
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Conflicts with the resource's current state."
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The request failed schema validation."
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Declared but not yet implemented."
           }
         },
         "summary": "Readiness",

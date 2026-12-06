@@ -148,6 +148,7 @@ class SqlRunRepository:
             completed_count=row.completed_count,
             failed_count=row.failed_count,
             options=row.options,
+            note=row.note,
         )
 
     async def create(self, run: RunRecord) -> None:
@@ -162,6 +163,7 @@ class SqlRunRepository:
                 completed_count=run.completed_count,
                 failed_count=run.failed_count,
                 options=run.options,
+                note=run.note,
             )
         )
         await self._session.flush()
@@ -193,6 +195,8 @@ class SqlRunRepository:
         row.state = state.value
         if state is RunState.RUNNING and row.started_at is None:
             row.started_at = at
+        if state in (RunState.PENDING, RunState.RUNNING):
+            row.finished_at = None  # resumed (Stage 9b): open again
         if state in (
             RunState.COMPLETED,
             RunState.COMPLETED_WITH_FAILURES,
@@ -200,6 +204,24 @@ class SqlRunRepository:
             RunState.FAILED,
         ):
             row.finished_at = at
+        await self._session.flush()
+
+    async def add_progress(self, run_id: str, *, succeeded: bool) -> None:
+        row = await self._session.get(AnalysisRunRow, run_id)
+        if row is None:
+            return
+        if succeeded:
+            row.completed_count = (row.completed_count or 0) + 1
+        else:
+            row.failed_count = (row.failed_count or 0) + 1
+        await self._session.flush()
+
+    async def set_counts(self, run_id: str, *, completed: int, failed: int) -> None:
+        row = await self._session.get(AnalysisRunRow, run_id)
+        if row is None:
+            return
+        row.completed_count = completed
+        row.failed_count = failed
         await self._session.flush()
 
     async def record_rejected_inputs(self, run_id: str, rejected: Sequence[RejectedInput]) -> None:
@@ -253,6 +275,7 @@ class SqlOriginRepository:
             display_host="" if row.display_host == row.host else row.display_host,
             discovery_status=DiscoveryStatus(row.discovery_status),
             historical_status=HistoricalStatus(row.historical_status),
+            provider=row.provider,
         )
 
     async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None:
@@ -285,16 +308,36 @@ class SqlOriginRepository:
         return None if row is None else self._to_record(row)
 
     async def list_for_run(
-        self, run_id: str, *, cursor: str | None = None, limit: int = 50
+        self,
+        run_id: str,
+        *,
+        cursor: str | None = None,
+        limit: int = 50,
+        policy_status: str | None = None,
+        provider: str | None = None,
+        bot_verdict: tuple[str, str] | None = None,
     ) -> Page[OriginRecord]:
-        statement = select(OriginRow).where(OriginRow.run_id == run_id).order_by(OriginRow.origin_key)
+        conditions: list[Any] = [OriginRow.run_id == run_id]
+        if policy_status is not None:
+            conditions.append(OriginRow.policy_status == policy_status)
+        if provider is not None:
+            conditions.append(OriginRow.provider == provider)
+        if bot_verdict is not None:
+            token, verdict = bot_verdict
+            conditions.append(
+                OriginRow.origin_id.in_(
+                    select(OriginBotPolicyRow.origin_id).where(
+                        func.lower(OriginBotPolicyRow.token) == token.lower(),
+                        OriginBotPolicyRow.verdict == verdict,
+                    )
+                )
+            )
+        statement = select(OriginRow).where(*conditions).order_by(OriginRow.origin_key)
         if cursor is not None:
             (last_key,) = decode_cursor(cursor, expected=1)
             statement = statement.where(OriginRow.origin_key > last_key)
         rows = (await self._session.scalars(statement.limit(limit + 1))).all()
-        total = await self._session.scalar(
-            select(func.count()).select_from(OriginRow).where(OriginRow.run_id == run_id)
-        )
+        total = await self._session.scalar(select(func.count()).select_from(OriginRow).where(*conditions))
         page, next_cursor = _cut(rows, limit, lambda row: (row.origin_key,))
         return Page(
             items=tuple(self._to_record(row) for row in page),

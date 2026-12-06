@@ -23,6 +23,7 @@ from robots_intel.application.ports.ip import IpIntelligence
 from robots_intel.application.ports.jobs import JobType
 from robots_intel.application.ports.retrieval import RetrievalAdapter
 from robots_intel.application.ports.sources import HistorySource, HostDiscoverySource
+from robots_intel.application.use_cases.adapter_status import ReportAdapters
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions
@@ -31,11 +32,14 @@ from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, Dis
 from robots_intel.application.use_cases.history_changes import ExplainHistory
 from robots_intel.application.use_cases.job_worker import JobWorker
 from robots_intel.application.use_cases.queued_run import AnalyseQueuedOrigin, EnqueueRun, FinishRunWhenDone
+from robots_intel.application.use_cases.reanalyse_origin import ReanalyseOrigin
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
+from robots_intel.application.use_cases.run_control import CancelRun, ResumeRun, StartRun, ValidateInputs
+from robots_intel.application.use_cases.stored_results import StoredResults
 from robots_intel.config import Settings
 from robots_intel.domain.bots.models import BotCatalogue
-from robots_intel.domain.status import ParserProfile
+from robots_intel.domain.status import AdapterName, ParserProfile
 from robots_intel.infrastructure.bots.catalogue import load_catalogue
 from robots_intel.infrastructure.discovery.client import EvidenceClient
 from robots_intel.infrastructure.discovery.sources import (
@@ -130,6 +134,8 @@ class Container:
     _evidence_client: EvidenceClient | None = field(default=None, repr=False)
     _history_client: EvidenceClient | None = field(default=None, repr=False)
     _catalogue: BotCatalogue | None = field(default=None, repr=False)
+    _adapter_report: ReportAdapters | None = field(default=None, repr=False)
+    """One instance, so its health-check lock is shared by every request."""
     _browser_slots: asyncio.Semaphore | None = field(default=None, repr=False)
     """One semaphore for every browser rung, sized by ``retrieval.browser_concurrency``."""
 
@@ -338,6 +344,84 @@ class Container:
             after_job=FinishRunWhenDone(runs=runs, jobs=self.jobs, clock=self.clock),
         )
 
+    # -- the API's use cases (Stage 9b, ADR 0022) ------------------------ #
+
+    def stored_results(self) -> StoredResults:
+        """Stored runs and origins rebuilt from evidence. Never makes a request."""
+        return StoredResults(
+            self.unit_of_work,
+            catalogue=self.bot_catalogue(),
+            history_changes=self.explain_history(),
+        )
+
+    def reanalyse_origin(self) -> ReanalyseOrigin:
+        return ReanalyseOrigin(stored=self.stored_results(), unit_of_work=self.unit_of_work)
+
+    def validate_inputs(self) -> ValidateInputs:
+        return ValidateInputs(max_rows=self.settings.analysis.max_input_rows)
+
+    def configured_adapters(self) -> tuple[AdapterName, ...]:
+        retrieval = self.settings.retrieval
+        names = [AdapterName.HTTP]
+        for name, on in (
+            (AdapterName.CURL_CFFI, retrieval.enable_curl_cffi),
+            (AdapterName.PLAYWRIGHT, retrieval.enable_playwright),
+            (AdapterName.CAMOUFOX, retrieval.enable_camoufox),
+        ):
+            if on:
+                names.append(name)
+        return tuple(names)
+
+    def start_run(self) -> StartRun:
+        def options(profile: ParserProfile | None, probes: tuple[str, ...] | None) -> AnalysisOptions:
+            return self.analysis_options(profile=profile, probe_paths=probes)
+
+        return StartRun(
+            validate=self.validate_inputs(),
+            enqueue=self.enqueue_run(),
+            options=options,
+            configured_adapters=self.configured_adapters(),
+        )
+
+    def cancel_run(self) -> CancelRun:
+        return CancelRun(runs=self.analyse_run(), jobs=self.jobs, clock=self.clock)
+
+    def resume_run(self) -> ResumeRun:
+        return ResumeRun(runs=self.analyse_run(), jobs=self.jobs, clock=self.clock)
+
+    async def all_adapters(self) -> list[RetrievalAdapter]:
+        """Every rung, constructed for an availability report and never asked to fetch.
+
+        Separate instances from the ladder's, closed by the caller: reporting on
+        a rung this configuration does not enable must not enable it.
+        """
+        retrieval = self.settings.retrieval
+        return [
+            HttpRetrievalAdapter(
+                policy_factory=self.retrieval_policy,
+                ssrf_factory=self.ssrf_guard,
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+            ),
+            CurlCffiRetrievalAdapter(
+                policy_factory=self.retrieval_policy,
+                ssrf_factory=self.ssrf_guard,
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+                impersonate=retrieval.curl_cffi_profile,
+            ),
+            self._browser_adapter(ChromiumEngine(), retrieval.browser_allow_list),
+            self._browser_adapter(CamoufoxEngine(), frozenset(retrieval.browser_allowed_hosts)),
+        ]
+
+    def report_adapters(self) -> ReportAdapters:
+        if self._adapter_report is None:
+            self._adapter_report = ReportAdapters(
+                build=self.all_adapters,
+                enabled=dict.fromkeys(self.configured_adapters(), True),
+            )
+        return self._adapter_report
+
     def evidence_client(self) -> EvidenceClient:
         """The one client for third-party discovery evidence (Stage 7b, ADR 0016)."""
         if self._evidence_client is None:
@@ -488,6 +572,13 @@ class Container:
             stale_leases=stale,
             warnings=tuple(warnings),
         )
+
+    async def schema_at_head(self) -> bool:
+        """Whether the database is reachable and migrated, so a worker can start (Stage 9b)."""
+        try:
+            return (await read_schema_version(self.engine)).at_head
+        except Exception:  # an unreachable database is "not at head", reported by /readyz
+            return False
 
     async def aclose(self) -> None:
         for adapter in self._adapters:

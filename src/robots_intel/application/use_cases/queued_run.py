@@ -41,6 +41,7 @@ from robots_intel.domain.status import (
     TRANSIENT_STATUSES,
     EffectivePolicyStatus,
     ParserProfile,
+    RetrievalStatus,
     RunState,
 )
 from robots_intel.domain.urls.models import InputProvenance
@@ -49,12 +50,15 @@ __all__ = [
     "AnalyseQueuedOrigin",
     "EnqueueRun",
     "FinishRunWhenDone",
+    "catalogue_label",
     "options_from_run",
     "origin_job_payload",
     "origin_resource_id",
+    "recorded_catalogue",
     "resource_from_payload",
 ]
 
+_SUCCEEDED = (RetrievalStatus.SUCCESS, RetrievalStatus.REDIRECTED_SUCCESS)
 _NOT_STARTED = (RunState.PENDING,)
 _CLOSED = (RunState.COMPLETED, RunState.COMPLETED_WITH_FAILURES, RunState.CANCELLED, RunState.FAILED)
 
@@ -105,17 +109,31 @@ def resource_from_payload(payload: str) -> RobotsResourceRef:
     return dataclasses.replace(resource, provenance=InputProvenance(**provenance))
 
 
-def options_from_run(run: RunRecord, catalogue: BotCatalogue | None) -> AnalysisOptions:
+def catalogue_label(catalogue: BotCatalogue | None) -> str | None:
+    return f"{catalogue.source}@{catalogue.version}" if catalogue is not None else None
+
+
+def recorded_catalogue(run: RunRecord) -> str | None:
+    """The catalogue label a run was created with, as it recorded it."""
+    value = json.loads(run.options).get("bot_catalogue")
+    return None if value is None else str(value)
+
+
+def options_from_run(
+    run: RunRecord, catalogue: BotCatalogue | None, *, strict: bool = True
+) -> AnalysisOptions:
     """The run's analysis options, from what the run recorded when it was created.
 
-    Refuses rather than guesses when the configured catalogue is not the one the
-    run was created with: verdicts judged against a different catalogue would
-    not be the run the operator asked for.
+    ``strict`` (the queued handler): refuses rather than guesses when the
+    configured catalogue is not the one the run was created with, because
+    verdicts judged against a different catalogue would not be the run the
+    operator asked for. Not strict (reading a stored run, Stage 9b): the current
+    catalogue is used and the caller says so (``StoredOrigin.catalogue_note``).
     """
     data: dict[str, Any] = json.loads(run.options)
     recorded = data.get("bot_catalogue")
-    current = f"{catalogue.source}@{catalogue.version}" if catalogue is not None else None
-    if recorded != current:
+    current = catalogue_label(catalogue)
+    if strict and recorded != current:
         msg = f"run {run.run_id} was created with bot catalogue {recorded!r}, the worker has {current!r}"
         raise ConfigurationError(msg)
     return AnalysisOptions(
@@ -146,8 +164,8 @@ class EnqueueRun:
     ids: IdGenerator
     max_attempts: int = 3
 
-    async def __call__(self, plan: InputPlan, options: AnalysisOptions) -> str:
-        run_id = await self.runs.open_run(plan, options, state=RunState.PENDING)
+    async def __call__(self, plan: InputPlan, options: AnalysisOptions, *, note: str | None = None) -> str:
+        run_id = await self.runs.open_run(plan, options, state=RunState.PENDING, note=note)
         now = self.clock.now()
         records = [
             JobRecord(
@@ -257,5 +275,11 @@ class FinishRunWhenDone:
             readable = [o for o in stored.items if o.policy_status is EffectivePolicyStatus.RULES_APPLY]
             complete = len(stored.items) == run.origin_count and len(readable) == run.origin_count
             state = RunState.COMPLETED if complete else RunState.COMPLETED_WITH_FAILURES
+            # Final counts from what was stored (Stage 9b): an input whose job failed
+            # outright stored nothing and counts as failed.
+            succeeded = sum(1 for o in stored.items if o.retrieval_status in _SUCCEEDED)
+            await uow.runs.set_counts(
+                run_id, completed=succeeded, failed=max(run.origin_count - succeeded, 0)
+            )
             await uow.runs.set_state(run_id, state, at=self.clock.now())
             await uow.commit()

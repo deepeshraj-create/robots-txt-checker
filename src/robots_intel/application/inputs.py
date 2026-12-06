@@ -22,7 +22,7 @@ from robots_intel.domain.origins.models import Origin, RobotsResourceRef
 from robots_intel.domain.urls.models import InputProvenance, NormalizedUrl, RejectedInput
 from robots_intel.domain.urls.normalization import normalize_url
 
-__all__ = ["InputPlan", "plan_origins"]
+__all__ = ["InputPlan", "plan_numbered", "plan_origins"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,12 +68,26 @@ def plan_origins(
     Blank lines and lines beginning with ``#`` are skipped without a rejection:
     they are how people comment and space out a list, not mistakes.
     """
+    return plan_numbered(enumerate(values, start=1), source=source, default_scheme=default_scheme)
+
+
+def plan_numbered(
+    rows: Iterable[tuple[int, str]],
+    *,
+    source: str = "text",
+    default_scheme: str = "https",
+) -> InputPlan:
+    """:func:`plan_origins` for rows that carry their own row number.
+
+    An uploaded file's row numbers are the file's (a CSV header is row 1), so a
+    rejection points at the line the operator will find in their own file.
+    """
     resources: list[RobotsResourceRef] = []
     rejected: list[RejectedInput] = []
     duplicates: list[tuple[InputProvenance, Origin]] = []
     seen: dict[str, RobotsResourceRef] = {}
 
-    for row, value in enumerate(values, start=1):
+    for row, value in rows:
         text = value.strip()
         if not text or text.startswith("#"):
             continue

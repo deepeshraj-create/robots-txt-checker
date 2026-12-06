@@ -21,7 +21,7 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from robots_intel.domain.diagnostics.browser import normalise_allowed_hosts
@@ -133,21 +133,31 @@ class ServerSettings(BaseModel):
 
     host: str = "127.0.0.1"
     port: Annotated[int, Field(ge=1, le=65535)] = 8000
-    api_key: str | None = None
+    api_key: SecretStr | None = None
+    """``SecretStr`` so the key never appears in ``repr(Settings)``, a log line or a
+    traceback (Stage 9b, ADR 0022). Read it with ``get_secret_value()`` only where
+    it is compared."""
     allow_remote_bind: bool = False
+    run_worker: bool = True
+    """Run the job worker inside the API process (ADR 0022). One process only:
+    the rate limiter and circuit breaker are process-local (open issue 39)."""
 
-    @field_validator("api_key")
+    @field_validator("api_key", mode="before")
     @classmethod
-    def _api_key_must_be_real(cls, value: str | None) -> str | None:
-        if value is None or value == "":
+    def _api_key_must_be_real(cls, value: object) -> SecretStr | None:
+        raw = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if raw is None or raw == "":
             return None
-        if len(value) < MIN_API_KEY_LENGTH:
+        if not isinstance(raw, str):
+            msg = "server.api_key must be a string."
+            raise ValueError(msg)  # noqa: TRY004 - pydantic reports ValueError, not TypeError
+        if len(raw) < MIN_API_KEY_LENGTH:
             msg = f"server.api_key must be at least {MIN_API_KEY_LENGTH} characters."
             raise ValueError(msg)
-        if _PLACEHOLDER_SECRET.search(value):
+        if _PLACEHOLDER_SECRET.search(raw):
             msg = "server.api_key still looks like a placeholder. Generate a real random secret."
             raise ValueError(msg)
-        return value
+        return SecretStr(raw)
 
     @property
     def is_loopback(self) -> bool:

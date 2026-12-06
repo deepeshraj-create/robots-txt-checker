@@ -135,7 +135,7 @@ pretty = true
 files = ["src", "tests", "scripts"]
 
 [[tool.mypy.overrides]]
-module = ["curl_cffi.*", "camoufox.*", "protego.*"]
+module = ["curl_cffi.*", "camoufox.*", "protego.*", "openpyxl.*"]
 ignore_missing_imports = true
 
 # --------------------------------------------------------------------------- #
@@ -172,6 +172,7 @@ filterwarnings = [
 # --------------------------------------------------------------------------- #
 [tool.coverage.run]
 branch = true
+concurrency = ["greenlet", "thread"]
 source = ["src/robots_intel"]
 
 [tool.coverage.report]

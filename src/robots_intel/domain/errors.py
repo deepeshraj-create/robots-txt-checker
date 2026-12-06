@@ -30,9 +30,13 @@ __all__ = [
     "PolicyViolationError",
     "RefusedProposalError",
     "RetrievalPolicyError",
+    "RunStateConflictError",
     "SsrfBlockedError",
     "TooManyRedirectsError",
+    "UnreadableUploadError",
     "UnsafeUploadError",
+    "UnsupportedRunOptionError",
+    "UnsupportedUploadError",
     "UrlNormalizationError",
 ]
 
@@ -98,6 +102,18 @@ class UnsafeUploadError(InputRejectedError):
     """
 
     code = "unsafe_upload"
+
+
+class UnsupportedUploadError(UnsafeUploadError):
+    """An upload's type is not one we read, or its declared MIME contradicts its extension (415)."""
+
+    code = "unsupported_upload_type"
+
+
+class UnreadableUploadError(UnsafeUploadError):
+    """An upload of a supported type that could not be read: bad encoding, bad syntax, wrong shape (400)."""
+
+    code = "unreadable_upload"
 
 
 # --------------------------------------------------------------------------- #
@@ -324,3 +340,19 @@ class NoUsableAdapterError(AdapterUnavailableError):
 
 class ParserProfileError(DomainError):
     code = "unknown_parser_profile"
+
+
+class UnsupportedRunOptionError(DomainError):
+    """A run option this path cannot honour (Stage 9b, ADR 0022).
+
+    Refused rather than ignored: a run that silently skipped the discovery or the
+    history the operator asked for would report less than it claims to.
+    """
+
+    code = "option_not_supported_on_queued_run"
+
+
+class RunStateConflictError(DomainError):
+    """The run's state does not allow this action (cancel a closed run, resume a completed one)."""
+
+    code = "run_state_conflict"

@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 from scripts.export_openapi import render
 
 from robots_intel.config import DEFAULT_USER_AGENT, RetrievalSettings, ServerSettings
@@ -80,11 +80,17 @@ def test_every_route_declares_a_problem_response(document: dict[str, Any]) -> No
 
 
 def test_unimplemented_routes_answer_501_not_500() -> None:
-    """A declared-but-unbuilt route must say so, not crash."""
+    """A declared-but-unbuilt route must say so, not crash.
+
+    Stage 9b implemented every route except the exports, which are Stage 9c's;
+    those answer a 501 problem document naming the stage that builds them.
+    """
     with TestClient(create_app()) as client:
-        response = client.get(f"{API_PREFIX}/runs")
+        response = client.get(f"{API_PREFIX}/runs/any/exports")
     assert response.status_code == 501
-    assert "Stage" in response.json()["detail"]
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "not_implemented"
+    assert "Stage 9c" in response.json()["detail"]
 
 
 def test_healthz_is_live_without_any_dependency() -> None:
@@ -156,9 +162,9 @@ def test_binding_beyond_loopback_needs_a_real_api_key() -> None:
     with pytest.raises(ValidationError, match="api_key is required"):
         ServerSettings(host="0.0.0.0", allow_remote_bind=True)  # noqa: S104 - asserting this is refused
     with pytest.raises(ValidationError, match="at least 32"):
-        ServerSettings(host="10.0.0.5", allow_remote_bind=True, api_key="short")
+        ServerSettings(host="10.0.0.5", allow_remote_bind=True, api_key=SecretStr("short"))
     with pytest.raises(ValidationError, match="placeholder"):
-        ServerSettings(host="10.0.0.5", allow_remote_bind=True, api_key="changeme-" + "0" * 32)
+        ServerSettings(host="10.0.0.5", allow_remote_bind=True, api_key=SecretStr("changeme-" + "0" * 32))
 
 
 def test_a_loopback_bind_needs_nothing() -> None:

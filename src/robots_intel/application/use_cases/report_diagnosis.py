@@ -15,10 +15,10 @@ party. Both are recorded as skipped, with that reason.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from robots_intel.application.ports.repositories import UnitOfWork
+from robots_intel.application.ports.repositories import AttemptRecord, UnitOfWork
 from robots_intel.application.use_cases.diagnose_retrieval import (
     RetrievalDiagnosis,
     observation_from_attempts,
@@ -26,8 +26,9 @@ from robots_intel.application.use_cases.diagnose_retrieval import (
 from robots_intel.domain.diagnostics.defects import propose_patch
 from robots_intel.domain.diagnostics.orchestrator import diagnose
 from robots_intel.domain.diagnostics.recovery import Authorization, plan_recovery
+from robots_intel.domain.status import RetrievalStatus
 
-__all__ = ["NOT_RE_RUN", "ReportDiagnosis"]
+__all__ = ["NOT_RE_RUN", "ReportDiagnosis", "diagnosis_from_attempts"]
 
 NOT_RE_RUN = "not re-run for a report: a report never makes a request"
 
@@ -43,26 +44,38 @@ class ReportDiagnosis:
             attempts = await uow.attempts.list_for_origin(origin_id)
         if origin is None or not attempts:
             return None
-        executions = tuple(record.execution for record in attempts)
-        status = origin.retrieval_status or executions[-1].status
-        diagnosis = diagnose(
-            observation_from_attempts(attempts[-1].resource.url, executions),
-            status=status,
-            # The moment of the attempt, not of the report: a Retry-After date
-            # is read against when it was received.
-            now=executions[-1].finished_at,
-            probe_skipped_because=NOT_RE_RUN,
-            ip_skipped_because=NOT_RE_RUN,
+        return diagnosis_from_attempts(
+            attempts, status=origin.retrieval_status, authorization=self.authorization
         )
-        plan = (
-            plan_recovery(
-                diagnosis.root_cause,
-                url=attempts[-1].resource.url,
-                authorization=self.authorization,
-                rate_limit=diagnosis.rate_limit,
-            )
-            if diagnosis.root_cause is not None
-            else None
+
+
+def diagnosis_from_attempts(
+    attempts: Sequence[AttemptRecord],
+    *,
+    status: RetrievalStatus | None,
+    authorization: Authorization,
+) -> RetrievalDiagnosis:
+    """The passive diagnosis of stored attempts (shared by reports and the API, Stage 9b)."""
+    executions = tuple(record.execution for record in attempts)
+    status = status or executions[-1].status
+    diagnosis = diagnose(
+        observation_from_attempts(attempts[-1].resource.url, executions),
+        status=status,
+        # The moment of the attempt, not of the report: a Retry-After date
+        # is read against when it was received.
+        now=executions[-1].finished_at,
+        probe_skipped_because=NOT_RE_RUN,
+        ip_skipped_because=NOT_RE_RUN,
+    )
+    plan = (
+        plan_recovery(
+            diagnosis.root_cause,
+            url=attempts[-1].resource.url,
+            authorization=authorization,
+            rate_limit=diagnosis.rate_limit,
         )
-        patches = tuple(propose_patch(found.defect) for found in diagnosis.defects)
-        return RetrievalDiagnosis(diagnosis, plan, patches)
+        if diagnosis.root_cause is not None
+        else None
+    )
+    patches = tuple(propose_patch(found.defect) for found in diagnosis.defects)
+    return RetrievalDiagnosis(diagnosis, plan, patches)

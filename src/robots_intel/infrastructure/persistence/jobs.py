@@ -350,6 +350,26 @@ class SqlJobQueue:
             await session.commit()
             return _rows_affected(result)
 
+    async def requeue_run(self, run_id: str, *, now: datetime) -> int:
+        async with self._session_factory() as session:
+            result = await session.execute(
+                update(JobRow)
+                .where(
+                    JobRow.run_id == run_id,
+                    JobRow.state.in_((JobState.FAILED.value, JobState.CANCELLED.value)),
+                )
+                .values(
+                    state=JobState.PENDING.value,
+                    attempts=0,
+                    lease_owner=None,
+                    lease_expires_at=None,
+                    available_at=now,
+                    updated_at=now,
+                )
+            )
+            await session.commit()
+            return _rows_affected(result)
+
     async def reclaim_expired(self, *, now: datetime, limit: int = 100) -> int:
         """Return expired leases to the queue, or fail them if attempts are spent."""
         async with self._session_factory() as session:

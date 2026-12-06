@@ -37,6 +37,7 @@ __all__ = [
     "DirectiveOut",
     "ExportOut",
     "ExportRequestIn",
+    "FieldErrorOut",
     "HistorySnapshotOut",
     "InputValidationOut",
     "OriginOut",
@@ -56,6 +57,14 @@ class ApiModel(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+class FieldErrorOut(ApiModel):
+    """One failing field of a request. Never carries the rejected value itself."""
+
+    location: tuple[str, ...]
+    message: str
+    kind: str
+
+
 class Problem(ApiModel):
     """RFC 9457 problem+json. Every error response uses this shape."""
 
@@ -66,6 +75,7 @@ class Problem(ApiModel):
     instance: str | None = None
     code: str = Field(description="Stable machine-readable error code from the domain hierarchy.")
     request_id: str | None = None
+    errors: tuple[FieldErrorOut, ...] = Field(default=(), description="Failing fields, for a 422.")
 
 
 # --------------------------------------------------------------------------- #
@@ -304,7 +314,9 @@ class AnalysisOut(ApiModel):
     origin: str
     parser_version: str
     policy_status: EffectivePolicyStatus
-    content_validity: ContentValidity
+    content_validity: ContentValidity | None = Field(
+        default=None, description="None when no response body was received to judge."
+    )
     encoding: EncodingOut | None = None
     headline: str = ""
     summary_points: tuple[str, ...] = ()

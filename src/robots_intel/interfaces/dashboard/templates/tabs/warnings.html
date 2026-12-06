@@ -1,0 +1,6 @@
+{% if page.analysis.warnings %}
+<table class="data" id="warnings">
+  <thead><tr><th scope="col">Severity</th><th scope="col">Code</th><th scope="col">Lines</th><th scope="col">Message</th></tr></thead>
+  <tbody>{% for w in page.analysis.warnings %}<tr class="severity-{{ w.severity.value }}"><td>{{ w.severity.value }}</td><td><code>{{ w.code.value }}</code></td><td>{{ w.line if w.line is not none else "" }}{% if w.lines %} {{ w.lines|join(", ") }}{% endif %}</td><td>{{ w.message }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No warning.</p>{% endif %}

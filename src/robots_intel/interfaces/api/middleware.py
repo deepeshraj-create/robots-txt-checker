@@ -16,7 +16,10 @@ explicit rather than an accident of FastAPI's dependency resolution:
    logged or echoed.
 3. **Body cap.** ``analysis.max_upload_bytes`` bounds every request body, by
    ``Content-Length`` up front and by counting the bytes as they arrive.
-4. **Last resort.** An exception no handler took becomes a 500 problem document
+4. **Dashboard headers.** Every ``/dashboard`` response, including the login
+   redirect, an error page and a download, gets ``DASHBOARD_HEADERS``: the
+   ADR 0006 CSP, ``nosniff``, ``same-origin`` referrers, ``DENY`` framing, ``no-store``.
+5. **Last resort.** An exception no handler took becomes a 500 problem document
    with the request ID; the traceback goes to the log only.
 """
 
@@ -33,7 +36,24 @@ from starlette.datastructures import MutableHeaders
 from robots_intel.infrastructure.observability.logging import bind_context, get_logger
 from robots_intel.interfaces.api.errors import PROBLEM_JSON, build_problem, problem_bytes
 
+DASHBOARD_HEADERS: dict[str, str] = {
+    "Content-Security-Policy": (
+        "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+        "object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
+    "Cache-Control": "no-store",
+}
+"""Every ``/dashboard`` response, redirects and errors included (ADR 0006 plus ``form-action``).
+
+``same-origin``, not ADR 0006's ``no-referrer``: under ``no-referrer`` Chromium sends
+``Origin: null`` on a form POST, which the CSRF origin check must refuse. Nothing is
+sent to another site either way, because the dashboard links to none (ADR 0024 §6)."""
+
 __all__ = [
+    "DASHBOARD_HEADERS",
     "REQUEST_ID_HEADER",
     "SESSION_COOKIE",
     "RequestContextMiddleware",
@@ -107,6 +127,13 @@ def _cookie(scope: Scope, name: str) -> str | None:
     return None
 
 
+def _decorate(headers: MutableHeaders, path: str, request_id: str) -> None:
+    headers[REQUEST_ID_HEADER] = request_id
+    if path.startswith("/dashboard"):
+        for name, value in DASHBOARD_HEADERS.items():
+            headers[name] = value
+
+
 def _needs_key(path: str) -> bool:
     if path in _OPEN_PATHS:
         return False
@@ -142,8 +169,7 @@ class RequestContextMiddleware:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                headers = MutableHeaders(scope=message)
-                headers[REQUEST_ID_HEADER] = request_id
+                _decorate(MutableHeaders(scope=message), path, request_id)
             await send(message)
 
         async def answer(status: int, code: str, detail: str, headers: dict[str, str] | None = None) -> None:

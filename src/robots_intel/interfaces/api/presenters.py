@@ -19,6 +19,8 @@ from robots_intel.application.use_cases.diagnose_retrieval import RetrievalDiagn
 from robots_intel.application.use_cases.stored_results import StoredOrigin
 from robots_intel.domain.bots.models import BotPolicy
 from robots_intel.domain.diagnostics.models import Finding
+from robots_intel.domain.history.changes import SnapshotDiff
+from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RobotsRule, UserAgentGroup
 from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.domain.status import (
@@ -37,6 +39,8 @@ from robots_intel.interfaces.api.schemas import (
     EncodingOut,
     FindingOut,
     GroupOut,
+    HistoryDiffOut,
+    HistorySnapshotOut,
     InputValidationOut,
     OriginOut,
     ProviderDiagnosisOut,
@@ -54,10 +58,12 @@ __all__ = [
     "attempt_out",
     "bot_out",
     "headline",
+    "history_diff_out",
     "origin_out",
     "plan_out",
     "rejected_out",
     "run_out",
+    "snapshot_out",
     "warning_out",
 ]
 
@@ -366,4 +372,32 @@ def adapter_out(status: AdapterStatus) -> AdapterStatusOut:
         profile=status.profile,
         reason=availability.reason or status.health_detail,
         install_hint=availability.install_hint,
+    )
+
+
+def snapshot_out(stored: StoredSnapshot) -> HistorySnapshotOut:
+    """One stored archive snapshot (shared by the API and the dashboard)."""
+    return HistorySnapshotOut(
+        archive=stored.ref.archive,
+        timestamp=stored.ref.timestamp,
+        original_url=stored.ref.original_url,
+        archive_url=stored.ref.archive_url,
+        status=stored.ref.status,
+        digest=stored.ref.digest,
+        raw_sha256=stored.raw_sha256,
+        truncated=stored.truncated,
+        error=stored.error,
+    )
+
+
+def history_diff_out(diff: SnapshotDiff) -> HistoryDiffOut:
+    """A diff of two stored versions, rules described as they apply to a bot (ADR 0018)."""
+    return HistoryDiffOut(
+        from_timestamp=diff.from_time,
+        to_timestamp=diff.to_time,
+        readable=diff.readable,
+        added_rules=tuple(rule.describe() for rule in diff.added_rules),
+        removed_rules=tuple(rule.describe() for rule in diff.removed_rules),
+        changed_bots=diff.changed_bots,
+        bots=tuple(change.describe() for change in diff.bots),
     )

@@ -1,0 +1,14 @@
+{% if page.analysis.groups %}
+{% for g in page.analysis.groups %}
+<article class="group">
+  <h3>Group {{ g.index }} · line {{ g.start_line }}</h3>
+  <p>User-agents: {% for t in g.tokens %}<code>{{ t }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% if g.merged_from %} · merged from groups {{ g.merged_from|join(", ") }}{% endif %}{% if g.crawl_delay is not none %} · Crawl-delay {{ g.crawl_delay }}{% endif %}</p>
+  {% if g.rules %}
+  <table class="data">
+    <thead><tr><th scope="col">Line</th><th scope="col">Rule</th><th scope="col">Pattern</th><th scope="col">Meaning</th><th scope="col">Notes</th></tr></thead>
+    <tbody>{% for r in g.rules %}{% include "tabs/_rule_row.html" %}{% endfor %}</tbody>
+  </table>
+  {% else %}<p>No Allow or Disallow rule: everything is allowed for these agents.</p>{% endif %}
+</article>
+{% endfor %}
+{% else %}<p>{{ "No user-agent group in this file." if page.analysis.content_validity else "No robots.txt body was read, so there are no groups. The policy is " ~ page.analysis.policy_status.value ~ "." }}</p>{% endif %}

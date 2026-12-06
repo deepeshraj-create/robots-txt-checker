@@ -1,0 +1,6 @@
+<section id="progress" class="progress"{% if active and htmx %} hx-get="/dashboard/runs/{{ run.run_id }}/progress" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+  <p>State: <span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></p>
+  <progress max="{{ run.origin_count or 1 }}" value="{{ run.completed_count + run.failed_count }}"></progress>
+  <p>{{ run.completed_count }} completed, {{ run.failed_count }} failed, of {{ run.origin_count }} origins.{% if run.finished_at %} Finished {{ run.finished_at.isoformat() }}.{% endif %}</p>
+  {% if active %}<p class="hint">{{ "Updating every few seconds." if htmx else "This page reloads every 5 seconds while the run is active." }} <a href="/dashboard/runs/{{ run.run_id }}">Refresh now</a></p>{% endif %}
+</section>

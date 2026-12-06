@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ page.origin.display_host }} · {{ tab_label }}{% endblock %}
+{% block main %}
+<p class="crumbs"><a href="/dashboard/runs/{{ page.run_id }}">Run {{ page.run_id }}</a> › origin</p>
+<h1>{{ page.origin.display_host }}</h1>
+<p><code>{{ page.origin.robots_url }}</code></p>
+<p class="headline">{{ page.analysis.headline }}</p>
+<nav class="tabs" aria-label="Analysis">
+  {% for key, label in tabs %}
+  <a href="/dashboard/origins/{{ page.origin.origin_id }}?tab={{ key }}"{% if htmx %} hx-get="/dashboard/origins/{{ page.origin.origin_id }}/tab/{{ key }}" hx-target="#tab-panel" hx-swap="outerHTML" hx-push-url="/dashboard/origins/{{ page.origin.origin_id }}?tab={{ key }}"{% endif %}{% if key == tab %} aria-current="page" class="current"{% endif %}>{{ loop.index }} {{ label }}</a>
+  {% endfor %}
+</nav>
+{% include "_tab.html" %}
+{% endblock %}

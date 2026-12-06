@@ -1,0 +1,19 @@
+{% set e = page.analysis.encoding %}
+<h3>Metadata</h3>
+{% if e %}
+<dl class="facts">
+  <dt>Encoding</dt><dd>{{ e.encoding }} (confidence {{ "%.2f"|format(e.confidence) }}){% if e.lossy %} · lossy decode{% endif %}</dd>
+  <dt>Byte order mark</dt><dd>{{ "yes" if e.had_bom else "no" }}</dd>
+  <dt>Declared charset</dt><dd>{{ e.declared_charset or "none" }}</dd>
+  <dt>Line endings</dt><dd>{{ e.eol_style }}</dd>
+  <dt>Size</dt><dd>{{ e.byte_length }} bytes{% if e.truncated %} · <strong>truncated</strong> at the storage cap{% endif %}</dd>
+</dl>
+{% else %}<p>No body was received.</p>{% endif %}
+{% if page.analysis.cloudflare_managed_lines %}<p>Lines in a Cloudflare-managed block: {{ page.analysis.cloudflare_managed_lines|join(", ") }}.</p>{% endif %}
+<h3>Comments</h3>
+{% if page.commented %}
+<table class="data">
+  <thead><tr><th scope="col">Line</th><th scope="col">Comment</th></tr></thead>
+  <tbody>{% for d in page.commented %}<tr><td>{{ d.line }}</td><td><code>{{ d.comment }}</code></td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No comment.</p>{% endif %}

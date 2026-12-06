@@ -1,0 +1,7 @@
+<p class="hint">Declared sitemaps are listed exactly as written. They are <strong>never fetched</strong>.</p>
+{% if page.analysis.sitemaps %}
+<table class="data">
+  <thead><tr><th scope="col">Line</th><th scope="col">URL as declared</th><th scope="col">Absolute</th><th scope="col">Other host</th></tr></thead>
+  <tbody>{% for s in page.analysis.sitemaps %}<tr><td>{{ s.line }}</td><td><code>{{ s.url }}</code></td><td>{{ "yes" if s.is_absolute else "no" }}</td><td>{{ "yes" if s.cross_host else "no" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No Sitemap line.</p>{% endif %}

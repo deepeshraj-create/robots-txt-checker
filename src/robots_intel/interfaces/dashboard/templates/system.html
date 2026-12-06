@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}System health{% endblock %}
+{% block main %}
+<h1>System health</h1>
+<table class="data">
+  <thead><tr><th scope="col">Component</th><th scope="col">State</th><th scope="col">Detail</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Database</th><td class="{{ 'ok' if state.database else 'bad' }}">{{ "reachable" if state.database else "unreachable" }}</td><td>schema {{ "at the migration head" if state.schema.at_head else "not at the migration head" }}</td></tr>
+    <tr><th scope="row">Job worker</th><td class="{{ 'ok' if worker_running else 'bad' }}">{{ "running" if worker_running else "not running" }}</td><td>{{ "started with the API (one process only; open issue 39)" if run_worker else "disabled by server.run_worker" }}{% if state.stale_leases %}; {{ state.stale_leases }} stale lease(s){% endif %}</td></tr>
+    <tr><th scope="row">Master Agent (diagnosis)</th><td class="{{ 'ok' if master_agent else 'bad' }}">{{ "enabled" if master_agent else "disabled" }}</td><td>Classifies why a retrieval failed. A provider is indicated, never confirmed.</td></tr>
+    <tr><th scope="row">Retrieval ladder</th><td>{{ configured|join(" → ") }}</td><td>Escalates only when no answer arrived; stops on a challenge or a refusal.</td></tr>
+  </tbody>
+</table>
+{% for w in state.warnings %}<p class="warning">{{ w }}</p>{% endfor %}
+<h2>Adapters</h2>
+<table class="data" id="adapters">
+  <thead><tr><th scope="col">Adapter</th><th scope="col">Installed</th><th scope="col">Usable</th><th scope="col">Version</th><th scope="col">Browser</th><th scope="col">Health</th><th scope="col">Reason</th></tr></thead>
+  <tbody>
+  {% for a in adapters %}
+  <tr>
+    <th scope="row">{{ a.adapter.value }}</th>
+    <td>{{ "yes" if a.installed else "no" }}</td>
+    <td class="{{ 'ok' if a.usable else 'bad' }}">{{ "yes" if a.usable else "no" }}</td>
+    <td>{{ a.version or "" }}</td>
+    <td>{{ "" if a.browser_present is none else ("present" if a.browser_present else "absent") }}</td>
+    <td>{{ "not checked" if a.healthy is none else ("healthy" if a.healthy else "unhealthy") }}{% if a.latency_ms is not none %} ({{ "%.0f"|format(a.latency_ms) }} ms){% endif %}</td>
+    <td>{{ a.reason or "" }}{% if a.install_hint %}<br><code class="small">{{ a.install_hint }}</code>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<form method="post" action="/dashboard/system/check" class="inline">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+  <button type="submit">Check browser health</button>
+</form>
+<p class="hint">Launches each present browser once on this machine. Nothing is fetched.{% if checked %} Checked just now.{% endif %}</p>
+{% endblock %}

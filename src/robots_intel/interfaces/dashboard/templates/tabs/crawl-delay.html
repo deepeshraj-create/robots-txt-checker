@@ -1,0 +1,14 @@
+<p class="hint">Crawl-delay is not part of RFC 9309. Whether a crawler honours it is the crawler's choice.</p>
+{% if page.delay_groups %}
+<table class="data">
+  <thead><tr><th scope="col">Group</th><th scope="col">User-agents</th><th scope="col">Crawl-delay as written</th></tr></thead>
+  <tbody>{% for g in page.delay_groups %}<tr><td>{{ g.index }}</td><td>{% for t in g.tokens %}<code>{{ t }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</td><td><code>{{ g.crawl_delay }}</code></td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No Crawl-delay line.</p>{% endif %}
+{% if page.delay_bots %}
+<h3>Effective delay per bot</h3>
+<table class="data">
+  <thead><tr><th scope="col">Bot</th><th scope="col">Seconds</th><th scope="col">Honoured by this bot (catalogue)</th></tr></thead>
+  <tbody>{% for b in page.delay_bots %}<tr><td><code>{{ b.token }}</code></td><td>{{ b.effective_crawl_delay }}</td><td>{{ "yes" if b.crawl_delay_honoured else "no or unknown" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}

@@ -1,0 +1,7 @@
+<p class="hint">Every line of evidence that named another host, including those below the analysis threshold, which are recorded and never fetched.</p>
+{% if page.discovered %}
+<table class="data">
+  <thead><tr><th scope="col">Host</th><th scope="col">Source</th><th scope="col">Evidence</th><th scope="col">Seen</th><th scope="col">Confidence</th><th scope="col">Analysed</th></tr></thead>
+  <tbody>{% for d in page.discovered %}<tr><td><code>{{ d.host }}</code></td><td>{{ d.source }}</td><td><code>{{ d.evidence }}</code></td><td>{{ d.discovered_at }}</td><td>{{ "%.2f"|format(d.confidence) }}</td><td>{{ "eligible" if d.analysed else "recorded only" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No discovery evidence was stored.</p>{% endif %}

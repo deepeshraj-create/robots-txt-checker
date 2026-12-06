@@ -1,0 +1,35 @@
+{% set d = page.analysis.diagnosis %}
+<h3>Diagnosis</h3>
+{% if d %}
+<dl class="facts">
+  <dt>Provider</dt><dd>{{ d.provider.value }} ({{ d.confidence }}; a provider is never confirmed)</dd>
+  <dt>Challenge</dt><dd>{{ d.challenge_class.value }}</dd>
+  <dt>Error code</dt><dd>{{ d.error_code or "none" }}</dd>
+  <dt>Root cause</dt><dd>{{ d.root_cause.value }}{% if d.root_cause_score %} (score {{ "%.2f"|format(d.root_cause_score) }}){% endif %}</dd>
+</dl>
+<p>{{ d.explanation }}</p>
+{% if d.findings %}
+<table class="data">
+  <thead><tr><th scope="col">Finding</th><th scope="col">Severity</th><th scope="col">Confidence</th><th scope="col">Evidence</th><th scope="col">Remediation</th></tr></thead>
+  <tbody>{% for f in d.findings %}<tr><td>{{ f.summary }}<br><code class="small">{{ f.module }}.{{ f.code }}</code></td><td>{{ f.severity.value }}</td><td>{{ f.confidence }}</td><td><code>{{ f.evidence }}</code></td><td>{{ f.remediation or "" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% else %}<p>No diagnosis was stored for this origin.</p>{% endif %}
+<h3>Attempts</h3>
+<table class="data" id="attempts">
+  <thead><tr><th scope="col">#</th><th scope="col">Adapter</th><th scope="col">Status</th><th scope="col">HTTP</th><th scope="col">Time</th><th scope="col">Final URL</th><th scope="col">Redirects</th><th scope="col">Body</th></tr></thead>
+  <tbody>
+  {% for t in page.attempts %}
+  <tr>
+    <td>{{ t.sequence }}</td>
+    <td>{{ t.adapter.value }} {{ t.adapter_version }}</td>
+    <td>{{ t.status.value }}{% if t.error_class %}<br><code class="small">{{ t.error_class }}</code>{% endif %}</td>
+    <td>{{ t.http_status if t.http_status is not none else "" }}</td>
+    <td>{{ "%.0f"|format(t.total_ms) }} ms</td>
+    <td><code class="small">{{ t.final_url }}</code></td>
+    <td>{% for h in t.redirect_chain %}<code class="small">{{ h.status }} {{ h.url }}</code><br>{% endfor %}</td>
+    <td>{% if t.raw_sha256 %}<code class="small">{{ t.raw_sha256[:16] }}…</code>{% if t.raw_truncated %} truncated{% endif %}{% endif %}{% if t.aborted_requests %}<br>{{ t.aborted_requests|length }} other request(s) blocked{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>

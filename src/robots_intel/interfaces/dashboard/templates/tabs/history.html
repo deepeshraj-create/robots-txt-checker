@@ -1,0 +1,26 @@
+<p>Historical status: <strong>{{ page.origin.historical_status.value }}</strong>. A historical copy never changes the live result.</p>
+{% if page.snapshots %}
+<table class="data" id="snapshots">
+  <thead><tr><th scope="col">Archive</th><th scope="col">Captured</th><th scope="col">HTTP</th><th scope="col">SHA-256</th><th scope="col">Note</th></tr></thead>
+  <tbody>{% for s in page.snapshots %}<tr><td>{{ s.archive }}</td><td>{{ s.timestamp.isoformat() }}</td><td>{{ s.status }}</td><td><code class="small">{{ (s.raw_sha256 or "")[:16] }}</code></td><td>{{ s.error or ("truncated" if s.truncated else "") }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No archived version was stored{{ " (history was not requested)" if page.origin.historical_status.value == "not_requested" else "" }}.</p>{% endif %}
+{% if page.versions|length > 1 %}
+<h3>Compare two versions</h3>
+<form method="get" action="/dashboard/origins/{{ page.origin.origin_id }}" class="filters">
+  <input type="hidden" name="tab" value="history">
+  <label>From <select name="from">{% for sha, label in page.versions %}<option value="{{ sha }}"{% if sha == from_sha %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <label>To <select name="to">{% for sha, label in page.versions %}<option value="{{ sha }}"{% if sha == to_sha or (not to_sha and loop.last) %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <button type="submit">Diff</button>
+</form>
+{% endif %}
+{% if page.diff_error %}<p class="problem" role="alert">{{ page.diff_error }}</p>{% endif %}
+{% if page.diff %}{% set x = page.diff %}
+<div class="diff" id="diff">
+  <p>{{ x.from_timestamp.isoformat() }} → {{ x.to_timestamp.isoformat() }}{% if not (x.readable[0] and x.readable[1]) %} · one side was unreadable, so its rules are unknown, not empty{% endif %}</p>
+  {% if x.added_rules %}<h4>Added</h4><ul class="added">{% for r in x.added_rules %}<li><code>{{ r }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if x.removed_rules %}<h4>Removed</h4><ul class="removed">{% for r in x.removed_rules %}<li><code>{{ r }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if x.bots %}<h4>Per bot</h4><ul>{% for b in x.bots %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+  {% if not (x.added_rules or x.removed_rules or x.bots) %}<p>No rule changed.</p>{% endif %}
+</div>
+{% endif %}

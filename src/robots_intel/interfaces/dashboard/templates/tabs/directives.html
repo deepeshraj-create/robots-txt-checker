@@ -1,0 +1,7 @@
+<p class="hint">Lines other than User-agent, Allow, Disallow, Sitemap and Crawl-delay. Only Allow and Disallow decide a verdict.</p>
+{% if page.other_directives %}
+<table class="data">
+  <thead><tr><th scope="col">Line</th><th scope="col">Key</th><th scope="col">Value</th><th scope="col">Class</th><th scope="col">Standing</th><th scope="col">Did you mean</th></tr></thead>
+  <tbody>{% for d in page.other_directives %}<tr class="{{ line_class(d.classification) }}"><td>{{ d.line }}</td><td><code>{{ d.key or "" }}</code></td><td><code>{{ d.value }}</code></td><td>{{ d.classification }}</td><td>{{ d.standing }}</td><td>{{ d.suggested_key or "" }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No other directive.</p>{% endif %}

@@ -1,0 +1,8 @@
+<p class="hint">Exactly as stored, one line per row. Unknown and invalid lines are highlighted. Text from the file is displayed, never interpreted.</p>
+{% if page.analysis.encoding and page.analysis.encoding.truncated %}<p class="warning">The stored body was truncated at the storage cap.</p>{% endif %}
+{% if page.analysis.directives %}
+<table class="raw" id="raw-lines">
+  <tbody>{% for d in page.analysis.directives %}<tr class="{{ line_class(d.classification) }}"><th scope="row">{{ d.line }}</th><td><code>{{ d.raw }}</code></td><td class="small">{{ d.classification }}</td></tr>{% endfor %}</tbody>
+</table>
+<p class="legend"><span class="line-unknown">unknown</span> <span class="line-invalid">invalid</span> <span class="line-extension">extension</span></p>
+{% else %}<p>No robots.txt body was read.</p>{% endif %}

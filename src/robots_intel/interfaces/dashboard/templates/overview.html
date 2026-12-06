@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block main %}
+<h1>Overview</h1>
+<section class="cards">
+  <div class="card"><h2>Readiness</h2><p class="{{ 'ok' if ready else 'bad' }}">{{ "ready" if ready else "not ready" }}</p></div>
+  <div class="card"><h2>Job worker</h2><p class="{{ 'ok' if worker else 'bad' }}">{{ "running" if worker else "not running: runs will not progress" }}</p></div>
+  <div class="card"><h2>Start</h2><p><a class="button" href="/dashboard/new">New analysis</a></p></div>
+</section>
+{% for w in warnings %}<p class="warning">{{ w }}</p>{% endfor %}
+<h2>Runs</h2>
+{% if runs %}
+<table class="data">
+  <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Created</th><th scope="col">Origins</th><th scope="col">Completed</th><th scope="col">Failed</th><th scope="col">Note</th></tr></thead>
+  <tbody>
+  {% for run in runs %}
+  <tr>
+    <td><a href="/dashboard/runs/{{ run.run_id }}">{{ run.run_id }}</a></td>
+    <td><span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></td>
+    <td>{{ run.created_at.isoformat() }}</td>
+    <td>{{ run.origin_count }}</td>
+    <td>{{ run.completed_count }}</td>
+    <td>{{ run.failed_count }}</td>
+    <td>{{ run.note or "" }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if next_cursor %}<p><a href="/dashboard?cursor={{ next_cursor|urlencode }}">Older runs</a></p>{% endif %}
+{% else %}
+<p>No runs yet. <a href="/dashboard/new">Start an analysis</a>.</p>
+{% endif %}
+{% endblock %}

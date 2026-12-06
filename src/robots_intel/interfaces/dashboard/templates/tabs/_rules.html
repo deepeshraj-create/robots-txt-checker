@@ -1,0 +1,17 @@
+{% if rows %}
+<table class="data">
+  <thead><tr><th scope="col">Line</th><th scope="col">Group</th><th scope="col">User-agents</th><th scope="col">Pattern</th><th scope="col">Meaning</th><th scope="col">Notes</th></tr></thead>
+  <tbody>
+  {% for row in rows %}{% set r = row.rule %}
+  <tr>
+    <td>{{ r.line }}</td>
+    <td>{{ row.group_index }}</td>
+    <td>{% for t in row.tokens %}<code>{{ t }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    <td><code>{{ r.pattern }}</code></td>
+    <td>{{ r.meaning }}</td>
+    <td>{% if r.shadowed %}shadowed{% if r.beaten_by_line %} by line {{ r.beaten_by_line }}{% endif %} {% endif %}{% if r.redundant %}redundant {% endif %}{% if r.unreachable %}unreachable{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% else %}<p>{{ empty }}</p>{% endif %}

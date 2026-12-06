@@ -1,0 +1,8 @@
+<p>Discovery status: <strong>{{ page.origin.discovery_status.value }}</strong>.</p>
+<p class="hint">Hosts named by evidence at or above the analysis threshold. Only their root robots.txt is analysed, one hop only; no subdomain is ever guessed.</p>
+{% if page.additional %}
+<table class="data">
+  <thead><tr><th scope="col">Host</th><th scope="col">Source</th><th scope="col">Confidence</th></tr></thead>
+  <tbody>{% for d in page.additional %}<tr><td><code>{{ d.host }}</code></td><td>{{ d.source }}</td><td>{{ "%.2f"|format(d.confidence) }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p>No additional origin{{ " (discovery was not requested for this run)" if page.origin.discovery_status.value == "not_requested" else "" }}.</p>{% endif %}

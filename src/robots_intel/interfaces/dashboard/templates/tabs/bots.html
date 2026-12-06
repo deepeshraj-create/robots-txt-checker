@@ -1,0 +1,17 @@
+<p class="hint">Each verdict is shown beside the origin's policy status; an <em>allowed</em> under <code>full_allow</code> (no file) means something different from one under <code>rules_apply</code>. Catalogue entries are unverified unless marked.</p>
+<table class="data" id="bots">
+  <thead><tr><th scope="col">Bot</th><th scope="col">Operator</th><th scope="col">Purpose</th><th scope="col">Verdict</th><th scope="col">Policy status</th><th scope="col">Group</th><th scope="col">Explanation</th></tr></thead>
+  <tbody>
+  {% for b in page.analysis.bots %}
+  <tr>
+    <th scope="row"><code>{{ b.token }}</code><br>{{ b.name }}{% if b.verified %} · verified{% else %} · unverified{% endif %}</th>
+    <td>{{ b.operator }}</td>
+    <td>{{ b.purpose }}</td>
+    <td><span class="verdict verdict-{{ b.verdict.value }}">{{ b.verdict.value }}</span></td>
+    <td>{{ b.policy_status.value }}</td>
+    <td>{{ b.group_source }}{% if b.group_lines %} (lines {{ b.group_lines|join(", ") }}){% endif %}</td>
+    <td>{{ b.explanation }}{% if b.profile_disagreements %}<br><span class="small">{{ b.profile_disagreements|join("; ") }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>

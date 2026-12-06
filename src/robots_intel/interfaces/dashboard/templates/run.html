@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block head %}{% if active and not htmx %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block title %}Run {{ run.run_id }}{% endblock %}
+{% block main %}
+<h1>Run <code>{{ run.run_id }}</code></h1>
+{% if run.note %}<p>{{ run.note }}</p>{% endif %}
+{% include "_progress.html" %}
+<div class="actions">
+  <a class="button" href="/dashboard/runs/{{ run.run_id }}/exports">Exports</a>
+  {% if active %}
+  <form method="post" action="/dashboard/runs/{{ run.run_id }}/cancel" class="inline">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}"><button type="submit">Cancel run</button>
+  </form>
+  {% elif run.state.value in ["cancelled", "failed"] %}
+  <form method="post" action="/dashboard/runs/{{ run.run_id }}/resume" class="inline">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}"><button type="submit">Resume run</button>
+  </form>
+  {% endif %}
+</div>
+<h2>Results</h2>
+<form method="get" action="/dashboard/runs/{{ run.run_id }}" class="filters">
+  <label>Policy status
+    <select name="policy_status"><option value="">any</option>{% for v in policy_values %}<option value="{{ v }}"{% if filters.policy_status == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Provider (indicated)
+    <select name="provider"><option value="">any</option>{% for v in provider_values %}<option value="{{ v }}"{% if filters.provider == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Bot <input name="bot" value="{{ filters.bot or '' }}" maxlength="200" placeholder="GPTBot"></label>
+  <label>Verdict
+    <select name="bot_verdict"><option value="">any</option>{% for v in verdict_values %}<option value="{{ v }}"{% if filters.bot_verdict == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <button type="submit">Filter</button>
+  <a href="/dashboard/runs/{{ run.run_id }}">Clear</a>
+</form>
+{% for p in problems %}<p class="problem" role="alert">{{ p }}</p>{% endfor %}
+<p class="hint">Listed in input order. A provider is only ever <em>indicated</em>, never confirmed.</p>
+{% if origins %}
+<table class="data" id="results">
+  <thead><tr><th scope="col">Origin</th><th scope="col">Retrieval</th><th scope="col">Policy</th><th scope="col">Provider (indicated)</th><th scope="col">Source</th></tr></thead>
+  <tbody>
+  {% for o in origins %}
+  <tr>
+    <td><a href="/dashboard/origins/{{ o.origin_id }}">{{ o.display_host }}</a><br><code class="small">{{ o.robots_url }}</code></td>
+    <td>{{ o.retrieval_status.value if o.retrieval_status else "pending" }}</td>
+    <td><span class="policy policy-{{ o.policy_status.value if o.policy_status else 'pending' }}">{{ o.policy_status.value if o.policy_status else "pending" }}</span></td>
+    <td>{{ o.provider.value if o.provider else "" }}</td>
+    <td>{{ o.source }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% if next_cursor %}<p><a href="/dashboard/runs/{{ run.run_id }}?cursor={{ next_cursor|urlencode }}&amp;policy_status={{ (filters.policy_status or '')|urlencode }}&amp;provider={{ (filters.provider or '')|urlencode }}&amp;bot={{ (filters.bot or '')|urlencode }}&amp;bot_verdict={{ (filters.bot_verdict or '')|urlencode }}">Next page</a></p>{% endif %}
+{% elif not problems %}
+<p>No origin matches.</p>
+{% endif %}
+{% if run.rejected %}
+<h2>Rejected inputs</h2>
+<table class="data">
+  <thead><tr><th scope="col">Row</th><th scope="col">Input</th><th scope="col">Code</th><th scope="col">Reason</th></tr></thead>
+  <tbody>{% for r in run.rejected %}<tr><td>{{ r.row if r.row is not none else "" }}</td><td><code>{{ r.original }}</code></td><td>{{ r.code }}</td><td>{{ r.reason }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

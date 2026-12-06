@@ -1,0 +1,7 @@
+<tr>
+  <td>{{ r.line }}</td>
+  <td>{{ "Allow" if r.allow else "Disallow" }}</td>
+  <td><code>{{ r.pattern }}</code>{% if r.normalized_pattern != r.pattern %}<br><code class="small">{{ r.normalized_pattern }}</code>{% endif %}</td>
+  <td>{{ r.meaning }}</td>
+  <td>{% if r.shadowed %}shadowed{% if r.beaten_by_line %} by line {{ r.beaten_by_line }}{% endif %} {% endif %}{% if r.redundant %}redundant {% endif %}{% if r.unreachable %}unreachable{% endif %}</td>
+</tr>

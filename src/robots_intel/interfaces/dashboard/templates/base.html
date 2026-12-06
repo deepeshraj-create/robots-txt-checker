@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+{% block head %}{% endblock %}
+<title>{% block title %}Dashboard{% endblock %} · robots-intel</title>
+<link rel="stylesheet" href="/dashboard/static/app.css">
+{% if htmx %}<script src="/dashboard/static/htmx.min.js" defer></script>{% endif %}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/dashboard">robots-intel</a>
+  <nav aria-label="Main">
+    <a href="/dashboard">Overview</a>
+    <a href="/dashboard/new">New analysis</a>
+    <a href="/dashboard/system">System health</a>
+  </nav>
+  {% if auth_enabled and path != "/dashboard/login" %}
+  <form method="post" action="/dashboard/logout" class="inline">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+    <button type="submit" class="link">Sign out</button>
+  </form>
+  {% endif %}
+</header>
+<p class="scope">Retrieves and analyses <strong>robots.txt only</strong>. Sitemaps are listed, never fetched. An unreadable robots.txt is <em>unknown</em>, never permission to crawl.</p>
+<main>
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

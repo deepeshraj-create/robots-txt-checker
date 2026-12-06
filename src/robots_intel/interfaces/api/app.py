@@ -15,6 +15,8 @@ website itself — only a run's job worker does, through ``AnalyseOrigin``.
   is the one route that leads to requests.
 * **Exports** (Stage 9c, ADR 0023) are built from storage, recorded, and
   downloaded by id.
+* **Dashboard** (Stage 9d, ADR 0024) — ``/dashboard``, server-rendered from the
+  same use cases and response models (:mod:`robots_intel.interfaces.dashboard`).
 
 ``create_app()`` stays constructible without a database so the OpenAPI document
 can be exported offline; the container is built on startup, not at import.
@@ -26,7 +28,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Annotated
 
 from fastapi import APIRouter, FastAPI, Form, Query, Request, Response, Security, UploadFile, status
@@ -50,6 +52,7 @@ from robots_intel.domain.status import (
 from robots_intel.infrastructure.inputs.upload import UploadLimits, read_upload
 from robots_intel.infrastructure.observability.logging import get_logger
 from robots_intel.infrastructure.observability.metrics import CONTENT_TYPE_LATEST
+from robots_intel.interfaces.api.downloads import find_export_file
 from robots_intel.interfaces.api.errors import ApiError, install_error_handlers
 from robots_intel.interfaces.api.middleware import RequestContextMiddleware
 from robots_intel.interfaces.api.presenters import (
@@ -57,9 +60,11 @@ from robots_intel.interfaces.api.presenters import (
     analysis_out,
     attempt_out,
     bot_out,
+    history_diff_out,
     origin_out,
     plan_out,
     run_out,
+    snapshot_out,
     warning_out,
 )
 from robots_intel.interfaces.api.schemas import (
@@ -82,6 +87,7 @@ from robots_intel.interfaces.api.schemas import (
     WarningOut,
 )
 from robots_intel.interfaces.composition import Container, build_container
+from robots_intel.interfaces.dashboard.routes import router as dashboard
 
 __all__ = ["create_app"]
 
@@ -445,20 +451,7 @@ async def list_snapshots(request: Request, origin_id: str) -> list[HistorySnapsh
         if await uow.origins.get(origin_id) is None:
             raise _not_found("origin", origin_id)
         stored = await uow.origins.list_snapshots(origin_id)
-    return [
-        HistorySnapshotOut(
-            archive=s.ref.archive,
-            timestamp=s.ref.timestamp,
-            original_url=s.ref.original_url,
-            archive_url=s.ref.archive_url,
-            status=s.ref.status,
-            digest=s.ref.digest,
-            raw_sha256=s.raw_sha256,
-            truncated=s.truncated,
-            error=s.error,
-        )
-        for s in stored
-    ]
+    return [snapshot_out(s) for s in stored]
 
 
 @history.get("/{origin_id}/history/diff", response_model=HistoryDiffOut, summary="Diff two snapshots")
@@ -486,15 +479,7 @@ async def diff_snapshots(
         ) from error
     if diff is None:
         raise _not_found("origin", origin_id)
-    return HistoryDiffOut(
-        from_timestamp=diff.from_time,
-        to_timestamp=diff.to_time,
-        readable=diff.readable,
-        added_rules=tuple(rule.describe() for rule in diff.added_rules),
-        removed_rules=tuple(rule.describe() for rule in diff.removed_rules),
-        changed_bots=diff.changed_bots,
-        bots=tuple(change.describe() for change in diff.bots),
-    )
+    return history_diff_out(diff)
 
 
 # --------------------------------------------------------------------------- #
@@ -504,13 +489,6 @@ async def diff_snapshots(
 exports = APIRouter(
     prefix=f"{API_PREFIX}/runs", tags=["exports"], responses=PROBLEM_RESPONSES, dependencies=_SECURED
 )
-
-_EXPORT_MEDIA = {
-    "json": "application/json",
-    "csv": "application/zip",
-    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    "txt": "text/plain; charset=utf-8",
-}
 
 
 def _export_out(record: ExportRecord) -> ExportOut:
@@ -558,13 +536,6 @@ async def list_exports(request: Request, run_id: str) -> list[ExportOut]:
     return [_export_out(r) for r in found]
 
 
-def _export_file(export_dir: str, stored: str) -> Path | None:
-    """The stored path, only if it is a file inside the export directory (a tampered row cannot escape it)."""
-    root = Path(export_dir).resolve()
-    path = Path(stored).resolve()
-    return path if path.is_relative_to(root) and path.is_file() else None
-
-
 @exports.get(
     "/{run_id}/exports/{export_id}/download",
     summary="Download an export",
@@ -575,22 +546,19 @@ def _export_file(export_dir: str, stored: str) -> Path | None:
 )
 async def download_export(request: Request, run_id: str, export_id: str) -> FileResponse:
     """Streamed from disk as an attachment. Looked up by id; a caller never names a path."""
-    container = _container(request)
-    async with container.unit_of_work() as uow:
-        record = await uow.exports.get(export_id)
-    if record is None or record.run_id != run_id:
+    found = await find_export_file(_container(request), run_id, export_id)
+    if found == "export_not_found":
         raise _not_found("export", export_id)
-    path = await asyncio.to_thread(_export_file, container.settings.analysis.export_dir, record.path)
-    if path is None:
+    if isinstance(found, str):
         raise ApiError(
             status.HTTP_410_GONE,
             "export_file_missing",
             f"The file for export {export_id!r} is no longer there.",
         )
     return FileResponse(
-        path,
-        media_type=_EXPORT_MEDIA.get(record.report_format, "application/octet-stream"),
-        filename=f"robots-intel-{run_id}-{export_id}{path.suffix}",
+        found.path,
+        media_type=found.media_type,
+        filename=found.filename,
         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
     )
 
@@ -787,7 +755,7 @@ def create_app(*, settings: Settings | None = None, container: Container | None 
     )
     app.state.settings = settings
     install_error_handlers(app)
-    for router in (runs, inputs, origins, history, exports, adapters, system):
+    for router in (runs, inputs, origins, history, exports, adapters, system, dashboard):
         app.include_router(router)
     app.add_middleware(RequestContextMiddleware)
     return app

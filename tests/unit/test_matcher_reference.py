@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from functools import cache
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from robots_intel.domain.robots.matcher import match_path, matches_pattern, select_group
@@ -86,9 +86,15 @@ def test_match_path_agrees_with_the_reference_decision(
 
 @settings(max_examples=500, deadline=None)
 @given(st.text(alphabet=st.characters(codec="utf-8", exclude_characters="\r\n#"), max_size=20))
+@example("$?")
 def test_a_rule_written_as_a_literal_path_matches_that_path(text: str) -> None:
-    """Whatever the spelling, a rule that is exactly a path (no ``*``, no final ``$``) matches it."""
-    path = "/" + text.replace("*", "").rstrip("$").split("?", 1)[0]
+    """Whatever the spelling, a rule that is exactly a path (no ``*``, no final ``$``) matches it.
+
+    The final ``$`` is stripped *after* the query is cut off. Found 2026-12-06: in the
+    other order, ``"$?"`` became the path ``/$``, an anchored pattern that matches only
+    ``/`` — the matcher was right and the generated precondition was wrong.
+    """
+    path = "/" + text.replace("*", "").split("?", 1)[0].rstrip("$")
     rule = normalize_rule_pattern(path)
     assert matches_pattern(rule, percent_encoded_target(path, ""))
 

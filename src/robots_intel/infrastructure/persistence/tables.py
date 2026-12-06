@@ -46,7 +46,11 @@ __all__ = [
     "DiscoveredHostRow",
     "ExportRow",
     "JobRow",
+    "OriginBotPolicyRow",
+    "OriginFindingRow",
+    "OriginGroupRow",
     "OriginRow",
+    "OriginRuleRow",
     "ParseResultRow",
     "RawDocumentRow",
     "RedirectHopRow",
@@ -346,6 +350,101 @@ class ParseResultRow(Base):
     group_count: Mapped[int] = mapped_column(Integer)
     warning_count: Mapped[int] = mapped_column(Integer)
     has_managed_section: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# --------------------------------------------------------------------------- #
+# Analysis projections (Stage 9a; ADR 0007 §6, ADR 0020 §6, ADR 0021)
+# --------------------------------------------------------------------------- #
+#
+# One row per group, rule, catalogued bot and finding of one origin's analysis.
+# They are a *projection*: every value is recomputable from the stored bytes,
+# the stored parse and the bot catalogue, and the JSON report remains built
+# from the analysis itself. They exist so the API and the dashboard can query
+# across origins ("which origins block GPTBot?") without reparsing every file.
+# Written by ``SqlAnalysisRepository.put_origin_projection`` in the same
+# transaction as the origin's evidence, and replaced, never patched.
+
+
+class OriginGroupRow(Base):
+    __tablename__ = "origin_groups"
+    __table_args__ = (UniqueConstraint("origin_id", "group_index", name="uq_origin_groups_index"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    origin_id: Mapped[str] = mapped_column(ForeignKey("origins.origin_id", ondelete="CASCADE"), index=True)
+    analysis_profile: Mapped[str] = mapped_column(String(32))
+    group_index: Mapped[int] = mapped_column(Integer)
+    start_line: Mapped[int] = mapped_column(Integer)
+    tokens: Mapped[list[str]] = mapped_column(JSON)
+    rule_count: Mapped[int] = mapped_column(Integer)
+    crawl_delays: Mapped[list[Any]] = mapped_column(JSON)
+    """``[line, value]`` pairs exactly as written; validation is the parser's, not the table's."""
+    merged_from: Mapped[list[int]] = mapped_column(JSON)
+
+
+class OriginRuleRow(Base):
+    __tablename__ = "origin_rules"
+    __table_args__ = (UniqueConstraint("origin_id", "line", name="uq_origin_rules_line"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    origin_id: Mapped[str] = mapped_column(ForeignKey("origins.origin_id", ondelete="CASCADE"), index=True)
+    analysis_profile: Mapped[str] = mapped_column(String(32))
+    """The parser profile the analysis was made under; another profile can judge a rule differently.
+    Carried on every projection row so the projection reads back whole whichever rows exist."""
+    line: Mapped[int] = mapped_column(Integer)
+    allow: Mapped[bool] = mapped_column(Boolean)
+    pattern: Mapped[str] = mapped_column(Text)
+    normalized_pattern: Mapped[str] = mapped_column(Text)
+    pattern_kind: Mapped[str] = mapped_column(String(16))
+    specificity: Mapped[int] = mapped_column(Integer)
+    applies_to: Mapped[list[str]] = mapped_column(JSON)
+    meaning: Mapped[str] = mapped_column(Text)
+    matching: Mapped[str] = mapped_column(Text)
+    beaten_by_line: Mapped[int | None] = mapped_column(Integer)
+    shadowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    redundant: Mapped[bool] = mapped_column(Boolean, default=False)
+    unreachable: Mapped[bool] = mapped_column(Boolean, default=False)
+    conflicts_with_lines: Mapped[list[int]] = mapped_column(JSON)
+    explanation: Mapped[str] = mapped_column(Text)
+
+
+class OriginBotPolicyRow(Base):
+    __tablename__ = "origin_bot_policies"
+    __table_args__ = (
+        UniqueConstraint("origin_id", "token", name="uq_origin_bot_policies_token"),
+        Index("ix_origin_bot_policies_token_verdict", "token", "verdict"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    origin_id: Mapped[str] = mapped_column(ForeignKey("origins.origin_id", ondelete="CASCADE"), index=True)
+    token: Mapped[str] = mapped_column(String(64))
+    operator: Mapped[str] = mapped_column(String(128))
+    purpose: Mapped[str] = mapped_column(String(32))
+    catalogue_verified: Mapped[bool] = mapped_column(Boolean)
+    """Copied from the catalogue entry so a listing never presents an unverified entry as fact."""
+    analysis_profile: Mapped[str] = mapped_column(String(32))
+    profile: Mapped[str] = mapped_column(String(32))
+    """The profile this bot's verdict was reached under (the bot's own, from the catalogue)."""
+    verdict: Mapped[str] = mapped_column(String(32))
+    selection_source: Mapped[str] = mapped_column(String(16))
+    group_lines: Mapped[list[int]] = mapped_column(JSON)
+    effective_crawl_delay: Mapped[float | None] = mapped_column(Float)
+    named_in_file: Mapped[bool] = mapped_column(Boolean)
+    content_signal_search: Mapped[str] = mapped_column(String(16))
+    content_signal_ai_input: Mapped[str] = mapped_column(String(16))
+    content_signal_ai_train: Mapped[str] = mapped_column(String(16))
+
+
+class OriginFindingRow(Base):
+    __tablename__ = "origin_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    origin_id: Mapped[str] = mapped_column(ForeignKey("origins.origin_id", ondelete="CASCADE"), index=True)
+    analysis_profile: Mapped[str] = mapped_column(String(32))
+    code: Mapped[str] = mapped_column(String(64), index=True)
+    severity: Mapped[str] = mapped_column(String(16))
+    line: Mapped[int | None] = mapped_column(Integer)
+    lines: Mapped[list[int]] = mapped_column(JSON)
+    message: Mapped[str] = mapped_column(Text)
 
 
 # --------------------------------------------------------------------------- #

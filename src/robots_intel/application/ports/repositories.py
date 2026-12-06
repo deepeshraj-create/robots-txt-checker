@@ -27,13 +27,18 @@ from robots_intel.domain.status import (
 from robots_intel.domain.urls.models import InputProvenance, RejectedInput
 
 __all__ = [
+    "AnalysisProjection",
     "AnalysisRepository",
     "AttemptRecord",
     "AttemptRepository",
+    "BotPolicyRecord",
+    "FindingRecord",
+    "GroupRecord",
     "OriginRecord",
     "OriginRepository",
     "Page",
     "RawDocumentRepository",
+    "RuleRecord",
     "RunRecord",
     "RunRepository",
     "UnitOfWork",
@@ -200,6 +205,88 @@ class RawDocumentRepository(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True)
+class GroupRecord:
+    """One user-agent group of an origin's robots.txt, as stored for querying."""
+
+    group_index: int
+    start_line: int
+    tokens: tuple[str, ...]
+    rule_count: int
+    crawl_delays: tuple[tuple[int, str], ...] = ()
+    merged_from: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RuleRecord:
+    """One rule's analysis under one parser profile (Stage 8's ``RuleAnalysis``, flattened)."""
+
+    line: int
+    allow: bool
+    pattern: str
+    normalized_pattern: str
+    pattern_kind: str
+    specificity: int
+    applies_to: tuple[str, ...]
+    meaning: str
+    matching: str
+    beaten_by_line: int | None
+    shadowed: bool
+    redundant: bool
+    unreachable: bool
+    conflicts_with_lines: tuple[int, ...]
+    explanation: str
+
+
+@dataclass(frozen=True, slots=True)
+class BotPolicyRecord:
+    """One catalogued bot's verdict for one origin.
+
+    ``catalogue_verified`` travels with the verdict so no listing can present an
+    unverified catalogue entry (open issue 31) as established fact.
+    """
+
+    token: str
+    operator: str
+    purpose: str
+    catalogue_verified: bool
+    profile: str
+    verdict: str
+    selection_source: str
+    group_lines: tuple[int, ...]
+    effective_crawl_delay: float | None
+    named_in_file: bool
+    content_signal_search: str
+    content_signal_ai_input: str
+    content_signal_ai_train: str
+
+
+@dataclass(frozen=True, slots=True)
+class FindingRecord:
+    """One warning about the file: parse warnings and analysis warnings alike."""
+
+    code: str
+    severity: str
+    message: str
+    line: int | None = None
+    lines: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AnalysisProjection:
+    """Everything stored for querying about one origin's analysis (ADR 0021).
+
+    A projection, not the authority: the stored bytes, the stored parse and the
+    catalogue reproduce it, which is why it is replaced whole rather than patched.
+    """
+
+    profile: str
+    groups: tuple[GroupRecord, ...] = ()
+    rules: tuple[RuleRecord, ...] = ()
+    bots: tuple[BotPolicyRecord, ...] = ()
+    findings: tuple[FindingRecord, ...] = ()
+
+
 @runtime_checkable
 class AnalysisRepository(Protocol):
     async def put_parse_result(self, raw_sha256: str, result: ParseResult) -> None:
@@ -213,6 +300,21 @@ class AnalysisRepository(Protocol):
 
         This is what makes a parser fix re-appliable to stored history without
         refetching anything.
+        """
+        ...
+
+    async def put_origin_projection(self, origin_id: str, projection: AnalysisProjection) -> None:
+        """Replace the stored projection of one origin's analysis, whole."""
+        ...
+
+    async def get_origin_projection(self, origin_id: str) -> AnalysisProjection | None:
+        """``None`` when nothing was projected for this origin (no readable file, or none stored)."""
+        ...
+
+    async def origins_with_bot_verdict(self, run_id: str, token: str, verdict: str) -> tuple[str, ...]:
+        """Origin ids in a run where a catalogued bot received this verdict.
+
+        The cross-origin query the tables exist for (ADR 0021).
         """
         ...
 

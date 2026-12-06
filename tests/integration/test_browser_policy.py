@@ -104,6 +104,12 @@ class CountingLimiter:
     def is_tripped(self, host: str) -> bool:  # pragma: no cover - never reached
         return False
 
+    def note_failure(self, host: str) -> None:  # pragma: no cover - never reached
+        return
+
+    def note_success(self, host: str) -> None:  # pragma: no cover - never reached
+        return
+
     def hold(self, host: str) -> Any:  # pragma: no cover - never reached
         raise NotImplementedError
 

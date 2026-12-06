@@ -72,6 +72,14 @@ class RateLimiter(Protocol):
         """Has this host's circuit breaker opened?"""
         ...
 
+    def note_failure(self, host: str) -> None:
+        """Count a technical failure against this host; enough of them open its breaker."""
+        ...
+
+    def note_success(self, host: str) -> None:
+        """The host answered: reset its failure count and close its breaker."""
+        ...
+
 
 @unique
 class ReportFormat(StrEnum):

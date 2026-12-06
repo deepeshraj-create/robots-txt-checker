@@ -12,6 +12,7 @@ way out.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Self
@@ -19,6 +20,7 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from robots_intel.application.ports.ip import IpIntelligence
+from robots_intel.application.ports.jobs import JobType
 from robots_intel.application.ports.retrieval import RetrievalAdapter
 from robots_intel.application.ports.sources import HistorySource, HostDiscoverySource
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
@@ -27,6 +29,8 @@ from robots_intel.application.use_cases.collect_history import CollectHistory, H
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
 from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
 from robots_intel.application.use_cases.history_changes import ExplainHistory
+from robots_intel.application.use_cases.job_worker import JobWorker
+from robots_intel.application.use_cases.queued_run import AnalyseQueuedOrigin, EnqueueRun, FinishRunWhenDone
 from robots_intel.application.use_cases.report_diagnosis import ReportDiagnosis
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder
 from robots_intel.config import Settings
@@ -55,7 +59,7 @@ from robots_intel.infrastructure.persistence.engine import (
     create_session_factory,
     ping,
 )
-from robots_intel.infrastructure.persistence.jobs import SqlJobQueue
+from robots_intel.infrastructure.persistence.jobs import SqlJobQueue, backoff_delay
 from robots_intel.infrastructure.persistence.schema_version import (
     SchemaVersion,
     read_schema_version,
@@ -73,6 +77,7 @@ from robots_intel.infrastructure.system import (
     PrefixedIdGenerator,
     SystemClock,
     TokenBucketRateLimiter,
+    worker_name,
 )
 
 __all__ = ["Container", "Readiness", "build_container"]
@@ -125,6 +130,12 @@ class Container:
     _evidence_client: EvidenceClient | None = field(default=None, repr=False)
     _history_client: EvidenceClient | None = field(default=None, repr=False)
     _catalogue: BotCatalogue | None = field(default=None, repr=False)
+    _browser_slots: asyncio.Semaphore | None = field(default=None, repr=False)
+    """One semaphore for every browser rung, sized by ``retrieval.browser_concurrency``."""
+
+    def __post_init__(self) -> None:
+        if self._browser_slots is None:
+            self._browser_slots = asyncio.Semaphore(self.settings.retrieval.browser_concurrency)
 
     def unit_of_work(self) -> SqlUnitOfWork:
         """A fresh transaction. One per request or per job, never shared."""
@@ -231,6 +242,7 @@ class Container:
             rate_limiter=self.rate_limiter,
             engine=engine,
             allowed_hosts=allowed_hosts,
+            browser_slots=self._browser_slots,
         )
 
     def ip_intelligence(self) -> IpIntelligence:
@@ -293,6 +305,37 @@ class Container:
             discover_hosts=DiscoverHosts(self.discovery_sources()),
             history=self.history_options(),
             collect_history=self.collect_history(),
+        )
+
+    # -- the queued path (Stage 9a, ADR 0021) --------------------------- #
+
+    def enqueue_run(self) -> EnqueueRun:
+        return EnqueueRun(runs=self.analyse_run(), jobs=self.jobs, clock=self.clock, ids=self.ids)
+
+    def job_worker(self, *, owner: str | None = None) -> JobWorker:
+        """The worker that runs queued origins, sized by ``retrieval.global_concurrency``.
+
+        Every job still goes through the one rate limiter, the one SSRF guard
+        and the same ladder; the worker adds concurrency *across* hosts, never
+        more than one request in flight per host (``hold``).
+        """
+        runs = self.analyse_run()
+        return JobWorker(
+            queue=self.jobs,
+            handlers={
+                JobType.RETRIEVE_ROBOTS: AnalyseQueuedOrigin(
+                    runs=runs,
+                    clock=self.clock,
+                    catalogue=self.bot_catalogue(),
+                    rate_limiter=self.rate_limiter,
+                    breaker_defer_seconds=self.rate_limiter.breaker_seconds,
+                )
+            },
+            clock=self.clock,
+            owner=owner or worker_name(),
+            retry_delay=backoff_delay,
+            concurrency=self.settings.retrieval.global_concurrency,
+            after_job=FinishRunWhenDone(runs=runs, jobs=self.jobs, clock=self.clock),
         )
 
     def evidence_client(self) -> EvidenceClient:

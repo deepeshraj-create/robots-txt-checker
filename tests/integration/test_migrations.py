@@ -40,6 +40,10 @@ EXPECTED_TABLES = {
     "parse_results",
     "jobs",
     "exports",
+    "origin_groups",
+    "origin_rules",
+    "origin_bot_policies",
+    "origin_findings",
 }
 
 
@@ -115,3 +119,29 @@ def test_foreign_keys_are_declared_on_the_evidence_chain(migrated: Path) -> None
     assert ("raw_documents", ("raw_sha256",)) in attempt_fks
     assert attempt_fks[("raw_documents", ("raw_sha256",))].get("ondelete") == "RESTRICT"
     assert attempt_fks[("origins", ("origin_id",))].get("ondelete") == "CASCADE"
+
+
+PROJECTION_TABLES = {"origin_groups", "origin_rules", "origin_bot_policies", "origin_findings"}
+
+
+def test_the_analysis_projection_migration_steps_down_and_up_again(db_file: Path) -> None:
+    """Stage 9a. One step down removes only the four projection tables; the
+    evidence tables before it are untouched, and upgrading again restores them."""
+    config = alembic_config(db_file)
+    upgrade(config, "head")
+    downgrade(config, "-1")
+
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    try:
+        after_down = set(inspect(engine).get_table_names())
+    finally:
+        engine.dispose()
+    assert after_down & PROJECTION_TABLES == set()
+    assert after_down >= EXPECTED_TABLES - PROJECTION_TABLES
+
+    upgrade(config, "head")
+    engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+    try:
+        assert set(inspect(engine).get_table_names()) >= EXPECTED_TABLES
+    finally:
+        engine.dispose()

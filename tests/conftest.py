@@ -8,6 +8,7 @@ batch ``ALTER`` behaviour actually happens.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -58,6 +59,40 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = keep
+
+
+AIOSQLITE_WORKER: Final = "(_connection_worker_thread)"
+
+
+def _aiosqlite_workers() -> set[threading.Thread]:
+    return {thread for thread in threading.enumerate() if thread.name.endswith(AIOSQLITE_WORKER)}
+
+
+@pytest.fixture(autouse=True)
+def no_aiosqlite_connection_outlives_its_test() -> Iterator[None]:
+    """Open issue 28: fail the test that leaves a database connection open.
+
+    aiosqlite runs each connection on its own thread, and that thread can only
+    raise when it hands a result to an event loop that has already closed —
+    which is what happens when a connection outlives the test (and the loop)
+    that opened it and is closed later, by garbage collection. Reported then,
+    the error lands on whichever test happens to be running
+    (``PytestUnhandledThreadExceptionWarning`` on an unrelated test, twice in
+    this project's history). Checked here, at the end of the test that opened
+    the connection, it names the culprit instead. Autouse and set up first, so
+    it is torn down after every database fixture has disposed its engine.
+    """
+    before = _aiosqlite_workers()
+    yield
+    left = _aiosqlite_workers() - before
+    for thread in left:
+        thread.join(timeout=2.0)
+    still_open = [thread.name for thread in left if thread.is_alive()]
+    if still_open:
+        pytest.fail(
+            f"{len(still_open)} aiosqlite connection(s) still open after this test "
+            f"({', '.join(sorted(still_open))}); dispose the engine or close the connection (open issue 28)"
+        )
 
 
 START = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)

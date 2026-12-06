@@ -51,6 +51,7 @@ stored and parsed, not what was transferred.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -319,6 +320,10 @@ class BrowserRetrievalAdapter:
     a list — an empty one confines it to loopback — because it is the rung that
     presents a generated identity (CF-29, ADR 0013).
     """
+    browser_slots: asyncio.Semaphore | None = None
+    """Shared by every browser rung: at most ``retrieval.browser_concurrency`` browser
+    fetches at once across the process (Stage 9a, ADR 0021). ``None``: unbounded,
+    which is only safe when one caller fetches at a time, as the synchronous run does."""
 
     name: AdapterName = field(init=False)
     """Taken from the engine, not passed in.
@@ -381,6 +386,13 @@ class BrowserRetrievalAdapter:
         )
 
     async def fetch(self, request: RobotsFetchRequest) -> AdapterExecution:
+        if self.browser_slots is None:
+            return await self._fetch(request)
+        # Waited for before the attempt starts, so waiting is not timed as fetching.
+        async with self.browser_slots:
+            return await self._fetch(request)
+
+    async def _fetch(self, request: RobotsFetchRequest) -> AdapterExecution:
         policy = self.policy_factory()
         guard = self.ssrf_factory()
         builder = ExecutionBuilder(

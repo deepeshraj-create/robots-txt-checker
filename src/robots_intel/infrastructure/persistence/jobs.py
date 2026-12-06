@@ -295,6 +295,21 @@ class SqlJobQueue:
             row.attempts = max(row.attempts - 1, 0)
             await session.commit()
 
+    async def defer(self, job_id: str, *, owner: str, until: datetime, reason: str) -> None:
+        """Back to ``PENDING`` at ``until``, with the attempt the claim took given back."""
+        async with self._session_factory() as session:
+            row = await session.get(JobRow, job_id)
+            if row is None or row.lease_owner != owner or row.state != JobState.LEASED.value:
+                return
+            row.state = JobState.PENDING.value
+            row.lease_owner = None
+            row.lease_expires_at = None
+            row.attempts = max(row.attempts - 1, 0)
+            row.available_at = until
+            row.last_error = reason
+            row.updated_at = until
+            await session.commit()
+
     async def _finish(
         self,
         job_id: str,

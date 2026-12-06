@@ -110,6 +110,14 @@ class JobQueue(Protocol):
         """Give a job back on shutdown, so nothing waits for a lease to expire."""
         ...
 
+    async def defer(self, job_id: str, *, owner: str, until: datetime, reason: str) -> None:
+        """Put a leased job back until ``until`` without spending an attempt.
+
+        For work that must not run *yet* — a host whose circuit breaker is open —
+        as opposed to work that failed. Deferring is not retrying: nothing was sent.
+        """
+        ...
+
     async def cancel_run(self, run_id: str) -> int: ...
 
     async def reclaim_expired(self, *, now: datetime, limit: int = 100) -> int:

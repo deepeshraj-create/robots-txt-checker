@@ -24,6 +24,7 @@ import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from robots_intel.application.analysis_projection import project_analysis
 from robots_intel.application.inputs import InputPlan
 from robots_intel.application.ports.repositories import (
     AttemptRecord,
@@ -143,7 +144,7 @@ class AnalyseRun:
                 additional.append(extra)
             analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
-            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)
+            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome, options)
             if history.enabled:
                 key = resource.origin.key
                 histories[key], explained = await self._history(origin_ids[key], resource, history, options)
@@ -155,7 +156,7 @@ class AnalyseRun:
             outcome = await self.discover_hosts(analysis, discovery, now=self.clock.now())
             analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
-            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome)
+            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome, options)
 
         state = _final_state([a for a in analyses if a.resource.kind is ResourceKind.AUTHORITATIVE])
         async with self.unit_of_work() as uow:
@@ -202,15 +203,17 @@ class AnalyseRun:
 
     # -- persistence ------------------------------------------------------- #
 
-    async def _open_run(self, run_id: str, plan: InputPlan, options: AnalysisOptions) -> None:
+    async def _open_run(
+        self, run_id: str, plan: InputPlan, options: AnalysisOptions, *, state: RunState = RunState.RUNNING
+    ) -> None:
         now = self.clock.now()
         async with self.unit_of_work() as uow:
             await uow.runs.create(
                 RunRecord(
                     run_id=run_id,
-                    state=RunState.RUNNING,
+                    state=state,
                     created_at=now,
-                    started_at=now,
+                    started_at=now if state is RunState.RUNNING else None,
                     finished_at=None,
                     origin_count=plan.origin_count,
                     completed_count=0,
@@ -222,7 +225,27 @@ class AnalyseRun:
                 await uow.runs.record_rejected_inputs(run_id, plan.rejected)
             await uow.commit()
 
-    async def _store(self, run_id: str, analysis: OriginAnalysis, outcome: DiscoveryOutcome) -> str:
+    async def open_run(
+        self, plan: InputPlan, options: AnalysisOptions, *, state: RunState = RunState.PENDING
+    ) -> str:
+        """Create a run and record its rejected inputs, without analysing anything.
+
+        The queued path (Stage 9a): the job worker analyses the origins later,
+        one job each, so the run starts ``PENDING``.
+        """
+        run_id = self.ids.new_id("run")
+        await self._open_run(run_id, plan, options, state=state)
+        return run_id
+
+    async def store(
+        self, run_id: str, analysis: OriginAnalysis, outcome: DiscoveryOutcome, options: AnalysisOptions
+    ) -> str:
+        """Store one origin's evidence and projection, as a run does (used by the queued path)."""
+        return await self._store(run_id, analysis, outcome, options)
+
+    async def _store(
+        self, run_id: str, analysis: OriginAnalysis, outcome: DiscoveryOutcome, options: AnalysisOptions
+    ) -> str:
         """Write one origin's evidence in a single transaction.
 
         One transaction per origin rather than one for the run: a run of
@@ -274,6 +297,11 @@ class AnalyseRun:
                     analysis.execution.body.sha256,
                     analysis.parse,
                 )
+            # The queryable projection (Stage 9a, ADR 0021), in the same
+            # transaction, so an origin's rows can never disagree with its evidence.
+            projection = project_analysis(analysis, profile=str(options.profile))
+            if projection is not None:
+                await uow.analyses.put_origin_projection(origin_id, projection)
             await uow.origins.set_statuses(
                 origin_id,
                 retrieval_status=analysis.retrieval_status,

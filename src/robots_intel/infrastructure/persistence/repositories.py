@@ -26,13 +26,18 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from robots_intel.application.ports.repositories import (
+    AnalysisProjection,
     AttemptRecord,
+    BotPolicyRecord,
+    FindingRecord,
+    GroupRecord,
     OriginRecord,
     Page,
+    RuleRecord,
     RunRecord,
 )
 from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
@@ -54,7 +59,11 @@ from robots_intel.infrastructure.persistence.tables import (
     AnalysisRunRow,
     DiscoveredHostRow,
     HistorySnapshotRow,
+    OriginBotPolicyRow,
+    OriginFindingRow,
+    OriginGroupRow,
     OriginRow,
+    OriginRuleRow,
     ParseResultRow,
     RawDocumentRow,
     RedirectHopRow,
@@ -609,6 +618,176 @@ class SqlAnalysisRepository:
             .limit(limit)
         )
         return tuple((await self._session.scalars(statement)).all())
+
+    # -- the projection (Stage 9a, ADR 0021) ------------------------------- #
+
+    async def put_origin_projection(self, origin_id: str, projection: AnalysisProjection) -> None:
+        """Replace, never patch: delete this origin's rows, then write the new set.
+
+        A reanalysis under a newer parser must not leave a rule from the old
+        analysis behind, and patching row by row is how that happens.
+        """
+        for table in (OriginGroupRow, OriginRuleRow, OriginBotPolicyRow, OriginFindingRow):
+            await self._session.execute(delete(table).where(table.origin_id == origin_id))
+        self._session.add_all(
+            OriginGroupRow(
+                origin_id=origin_id,
+                analysis_profile=projection.profile,
+                group_index=group.group_index,
+                start_line=group.start_line,
+                tokens=list(group.tokens),
+                rule_count=group.rule_count,
+                crawl_delays=[[line, value] for line, value in group.crawl_delays],
+                merged_from=list(group.merged_from),
+            )
+            for group in projection.groups
+        )
+        self._session.add_all(
+            OriginRuleRow(
+                origin_id=origin_id,
+                analysis_profile=projection.profile,
+                **{
+                    **dataclasses.asdict(rule),
+                    "applies_to": list(rule.applies_to),
+                    "conflicts_with_lines": list(rule.conflicts_with_lines),
+                },
+            )
+            for rule in projection.rules
+        )
+        self._session.add_all(
+            OriginBotPolicyRow(
+                origin_id=origin_id,
+                analysis_profile=projection.profile,
+                **{**dataclasses.asdict(bot), "group_lines": list(bot.group_lines)},
+            )
+            for bot in projection.bots
+        )
+        self._session.add_all(
+            OriginFindingRow(
+                origin_id=origin_id,
+                analysis_profile=projection.profile,
+                code=finding.code,
+                severity=finding.severity,
+                message=finding.message,
+                line=finding.line,
+                lines=list(finding.lines),
+            )
+            for finding in projection.findings
+        )
+        await self._session.flush()
+
+    async def get_origin_projection(self, origin_id: str) -> AnalysisProjection | None:
+        groups = (
+            await self._session.scalars(
+                select(OriginGroupRow)
+                .where(OriginGroupRow.origin_id == origin_id)
+                .order_by(OriginGroupRow.group_index)
+            )
+        ).all()
+        rules = (
+            await self._session.scalars(
+                select(OriginRuleRow).where(OriginRuleRow.origin_id == origin_id).order_by(OriginRuleRow.line)
+            )
+        ).all()
+        bots = (
+            await self._session.scalars(
+                select(OriginBotPolicyRow)
+                .where(OriginBotPolicyRow.origin_id == origin_id)
+                .order_by(OriginBotPolicyRow.token)
+            )
+        ).all()
+        findings = (
+            await self._session.scalars(
+                select(OriginFindingRow)
+                .where(OriginFindingRow.origin_id == origin_id)
+                .order_by(OriginFindingRow.id)
+            )
+        ).all()
+        if not (groups or rules or bots or findings):
+            return None
+        profiles = [
+            *(row.analysis_profile for row in groups),
+            *(row.analysis_profile for row in rules),
+            *(row.analysis_profile for row in bots),
+            *(row.analysis_profile for row in findings),
+        ]
+        return AnalysisProjection(
+            profile=profiles[0],
+            groups=tuple(
+                GroupRecord(
+                    group_index=row.group_index,
+                    start_line=row.start_line,
+                    tokens=tuple(row.tokens),
+                    rule_count=row.rule_count,
+                    crawl_delays=tuple((int(line), str(value)) for line, value in row.crawl_delays),
+                    merged_from=tuple(row.merged_from),
+                )
+                for row in groups
+            ),
+            rules=tuple(_rule_record(row) for row in rules),
+            bots=tuple(_bot_record(row) for row in bots),
+            findings=tuple(
+                FindingRecord(
+                    code=row.code,
+                    severity=row.severity,
+                    message=row.message,
+                    line=row.line,
+                    lines=tuple(row.lines),
+                )
+                for row in findings
+            ),
+        )
+
+    async def origins_with_bot_verdict(self, run_id: str, token: str, verdict: str) -> tuple[str, ...]:
+        statement = (
+            select(OriginBotPolicyRow.origin_id)
+            .join(OriginRow, OriginRow.origin_id == OriginBotPolicyRow.origin_id)
+            .where(
+                OriginRow.run_id == run_id,
+                OriginBotPolicyRow.token == token,
+                OriginBotPolicyRow.verdict == verdict,
+            )
+            .order_by(OriginBotPolicyRow.origin_id)
+        )
+        return tuple((await self._session.scalars(statement)).all())
+
+
+def _rule_record(row: OriginRuleRow) -> RuleRecord:
+    return RuleRecord(
+        line=row.line,
+        allow=row.allow,
+        pattern=row.pattern,
+        normalized_pattern=row.normalized_pattern,
+        pattern_kind=row.pattern_kind,
+        specificity=row.specificity,
+        applies_to=tuple(row.applies_to),
+        meaning=row.meaning,
+        matching=row.matching,
+        beaten_by_line=row.beaten_by_line,
+        shadowed=row.shadowed,
+        redundant=row.redundant,
+        unreachable=row.unreachable,
+        conflicts_with_lines=tuple(row.conflicts_with_lines),
+        explanation=row.explanation,
+    )
+
+
+def _bot_record(row: OriginBotPolicyRow) -> BotPolicyRecord:
+    return BotPolicyRecord(
+        token=row.token,
+        operator=row.operator,
+        purpose=row.purpose,
+        catalogue_verified=row.catalogue_verified,
+        profile=row.profile,
+        verdict=row.verdict,
+        selection_source=row.selection_source,
+        group_lines=tuple(row.group_lines),
+        effective_crawl_delay=row.effective_crawl_delay,
+        named_in_file=row.named_in_file,
+        content_signal_search=row.content_signal_search,
+        content_signal_ai_input=row.content_signal_ai_input,
+        content_signal_ai_train=row.content_signal_ai_train,
+    )
 
 
 # --------------------------------------------------------------------------- #

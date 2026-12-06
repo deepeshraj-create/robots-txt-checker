@@ -1,0 +1,728 @@
+{
+  "$id": "urn:robots-intel:report-schema:1.0.0",
+  "description": "JSON Schema draft 2020-12 (validators default to it). The JSON report of one run: CLI report and API export alike. An unreadable robots.txt is policy_status 'unknown', never permission to crawl. A sitemap is declared, never fetched (fetched is always false).",
+  "properties": {
+    "bot_catalogue": {
+      "anyOf": [
+        {
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "export": {
+      "properties": {
+        "export_id": {
+          "type": "string"
+        },
+        "options": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "export_id",
+        "options"
+      ],
+      "type": "object"
+    },
+    "generated_at": {
+      "type": "string"
+    },
+    "inputs": {
+      "properties": {
+        "duplicates": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "rejected": {
+          "items": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "original": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "source": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "original",
+              "reason",
+              "row",
+              "source"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "duplicates",
+        "rejected"
+      ],
+      "type": "object"
+    },
+    "origins": {
+      "items": {
+        "properties": {
+          "analysis": {
+            "anyOf": [
+              {
+                "properties": {
+                  "cloudflare_managed_lines": {
+                    "items": {
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "content_signals": {
+                    "type": "object"
+                  },
+                  "directives": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "encoding": {
+                    "type": "object"
+                  },
+                  "groups": {
+                    "items": {
+                      "properties": {
+                        "index": {
+                          "type": "integer"
+                        },
+                        "rules": {
+                          "items": {
+                            "properties": {
+                              "allow": {
+                                "type": "boolean"
+                              },
+                              "line": {
+                                "type": "integer"
+                              },
+                              "normalized_pattern": {
+                                "type": "string"
+                              },
+                              "pattern": {
+                                "type": "string"
+                              },
+                              "redundant": {
+                                "type": "boolean"
+                              },
+                              "shadowed": {
+                                "type": "boolean"
+                              },
+                              "specificity": {
+                                "type": "integer"
+                              },
+                              "unreachable": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "allow",
+                              "line",
+                              "normalized_pattern",
+                              "pattern",
+                              "redundant",
+                              "shadowed",
+                              "specificity",
+                              "unreachable"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "start_line": {
+                          "type": "integer"
+                        },
+                        "tokens": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "index",
+                        "rules",
+                        "start_line",
+                        "tokens"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "line_count": {
+                    "type": "integer"
+                  },
+                  "parser_version": {
+                    "type": "string"
+                  },
+                  "sitemaps": {
+                    "items": {
+                      "properties": {
+                        "fetched": {
+                          "const": false
+                        },
+                        "line": {
+                          "type": "integer"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "fetched",
+                        "line",
+                        "url"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "warnings": {
+                    "items": {
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "severity": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "message",
+                        "severity"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "cloudflare_managed_lines",
+                  "content_signals",
+                  "directives",
+                  "encoding",
+                  "groups",
+                  "line_count",
+                  "parser_version",
+                  "sitemaps",
+                  "warnings"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bots": {
+            "items": {
+              "properties": {
+                "named_in_file": {
+                  "type": "boolean"
+                },
+                "policy_status": {
+                  "enum": [
+                    "rules_apply",
+                    "full_allow",
+                    "full_disallow",
+                    "unknown"
+                  ]
+                },
+                "probe_results": {
+                  "items": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "allowed",
+                    "partially_blocked",
+                    "fully_blocked",
+                    "unknown"
+                  ]
+                }
+              },
+              "required": [
+                "named_in_file",
+                "policy_status",
+                "probe_results",
+                "token",
+                "verdict"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "catalogue_bots": {
+            "items": {
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "named_in_file": {
+                  "type": "boolean"
+                },
+                "operator": {
+                  "type": "string"
+                },
+                "policy_status": {
+                  "enum": [
+                    "rules_apply",
+                    "full_allow",
+                    "full_disallow",
+                    "unknown"
+                  ]
+                },
+                "probe_results": {
+                  "items": {
+                    "properties": {
+                      "allowed": {
+                        "type": "boolean"
+                      },
+                      "path": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "allowed",
+                      "path"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "profile_used": {
+                  "type": "string"
+                },
+                "purpose": {
+                  "type": "string"
+                },
+                "token": {
+                  "type": "string"
+                },
+                "verdict": {
+                  "enum": [
+                    "allowed",
+                    "partially_blocked",
+                    "fully_blocked",
+                    "unknown"
+                  ]
+                },
+                "verified": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "named_in_file",
+                "operator",
+                "policy_status",
+                "probe_results",
+                "profile_used",
+                "purpose",
+                "token",
+                "verdict",
+                "verified"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "content_validity": {
+            "enum": [
+              "valid_robots",
+              "empty",
+              "html_soft_404",
+              "wrong_content_type_but_parseable",
+              "binary",
+              "not_robots",
+              null
+            ]
+          },
+          "diagnosis": {
+            "anyOf": [
+              {
+                "properties": {
+                  "provider": {
+                    "type": "object"
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider",
+                  "status",
+                  "version"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "discovery": {
+            "anyOf": [
+              {
+                "properties": {
+                  "hosts": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "status": {
+                    "enum": [
+                      "not_requested",
+                      "no_evidence",
+                      "found",
+                      "source_unavailable",
+                      "rate_limited"
+                    ]
+                  }
+                },
+                "required": [
+                  "hosts",
+                  "status"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "anyOf": [
+              {
+                "properties": {
+                  "status": {
+                    "enum": [
+                      "not_requested",
+                      "no_snapshots",
+                      "snapshots_found",
+                      "source_unavailable"
+                    ]
+                  }
+                },
+                "required": [
+                  "status"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ladder": {
+            "properties": {
+              "attempts": {
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "escalated": {
+                "type": "boolean"
+              },
+              "stop_reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "attempts",
+              "escalated",
+              "stop_reason"
+            ],
+            "type": "object"
+          },
+          "limits_note": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "origin_id": {
+            "type": "string"
+          },
+          "policy_status": {
+            "enum": [
+              "rules_apply",
+              "full_allow",
+              "full_disallow",
+              "unknown"
+            ]
+          },
+          "retrieval": {
+            "properties": {
+              "adapter": {
+                "type": "string"
+              },
+              "final_url": {
+                "type": "string"
+              },
+              "finished_at": {
+                "type": "string"
+              },
+              "headers": {
+                "items": {
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "value": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "value"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "http_status": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "redirect_chain": {
+                "items": {
+                  "properties": {
+                    "index": {
+                      "type": "integer"
+                    },
+                    "policy_checked": {
+                      "type": "boolean"
+                    },
+                    "ssrf_checked": {
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "type": "integer"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "index",
+                    "policy_checked",
+                    "ssrf_checked",
+                    "status",
+                    "url"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "requested_url": {
+                "type": "string"
+              },
+              "started_at": {
+                "type": "string"
+              },
+              "status": {
+                "enum": [
+                  "success",
+                  "redirected_success",
+                  "not_found",
+                  "client_error",
+                  "rate_limited",
+                  "server_error",
+                  "timeout",
+                  "dns_failure",
+                  "tls_failure",
+                  "connection_failure",
+                  "blocked_by_policy",
+                  "challenge_detected",
+                  "access_denied",
+                  "invalid_content",
+                  "too_many_redirects",
+                  "oversize"
+                ]
+              }
+            },
+            "required": [
+              "adapter",
+              "final_url",
+              "finished_at",
+              "headers",
+              "http_status",
+              "redirect_chain",
+              "requested_url",
+              "started_at",
+              "status"
+            ],
+            "type": "object"
+          },
+          "retrieval_status": {
+            "enum": [
+              "success",
+              "redirected_success",
+              "not_found",
+              "client_error",
+              "rate_limited",
+              "server_error",
+              "timeout",
+              "dns_failure",
+              "tls_failure",
+              "connection_failure",
+              "blocked_by_policy",
+              "challenge_detected",
+              "access_denied",
+              "invalid_content",
+              "too_many_redirects",
+              "oversize"
+            ]
+          },
+          "robots_url": {
+            "type": "string"
+          },
+          "rules_were_read": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "analysis",
+          "bots",
+          "catalogue_bots",
+          "content_validity",
+          "diagnosis",
+          "discovery",
+          "history",
+          "ladder",
+          "limits_note",
+          "notes",
+          "origin",
+          "origin_id",
+          "policy_status",
+          "retrieval",
+          "retrieval_status",
+          "robots_url",
+          "rules_were_read"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "report_version": {
+      "type": "string"
+    },
+    "run": {
+      "properties": {
+        "completed_count": {
+          "type": "integer"
+        },
+        "failed_count": {
+          "type": "integer"
+        },
+        "origin_count": {
+          "type": "integer"
+        },
+        "readable_count": {
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "completed",
+            "completed_with_failures",
+            "cancelled",
+            "failed"
+          ]
+        }
+      },
+      "required": [
+        "completed_count",
+        "failed_count",
+        "origin_count",
+        "readable_count",
+        "run_id",
+        "state"
+      ],
+      "type": "object"
+    },
+    "schema_version": {
+      "const": "1.0.0"
+    }
+  },
+  "required": [
+    "bot_catalogue",
+    "generated_at",
+    "inputs",
+    "origins",
+    "report_version",
+    "run",
+    "schema_version"
+  ],
+  "title": "robots-intel report",
+  "type": "object"
+}

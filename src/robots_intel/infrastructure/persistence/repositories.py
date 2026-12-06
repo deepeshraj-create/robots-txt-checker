@@ -33,6 +33,7 @@ from robots_intel.application.ports.repositories import (
     AnalysisProjection,
     AttemptRecord,
     BotPolicyRecord,
+    ExportRecord,
     FindingRecord,
     GroupRecord,
     OriginRecord,
@@ -58,6 +59,7 @@ from robots_intel.infrastructure.persistence.codec import from_jsonable, to_json
 from robots_intel.infrastructure.persistence.tables import (
     AnalysisRunRow,
     DiscoveredHostRow,
+    ExportRow,
     HistorySnapshotRow,
     OriginBotPolicyRow,
     OriginFindingRow,
@@ -75,6 +77,7 @@ from robots_intel.infrastructure.persistence.tables import (
 __all__ = [
     "SqlAnalysisRepository",
     "SqlAttemptRepository",
+    "SqlExportRepository",
     "SqlOriginRepository",
     "SqlRawDocumentRepository",
     "SqlRunRepository",
@@ -130,6 +133,51 @@ def decode_cursor(cursor: str, *, expected: int) -> tuple[str, ...]:
 # --------------------------------------------------------------------------- #
 # Runs
 # --------------------------------------------------------------------------- #
+
+
+class SqlExportRepository:
+    """ExportRecords (Stage 9c). Newest first per run."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    @staticmethod
+    def _to_record(row: ExportRow) -> ExportRecord:
+        return ExportRecord(
+            export_id=row.export_id,
+            run_id=row.run_id,
+            report_format=row.report_format,
+            created_at=row.created_at,
+            size_bytes=row.size_bytes,
+            path=row.path,
+            options=dict(row.options or {}),
+        )
+
+    async def add(self, export: ExportRecord) -> None:
+        self._session.add(
+            ExportRow(
+                export_id=export.export_id,
+                run_id=export.run_id,
+                report_format=export.report_format,
+                created_at=export.created_at,
+                size_bytes=export.size_bytes,
+                path=export.path,
+                options=dict(export.options),
+            )
+        )
+        await self._session.flush()
+
+    async def get(self, export_id: str) -> ExportRecord | None:
+        row = await self._session.get(ExportRow, export_id)
+        return None if row is None else self._to_record(row)
+
+    async def list_for_run(self, run_id: str) -> tuple[ExportRecord, ...]:
+        statement = (
+            select(ExportRow)
+            .where(ExportRow.run_id == run_id)
+            .order_by(ExportRow.created_at.desc(), ExportRow.export_id.desc())
+        )
+        return tuple(self._to_record(row) for row in (await self._session.scalars(statement)).all())
 
 
 class SqlRunRepository:

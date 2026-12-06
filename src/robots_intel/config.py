@@ -237,6 +237,9 @@ class AnalysisSettings(BaseModel):
     bots_catalogue_path: str = "src/robots_intel/domain/bots/bots.yaml"
     max_upload_bytes: Annotated[int, Field(ge=1024)] = 10 * 1024 * 1024
     max_input_rows: Annotated[int, Field(ge=1)] = 50_000
+    export_dir: str = "var/exports"
+    """Where export files are written (Stage 9c), one folder per run. Never served by path:
+    a download is looked up by export id."""
 
 
 class DiagnosticsSettings(BaseModel):

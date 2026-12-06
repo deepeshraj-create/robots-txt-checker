@@ -29,6 +29,7 @@ from robots_intel.application.use_cases.analyse_run import AnalyseRun
 from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
 from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
+from robots_intel.application.use_cases.export_run import ExportRun
 from robots_intel.application.use_cases.history_changes import ExplainHistory
 from robots_intel.application.use_cases.job_worker import JobWorker
 from robots_intel.application.use_cases.queued_run import AnalyseQueuedOrigin, EnqueueRun, FinishRunWhenDone
@@ -352,6 +353,18 @@ class Container:
             self.unit_of_work,
             catalogue=self.bot_catalogue(),
             history_changes=self.explain_history(),
+        )
+
+    def export_run(self) -> ExportRun:
+        """Build and record a run's export from storage (Stage 9c). Never makes a request."""
+        from robots_intel.infrastructure.reporting.exports import writers  # noqa: PLC0415
+
+        return ExportRun(
+            stored=self.stored_results(),
+            unit_of_work=self.unit_of_work,
+            writers=writers(Path(self.settings.analysis.export_dir)),
+            clock=self.clock,
+            ids=self.ids,
         )
 
     def reanalyse_origin(self) -> ReanalyseOrigin:

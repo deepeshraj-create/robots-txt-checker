@@ -236,9 +236,8 @@ async def test_validation_problems_never_echo_the_rejected_value(api: httpx.Asyn
     assert secret not in response.text
 
 
-async def test_exports_say_which_stage_implements_them(api: httpx.AsyncClient) -> None:
-    body = assert_problem(await api.get("/api/v1/runs/any/exports"), 501, "not_implemented")
-    assert "Stage 9c" in str(body["detail"])
+async def test_exports_of_an_unknown_run_are_a_404(api: httpx.AsyncClient) -> None:
+    assert_problem(await api.get("/api/v1/runs/any/exports"), 404, "run_not_found")
 
 
 async def test_adapters_lists_every_rung_without_a_request(api: httpx.AsyncClient) -> None:

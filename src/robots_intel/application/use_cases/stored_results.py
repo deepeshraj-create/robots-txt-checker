@@ -21,7 +21,7 @@ What a rebuilt analysis cannot have, and says so rather than inventing:
 from __future__ import annotations
 
 import dataclasses
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from robots_intel.application.inputs import InputPlan
@@ -87,6 +87,24 @@ class StoredResults:
         if run is None or not attempts:
             return None
         return self._rebuild(record, run, attempts, discovered, snapshots, profile=profile)
+
+    async def iter_origins(self, run_id: str) -> AsyncIterator[StoredOrigin]:
+        """Every stored origin of a run, rebuilt one at a time (Stage 9c).
+
+        Paged from storage and yielded one by one, so an export holds one
+        origin's analysis in memory at a time, not the run's.
+        """
+        cursor: str | None = None
+        while True:
+            async with self.unit_of_work() as uow:
+                page = await uow.origins.list_for_run(run_id, cursor=cursor, limit=PAGE)
+            for record in page.items:
+                found = await self.origin(record.origin_id)
+                if found is not None:
+                    yield found
+            if page.next_cursor is None:
+                return
+            cursor = page.next_cursor
 
     async def run_result(self, run_id: str) -> tuple[RunResult, tuple[StoredOrigin, ...]] | None:
         """The whole run as a :class:`RunResult` (what the report writers take), plus each origin."""

@@ -3,8 +3,7 @@
 Every operation is called with generated inputs in-process. Two things must
 hold for all of them:
 
-* **no 5xx** other than the documented 501 of the Stage 9c exports and the
-  documented 503 of ``/readyz`` on this unmigrated database — a crash
+* **no 5xx** other than the documented 503 of ``/readyz`` on this unmigrated database — a crash
   is a bug, whatever the input;
 * **no outbound connection at all** — sockets are patched to refuse, and the
   job worker is off, so ``POST /runs`` may only enqueue. Fuzzing the API must
@@ -22,7 +21,7 @@ import schemathesis
 import sqlalchemy as sa
 from hypothesis import HealthCheck, settings
 
-from robots_intel.config import DatabaseSettings, ServerSettings, Settings
+from robots_intel.config import AnalysisSettings, DatabaseSettings, ServerSettings, Settings
 from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.infrastructure.retrieval.curl import CurlCffiRetrievalAdapter
@@ -46,6 +45,7 @@ def fuzz_app(tmp_path_factory: pytest.TempPathFactory) -> Any:
         environment="ci",
         database=DatabaseSettings(url=f"sqlite+aiosqlite:///{path.as_posix()}"),
         server=ServerSettings(run_worker=False),
+        analysis=AnalysisSettings(export_dir=(path.parent / "exports").as_posix()),
     )
     return create_app(settings=config)
 
@@ -94,10 +94,6 @@ def test_no_input_crashes_the_api_or_leaves_the_process(case: Any, fuzz_app: Any
 
     with TestClient(fuzz_app) as client:
         response = case.call(session=client)
-    if response.status_code == 501:
-        assert response.json()["code"] == "not_implemented"
-        assert "/exports" in case.path
-        return
     if case.path == "/readyz" and response.status_code == 503:
         return  # documented: this fuzz database is deliberately not migrated, so not ready
     assert response.status_code < 500, (case.method, case.path, response.status_code, response.text[:300])

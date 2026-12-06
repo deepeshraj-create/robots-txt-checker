@@ -3879,16 +3879,6 @@
               }
             },
             "description": "Unexpected error; logged with the request id."
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Implemented in Stage 9c."
           }
         },
         "security": [
@@ -3902,7 +3892,7 @@
         ]
       },
       "post": {
-        "description": "Build a JSON, CSV, XLSX or TXT report. Large reports stream.",
+        "description": "Build the report from storage and record it. Nothing is fetched.\n\nWritten as the origins stream past, one at a time; the file is complete\nwhen this answers (201). ``csv`` is a ZIP of one CSV per table.",
         "operationId": "create_export_api_v1_runs__run_id__exports_post",
         "parameters": [
           {
@@ -3926,7 +3916,7 @@
           "required": true
         },
         "responses": {
-          "202": {
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4005,16 +3995,6 @@
               }
             },
             "description": "Unexpected error; logged with the request id."
-          },
-          "501": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Implemented in Stage 9c."
           }
         },
         "security": [
@@ -4022,7 +4002,125 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Create Export",
+        "summary": "Build a JSON, CSV, XLSX or TXT report",
+        "tags": [
+          "exports"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/exports/{export_id}/download": {
+      "get": {
+        "description": "Streamed from disk as an attachment. Looked up by id; a caller never names a path.",
+        "operationId": "download_export_api_v1_runs__run_id__exports__export_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "export_id",
+            "required": true,
+            "schema": {
+              "title": "Export Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request or an input was rejected."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing or invalid API key."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such resource."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflicts with the resource's current state."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request body or upload exceeds a limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The request failed validation, or asked for an unsupported option."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unexpected error; logged with the request id."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Download an export",
         "tags": [
           "exports"
         ]

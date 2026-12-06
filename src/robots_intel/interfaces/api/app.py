@@ -13,8 +13,8 @@ website itself — only a run's job worker does, through ``AnalyseOrigin``.
   drained on shutdown (decision 2 of the Stage 9 authorisation).
 * **Uploading or validating never starts a run** (decision 4). ``POST /runs``
   is the one route that leads to requests.
-* **Exports** are declared and answer 501 until Stage 9c implements them; the
-  501 says so.
+* **Exports** (Stage 9c, ADR 0023) are built from storage, recorded, and
+  downloaded by id.
 
 ``create_app()`` stays constructible without a database so the OpenAPI document
 can be exported offline; the container is built on startup, not at import.
@@ -26,14 +26,16 @@ import asyncio
 import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import PurePosixPath
-from typing import Annotated, NoReturn
+from pathlib import Path, PurePosixPath
+from typing import Annotated
 
 from fastapi import APIRouter, FastAPI, Form, Query, Request, Response, Security, UploadFile, status
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.security import HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
+from robots_intel.application.ports.repositories import ExportRecord
+from robots_intel.application.use_cases.export_run import ExportOptions
 from robots_intel.application.use_cases.history_changes import UnknownVersionError
 from robots_intel.application.use_cases.run_control import RunRequest
 from robots_intel.application.use_cases.stored_results import StoredOrigin
@@ -500,32 +502,97 @@ async def diff_snapshots(
 # --------------------------------------------------------------------------- #
 
 exports = APIRouter(
-    prefix=f"{API_PREFIX}/runs",
-    tags=["exports"],
-    responses={**PROBLEM_RESPONSES, 501: {"model": Problem, "description": "Implemented in Stage 9c."}},
-    dependencies=_SECURED,
+    prefix=f"{API_PREFIX}/runs", tags=["exports"], responses=PROBLEM_RESPONSES, dependencies=_SECURED
 )
 
+_EXPORT_MEDIA = {
+    "json": "application/json",
+    "csv": "application/zip",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "txt": "text/plain; charset=utf-8",
+}
 
-def _export_pending(**inputs: object) -> NoReturn:
-    """Exports are Stage 9c; until then the route says so, never a bare 501."""
-    del inputs
-    raise ApiError(
-        status.HTTP_501_NOT_IMPLEMENTED,
-        "not_implemented",
-        "Exports are implemented in Stage 9c; the route is declared so the contract is stable.",
+
+def _export_out(record: ExportRecord) -> ExportOut:
+    return ExportOut(
+        export_id=record.export_id,
+        run_id=record.run_id,
+        report_format=record.report_format,
+        created_at=record.created_at,
+        size_bytes=record.size_bytes,
+        download_url=f"{API_PREFIX}/runs/{record.run_id}/exports/{record.export_id}/download",
     )
 
 
-@exports.post("/{run_id}/exports", response_model=ExportOut, status_code=status.HTTP_202_ACCEPTED)
-async def create_export(run_id: str, payload: ExportRequestIn) -> ExportOut:
-    """Build a JSON, CSV, XLSX or TXT report. Large reports stream."""
-    _export_pending(run_id=run_id, payload=payload)
+@exports.post(
+    "/{run_id}/exports",
+    response_model=ExportOut,
+    status_code=status.HTTP_201_CREATED,
+    summary="Build a JSON, CSV, XLSX or TXT report",
+)
+async def create_export(request: Request, run_id: str, payload: ExportRequestIn) -> ExportOut:
+    """Build the report from storage and record it. Nothing is fetched.
+
+    Written as the origins stream past, one at a time; the file is complete
+    when this answers (201). ``csv`` is a ZIP of one CSV per table.
+    """
+    record = await _container(request).export_run()(
+        run_id,
+        payload.report_format,
+        ExportOptions(
+            include_history=payload.include_history, include_diagnostics=payload.include_diagnostics
+        ),
+    )
+    if record is None:
+        raise _not_found("run", run_id)
+    return _export_out(record)
 
 
 @exports.get("/{run_id}/exports", response_model=list[ExportOut], summary="List a run's exports")
-async def list_exports(run_id: str) -> list[ExportOut]:
-    _export_pending(run_id=run_id)
+async def list_exports(request: Request, run_id: str) -> list[ExportOut]:
+    container = _container(request)
+    async with container.unit_of_work() as uow:
+        if await uow.runs.get(run_id) is None:
+            raise _not_found("run", run_id)
+        found = await uow.exports.list_for_run(run_id)
+    return [_export_out(r) for r in found]
+
+
+def _export_file(export_dir: str, stored: str) -> Path | None:
+    """The stored path, only if it is a file inside the export directory (a tampered row cannot escape it)."""
+    root = Path(export_dir).resolve()
+    path = Path(stored).resolve()
+    return path if path.is_relative_to(root) and path.is_file() else None
+
+
+@exports.get(
+    "/{run_id}/exports/{export_id}/download",
+    summary="Download an export",
+    response_class=FileResponse,
+    responses={
+        200: {"content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+    },
+)
+async def download_export(request: Request, run_id: str, export_id: str) -> FileResponse:
+    """Streamed from disk as an attachment. Looked up by id; a caller never names a path."""
+    container = _container(request)
+    async with container.unit_of_work() as uow:
+        record = await uow.exports.get(export_id)
+    if record is None or record.run_id != run_id:
+        raise _not_found("export", export_id)
+    path = await asyncio.to_thread(_export_file, container.settings.analysis.export_dir, record.path)
+    if path is None:
+        raise ApiError(
+            status.HTTP_410_GONE,
+            "export_file_missing",
+            f"The file for export {export_id!r} is no longer there.",
+        )
+    return FileResponse(
+        path,
+        media_type=_EXPORT_MEDIA.get(record.report_format, "application/octet-stream"),
+        filename=f"robots-intel-{run_id}-{export_id}{path.suffix}",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
 
 
 # --------------------------------------------------------------------------- #

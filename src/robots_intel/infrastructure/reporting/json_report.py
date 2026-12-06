@@ -38,7 +38,15 @@ from robots_intel.domain.robots.models import EncodingReport, ParseResult, Robot
 from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.infrastructure.reporting.diagnosis_report import diagnosis_document
 
-__all__ = ["LIMITS_NOTE", "REPORT_VERSION", "build_report", "render_json"]
+__all__ = [
+    "LIMITS_NOTE",
+    "REPORT_VERSION",
+    "SCHEMA_VERSION",
+    "build_report",
+    "catalogue_document",
+    "origin_document",
+    "render_json",
+]
 
 REPORT_VERSION: Final = "1.1.0"
 """1.1.0 (Stage 8): per-rule analysis on each rule, ``catalogue_bots``, ``bot_catalogue``."""
@@ -610,3 +618,11 @@ def _bot(agent: AgentAssessment, analysis: OriginAnalysis) -> dict[str, Any]:
         "allowed_paths": list(agent.allowed_paths),
         "blocked_paths": list(agent.blocked_paths),
     }
+
+
+origin_document = _origin
+"""One origin's block of the report, for the streamed export (Stage 9c): the same function
+``build_report`` uses, so a streamed file and an in-memory one cannot differ per origin."""
+
+catalogue_document = _catalogue
+"""The ``bot_catalogue`` block, for the streamed export (Stage 9c)."""

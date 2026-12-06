@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from robots_intel.application.ports.repositories import (
     AnalysisRepository,
     AttemptRepository,
+    ExportRepository,
     OriginRepository,
     RawDocumentRepository,
     RunRepository,
@@ -27,6 +28,7 @@ from robots_intel.application.ports.system import Clock
 from robots_intel.infrastructure.persistence.repositories import (
     SqlAnalysisRepository,
     SqlAttemptRepository,
+    SqlExportRepository,
     SqlOriginRepository,
     SqlRawDocumentRepository,
     SqlRunRepository,
@@ -50,6 +52,7 @@ class SqlUnitOfWork:
     attempts: AttemptRepository
     raw_documents: RawDocumentRepository
     analyses: AnalysisRepository
+    exports: ExportRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession], clock: Clock) -> None:
         self._session_factory = session_factory
@@ -66,6 +69,7 @@ class SqlUnitOfWork:
         self.attempts = SqlAttemptRepository(session)
         self.raw_documents = SqlRawDocumentRepository(session, self._clock)
         self.analyses = SqlAnalysisRepository(session, self._clock)
+        self.exports = SqlExportRepository(session)
         return self
 
     async def __aexit__(

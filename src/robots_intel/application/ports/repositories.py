@@ -32,6 +32,8 @@ __all__ = [
     "AttemptRecord",
     "AttemptRepository",
     "BotPolicyRecord",
+    "ExportRecord",
+    "ExportRepository",
     "FindingRecord",
     "GroupRecord",
     "OriginRecord",
@@ -108,6 +110,33 @@ class AttemptRecord:
     execution: AdapterExecution
     sequence: int
     """Position in the adapter ladder, so the escalation path is auditable."""
+
+
+@dataclass(frozen=True, slots=True)
+class ExportRecord:
+    """One export file built from a run (Stage 9c, brief §7.7 "ExportRecords").
+
+    ``path`` is where the file was written, for the server only; it is never
+    returned to an API caller. ``options`` records what the export was asked
+    to include, so the file can be explained later.
+    """
+
+    export_id: str
+    run_id: str
+    report_format: str
+    created_at: datetime
+    size_bytes: int | None
+    path: str
+    options: dict[str, object]
+
+
+@runtime_checkable
+class ExportRepository(Protocol):
+    async def add(self, export: ExportRecord) -> None: ...
+
+    async def get(self, export_id: str) -> ExportRecord | None: ...
+
+    async def list_for_run(self, run_id: str) -> tuple[ExportRecord, ...]: ...
 
 
 @runtime_checkable
@@ -351,6 +380,7 @@ class UnitOfWork(Protocol):
     attempts: AttemptRepository
     raw_documents: RawDocumentRepository
     analyses: AnalysisRepository
+    exports: ExportRepository
 
     async def __aenter__(self) -> Self: ...
 

@@ -32,6 +32,7 @@ EXPECTED_PATHS = {
     f"{API_PREFIX}/runs/{{run_id}}/resume": {"post"},
     f"{API_PREFIX}/runs/{{run_id}}/origins": {"get"},
     f"{API_PREFIX}/runs/{{run_id}}/exports": {"get", "post"},
+    f"{API_PREFIX}/runs/{{run_id}}/exports/{{export_id}}/download": {"get"},
     f"{API_PREFIX}/inputs/validate": {"post"},
     f"{API_PREFIX}/inputs/upload": {"post"},
     f"{API_PREFIX}/origins/{{origin_id}}": {"get"},
@@ -79,18 +80,15 @@ def test_every_route_declares_a_problem_response(document: dict[str, Any]) -> No
             assert "400" in operation["responses"], f"{method.upper()} {path} declares no 400"
 
 
-def test_unimplemented_routes_answer_501_not_500() -> None:
+def test_unimplemented_routes_answer_501_not_500(document: dict[str, Any]) -> None:
     """A declared-but-unbuilt route must say so, not crash.
 
-    Stage 9b implemented every route except the exports, which are Stage 9c's;
-    those answer a 501 problem document naming the stage that builds them.
+    Since Stage 9c every declared route is built, so none may still declare a
+    501: a placeholder left behind would be an unexplained 501 in the contract.
     """
-    with TestClient(create_app()) as client:
-        response = client.get(f"{API_PREFIX}/runs/any/exports")
-    assert response.status_code == 501
-    assert response.headers["content-type"].startswith("application/problem+json")
-    assert response.json()["code"] == "not_implemented"
-    assert "Stage 9c" in response.json()["detail"]
+    for path, operations in document["paths"].items():
+        for method, operation in operations.items():
+            assert "501" not in operation.get("responses", {}), f"{method.upper()} {path} still declares 501"
 
 
 def test_healthz_is_live_without_any_dependency() -> None:

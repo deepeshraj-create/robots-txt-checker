@@ -4,8 +4,9 @@
 <h1>Exports of run <a href="/dashboard/runs/{{ run.run_id }}"><code>{{ run.run_id }}</code></a></h1>
 <p>Built from what is stored. Exporting makes no request to any website.</p>
 {% if active %}<p class="warning">The run is still active: an export now holds only the origins finished so far.</p>{% endif %}
+<section id="export-panel">
 {% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
-<form method="post" action="/dashboard/runs/{{ run.run_id }}/exports" class="stack">
+<form method="post" action="/dashboard/runs/{{ run.run_id }}/exports" class="stack"{% if htmx %} hx-post="/dashboard/runs/{{ run.run_id }}/exports" hx-target="#export-panel" hx-select="#export-panel" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
   <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
   <label for="report_format">Format</label>
   <select id="report_format" name="report_format">{% for f in formats %}<option value="{{ f }}">{{ f }}{% if f == "csv" %} (ZIP of tables){% endif %}</option>{% endfor %}</select>
@@ -31,4 +32,5 @@
   </tbody>
 </table>
 {% else %}<p>No export yet.</p>{% endif %}
+</section>
 {% endblock %}

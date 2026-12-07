@@ -1,4 +1,7 @@
-"""Stage 9d: template safety, HTMX enhancement, history diffs and the remaining pages (ADR 0006, ADR 0024)."""
+"""Stage 9d: template safety, history diffs and the remaining pages (ADR 0006, ADR 0024).
+
+HTMX itself is tested in ``test_dashboard_htmx.py`` (ADR 0025).
+"""
 
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ from robots_intel.interfaces.composition import Container
 from robots_intel.interfaces.dashboard import routes
 from robots_intel.interfaces.dashboard.views import TABS, line_class
 from tests.fixtures.server import FixtureServer
-from tests.integration.test_dashboard import assert_secured, drain, hidden, review, start, token
+from tests.integration.test_dashboard import drain, hidden, review, start, token
 from tests.integration.test_history_run import run_with_history
 
 pytestmark = pytest.mark.anyio
@@ -72,42 +75,6 @@ def test_the_dashboard_code_never_marks_text_safe() -> None:
 )
 def test_line_classes_come_from_a_closed_list(value: str, expected: str) -> None:
     assert line_class(value) == expected
-
-
-async def test_with_htmx_vendored_pages_poll_and_swap_tabs(
-    dash: httpx.AsyncClient,
-    local_container: Container,
-    fixture_server: FixtureServer,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    absent = await dash.get("/dashboard/static/htmx.min.js")
-    assert absent.status_code == 404, "nothing is served until HTMX is vendored"
-    page = await dash.get("/dashboard")
-    assert "htmx.min.js" not in page.text
-
-    stand_in = tmp_path / "htmx.min.js"
-    stand_in.write_text("/* test stand-in, not HTMX */\n", encoding="utf-8")
-    monkeypatch.setattr(routes, "HTMX_FILE", stand_in)
-    served = await dash.get("/dashboard/static/htmx.min.js")
-    assert served.status_code == 200
-    assert served.headers["content-type"].startswith("text/javascript")
-    assert_secured(served)
-
-    csrf = await token(dash)
-    started = await start(dash, (await review(dash, csrf, fixture_server.origin)).text)
-    run_url = started.headers["location"]
-    active = await dash.get(run_url)
-    assert '<script src="/dashboard/static/htmx.min.js" defer></script>' in active.text
-    assert 'hx-trigger="every 3s"' in active.text, "an active run polls"
-    assert 'http-equiv="refresh"' not in active.text, "no full reload when HTMX polls"
-    await drain(local_container)
-    run_page = await dash.get(run_url)
-    origin_url = re.search(r'href="(/dashboard/origins/[^"]+)"', run_page.text)
-    assert origin_url is not None
-    origin = await dash.get(origin_url.group(1))
-    assert 'hx-target="#tab-panel"' in origin.text
-    assert origin.text.count("hx-push-url=") == len(TABS)
 
 
 async def test_the_history_tab_diffs_stored_versions_only(local_container: Container) -> None:

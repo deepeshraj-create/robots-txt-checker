@@ -16,8 +16,8 @@ The workflow is the brief's §7.9, in order:
 
 Each handler calls the same use case as the matching API route and renders the
 API's own response models. There is no business logic here or in the
-templates: they select and print. Every page works without JavaScript; HTMX,
-when vendored, only swaps fragments.
+templates: they select and print. Every page works without JavaScript; HTMX
+(vendored and pinned, ADR 0025) only swaps fragments.
 """
 
 from __future__ import annotations
@@ -84,7 +84,14 @@ __all__ = ["HTMX_FILE", "router", "templates"]
 _HERE: Final = Path(__file__).resolve().parent
 STATIC_DIR: Final = _HERE / "static"
 HTMX_FILE: Final = STATIC_DIR / "htmx.min.js"
-"""Vendored, pinned HTMX (ADR 0006). Absent until it is vendored; the pages then work without it."""
+"""Vendored, pinned HTMX (ADR 0006, ADR 0025). If the file is absent, the pages work without it."""
+HTMX_VERSION: Final = "2.0.11"
+HTMX_SHA384: Final = "sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
+"""The SHA-384 htmx.org publishes for ``htmx.org@2.0.11/dist/htmx.min.js``.
+
+The script tag carries it as Subresource Integrity, so the browser refuses a file that differs.
+A test checks the vendored file against it.
+"""
 
 templates: Final = Environment(
     loader=FileSystemLoader(_HERE / "templates"),
@@ -93,7 +100,7 @@ templates: Final = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
-templates.globals.update(tabs=TABS, line_class=line_class)
+templates.globals.update(tabs=TABS, line_class=line_class, htmx_integrity=HTMX_SHA384)
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
 
@@ -136,8 +143,19 @@ def render(
     return response
 
 
+def _from_htmx(request: Request) -> bool:
+    return request.headers.get("hx-request") == "true"
+
+
 def error_page(request: Request, status_code: int, title: str, detail: str) -> HTMLResponse:
-    return render(request, "error.html", {"title": title, "detail": detail}, status_code=status_code)
+    """An error page. For an HTMX request, the error replaces the page's ``<main>``.
+
+    Without this, the error would be swapped into a fragment's slot, or not shown at all.
+    """
+    response = render(request, "error.html", {"title": title, "detail": detail}, status_code=status_code)
+    if _from_htmx(request):
+        response.headers.update({"HX-Retarget": "main", "HX-Reselect": "main", "HX-Reswap": "outerHTML"})
+    return response
 
 
 def _unavailable(request: Request) -> HTMLResponse:
@@ -568,14 +586,21 @@ async def run_page(
 
 @router.get("/runs/{run_id}/progress", response_model=None)
 async def run_progress(request: Request, run_id: str) -> Response:
-    """The progress fragment HTMX polls; it stops polling itself once the run is closed."""
+    """The progress fragment HTMX polls; it stops polling itself once the run is closed.
+
+    When the run has closed, an HTMX poll also gets ``HX-Refresh``. The page then reloads once,
+    so the results table shows the finished origins.
+    """
     container = _container(request)
     if container is None:
         return _unavailable(request)
     context = await _run_context(container, run_id)
     if context is None:
         return error_page(request, 404, "Run not found", f"There is no run {run_id!r}.")
-    return render(request, "_progress.html", context)
+    response = render(request, "_progress.html", context)
+    if _from_htmx(request) and not context["active"]:
+        response.headers["HX-Refresh"] = "true"
+    return response
 
 
 async def _control(request: Request, run_id: str, action: str) -> Response:
@@ -679,7 +704,8 @@ async def _origin_response(
             "This origin has no stored retrieval yet. Its run may still be in progress.",
         )
     context = {"page": found, "tab": tab, "tab_label": label, "from_sha": from_sha, "to_sha": to_sha}
-    return render(request, "_tab.html" if fragment else "origin.html", context)
+    # The fragment carries the tab bar out of band and a <title>, so HTMX updates both (ADR 0025).
+    return render(request, "_tab_fragment.html" if fragment else "origin.html", context)
 
 
 _SHA: Final = r"^[0-9a-f]{64}$"

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block head %}{% if active and not htmx %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
+{% block head %}{% if active %}{% if htmx %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% else %}<meta http-equiv="refresh" content="5">{% endif %}{% endif %}{% endblock %}
 {% block title %}Run {{ run.run_id }}{% endblock %}
 {% block main %}
 <h1>Run <code>{{ run.run_id }}</code></h1>

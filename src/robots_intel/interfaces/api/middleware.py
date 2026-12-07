@@ -10,6 +10,8 @@ explicit rather than an accident of FastAPI's dependency resolution:
    and put in every problem document.
 2. **API key (ADR 0005).** When ``server.api_key`` is set, every ``/api/v1``
    route, ``/metrics`` and every dashboard page except its login form require it.
+   A dashboard request without a valid session is sent to the login form: a 303,
+   or for an HTMX request a 204 with ``HX-Redirect`` (ADR 0025).
    Checked *here*, before the body is read, so a request without a key learns
    nothing about a route's validation rules. ``/healthz`` and ``/readyz`` are
    always open. The comparison is ``secrets.compare_digest``; the key is never
@@ -192,13 +194,7 @@ class RequestContextMiddleware:
 
             refusal = _refusal(scope, path, configured)
             if refusal == _LOGIN:
-                await send_with_id(
-                    {
-                        "type": "http.response.start",
-                        "status": 303,
-                        "headers": [(b"location", b"/dashboard/login"), (b"content-length", b"0")],
-                    }
-                )
+                await send_with_id(_login_redirect(scope))
                 await send_with_id({"type": "http.response.body", "body": b""})
                 return
             if refusal is not None:
@@ -240,6 +236,25 @@ class RequestContextMiddleware:
 
 
 _LOGIN = ("login", "")
+
+
+def _login_redirect(scope: Scope) -> Message:
+    """Send a browser without a valid session to the login form; the body is always empty.
+
+    A plain request gets a 303. An HTMX request (``HX-Request: true``) gets a 204 with
+    ``HX-Redirect`` instead. The browser would follow a 303 inside the XHR, and HTMX
+    would then swap the whole login page into a fragment's slot. With ``HX-Redirect``,
+    HTMX loads the login page as a full page (ADR 0025).
+    """
+    if _header(scope, b"hx-request") == "true":
+        status, location = 204, b"hx-redirect"
+    else:
+        status, location = 303, b"location"
+    return {
+        "type": "http.response.start",
+        "status": status,
+        "headers": [(location, b"/dashboard/login"), (b"content-length", b"0")],
+    }
 
 
 def _refusal(scope: Scope, path: str, configured: str | None) -> tuple[str, str] | None:

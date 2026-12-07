@@ -59,11 +59,15 @@
    - pages load it (`script-src 'self'`);
    - the progress block polls every 3 s and stops when the run closes;
    - tabs swap with `hx-get` and `hx-push-url`;
-   - the meta refresh is dropped.
+   - the meta refresh stays, inside `<noscript>`, so it applies only when JavaScript is off.
+     (The 9d text said it was dropped; ADR 0025 corrected that when HTMX was vendored.)
 
-   `htmx-config` disables eval, script tags and indicator styles. **HTMX is not vendored yet.**
-   Vendoring means downloading a file, which needs the user's permission. Until then the dashboard
-   runs without it (`docs/LIMITATIONS.md` §2.27).
+   `htmx-config` disables eval, script tags and indicator styles.
+
+   **Update, 2026-12-07:** HTMX 2.0.11 is now vendored, with the user's approval, and pinned by
+   SHA-384. [ADR 0025](0025-vendored-htmx.md) records the source, the hash and the 0BSD licence, the
+   final config, and the two further HTMX interactions (export creation and the health check).
+   It also moved the meta refresh into `<noscript>`, as the list above now says.
 
 ## Consequences
 

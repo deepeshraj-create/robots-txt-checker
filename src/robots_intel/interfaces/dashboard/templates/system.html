@@ -2,6 +2,7 @@
 {% block title %}System health{% endblock %}
 {% block main %}
 <h1>System health</h1>
+<section id="health">
 <table class="data">
   <thead><tr><th scope="col">Component</th><th scope="col">State</th><th scope="col">Detail</th></tr></thead>
   <tbody>
@@ -29,9 +30,10 @@
   {% endfor %}
   </tbody>
 </table>
-<form method="post" action="/dashboard/system/check" class="inline">
+<form method="post" action="/dashboard/system/check" class="inline"{% if htmx %} hx-post="/dashboard/system/check" hx-target="#health" hx-select="#health" hx-swap="outerHTML" hx-disabled-elt="find button"{% endif %}>
   <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
   <button type="submit">Check browser health</button>
 </form>
 <p class="hint">Launches each present browser once on this machine. Nothing is fetched.{% if checked %} Checked just now.{% endif %}</p>
+</section>
 {% endblock %}

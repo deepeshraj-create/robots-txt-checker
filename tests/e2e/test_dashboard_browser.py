@@ -22,6 +22,15 @@ Checked along the way:
 * every one of the 15 tabs opens;
 * the export downloads.
 
+It runs twice (ADR 0025):
+
+* with JavaScript, where the vendored HTMX must do the work. The run's
+  progress arrives by polling, with no reload from the test. Tabs swap in place
+  and push their URL. Exports are created by an HTMX POST that carries the
+  CSRF token. Every request HTMX makes is recorded and checked;
+* without JavaScript, where the same steps must work as plain HTML, and no
+  HTMX request may appear.
+
 Screenshots go to ``var/screenshots/``, which is git-ignored. They are real
 captures of this run against the loopback fixture, never mock-ups.
 """
@@ -29,6 +38,7 @@ captures of this run against the loopback fixture, never mock-ups.
 from __future__ import annotations
 
 import asyncio
+import re
 import socket
 import threading
 import time
@@ -57,7 +67,7 @@ from tests.fixtures.server import FixtureServer
 pytest.importorskip("playwright", reason="the 'browser' extra is not installed")
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page, Route, async_playwright
+from playwright.async_api import Page, Route, async_playwright, expect
 
 pytestmark = [pytest.mark.browser, pytest.mark.nocrawl, pytest.mark.slow]
 
@@ -153,21 +163,34 @@ class Watch:
     blocked: list[str] = field(default_factory=list)
     dialogs: list[str] = field(default_factory=list)
     csp_errors: list[str] = field(default_factory=list)
+    htmx: list[tuple[str, str]] = field(default_factory=list)
+    """(method, path) of every request HTMX made, known by its ``HX-Request`` header."""
 
     async def only_this_origin(self, route: Route) -> None:
-        if route.request.url.startswith(self.base + "/"):
+        request = route.request
+        if request.url.startswith(self.base + "/"):
+            if request.headers.get("hx-request") == "true":
+                self.htmx.append((request.method, request.url.removeprefix(self.base)))
             await route.continue_()
         else:
             self.blocked.append(route.request.url)
             await route.abort()
 
     def console(self, text: str) -> None:
-        if "Content Security Policy" in text:
+        if "Content Security Policy" in text or "integrity" in text:
             self.csp_errors.append(text)
+
+    def htmx_paths(self, method: str, part: str) -> list[str]:
+        return [path for m, path in self.htmx if m == method and part in path]
+
+
+SHOTS = {"on": True}
+"""Screenshots are taken in the JavaScript run only, so the two runs never overwrite each other."""
 
 
 async def shot(page: Page, name: str) -> None:
-    await page.screenshot(path=str(SCREENSHOTS / f"{name}.png"), full_page=True)
+    if SHOTS["on"]:
+        await page.screenshot(path=str(SCREENSHOTS / f"{name}.png"), full_page=True)
 
 
 async def sign_in(page: Page, base: str) -> None:
@@ -196,16 +219,30 @@ async def review_and_start(page: Page, base: str, fixture_server: FixtureServer)
     return page.url
 
 
-async def run_closes(page: Page, run_url: str) -> bool:
-    """Reload until the run is closed; each navigation is explicit, so none races a check."""
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        state = await page.locator("#progress .state").inner_text()
-        if state not in {"pending", "running"}:
-            return True
-        await asyncio.sleep(0.5)
-        await page.goto(run_url)
-    return False
+async def run_closes_by_itself(page: Page, run_url: str) -> None:
+    """Wait for the finished results without reloading from the test.
+
+    With HTMX the progress block polls, and its last poll reloads the page once.
+    Without JavaScript the ``<noscript>`` meta refresh reloads it every 5 s.
+    """
+    await page.wait_for_selector("#results a[href^='/dashboard/origins/']", timeout=60_000)
+    assert page.url == run_url, "the run page stays where it is"
+    state = await page.locator("#progress .state").inner_text()
+    assert state not in {"pending", "running"}
+
+
+async def tab_is_selected(page: Page, key: str, label: str) -> None:
+    """M1: the address bar, the panel, the tab bar and the title all name the same tab."""
+    await page.wait_for_url(f"**/dashboard/origins/*?tab={key}")
+    await page.wait_for_selector(f"#tab-panel[data-tab='{key}']")
+    assert label in await page.locator("#tab-panel h2").inner_text()
+    await expect(page.locator("nav.tabs")).to_have_count(1)
+    current = page.locator("nav.tabs a[aria-current='page']")
+    await expect(current).to_have_count(1)
+    await expect(current).to_have_attribute("href", re.compile(rf"\?tab={re.escape(key)}$"))
+    await expect(page.locator("nav.tabs a.current")).to_have_count(1)
+    await expect(page.locator("nav.tabs a.current")).to_have_attribute("aria-current", "page")
+    await expect(page).to_have_title(re.compile(rf" · {re.escape(label)} · robots-intel$"))
 
 
 async def every_tab(page: Page) -> None:
@@ -216,14 +253,35 @@ async def every_tab(page: Page) -> None:
     await page.wait_for_selector("#tab-panel")
     for index, (key, label) in enumerate(TABS, start=1):
         await page.click(f"nav.tabs a[href$='tab={key}']")
-        await page.wait_for_selector(f"#tab-panel[data-tab='{key}']")
-        assert label in await page.locator("#tab-panel h2").inner_text()
+        await tab_is_selected(page, key, label)
         if key in SHOWN_TABS:
             await shot(page, f"05-tab-{index:02d}-{key}")
+    await page.go_back()
+    await tab_is_selected(page, *TABS[-2])  # Back returns to the previous tab
+    await page.go_forward()
+    await tab_is_selected(page, *TABS[-1])  # and Forward to the last one
     await page.click("nav.tabs a[href$='tab=raw']")
     raw = await page.locator("#raw-lines").inner_text()
     assert "<script>alert('x')</script>" in raw, "the hostile line is shown as text"
     assert await page.locator("#raw-lines tr.line-unknown").count() >= 1
+
+
+async def session_expires_on_a_tab(page: Page, base: str) -> None:
+    """M2: with the session gone, a tab click lands on the login page as a whole page.
+
+    With HTMX, the server answers the XHR with ``HX-Redirect``. Without JavaScript, the link
+    is an ordinary navigation and gets the 303. Either way, no login form appears inside the
+    old page. The test then signs in again and goes on.
+    """
+    await page.context.clear_cookies(name="ri_session")
+    await page.click("nav.tabs a[href$='tab=overview']")
+    await page.wait_for_url(f"{base}/dashboard/login")
+    await expect(page.locator("#tab-panel")).to_have_count(0)
+    await expect(page.locator("nav.tabs")).to_have_count(0)
+    await expect(page.locator("form #api_key")).to_have_count(1)
+    await page.fill("#api_key", KEY)
+    await page.click("main button[type=submit]")
+    await page.wait_for_url(f"{base}/dashboard")
 
 
 EXPORT_CHECKS: dict[str, tuple[str, bytes]] = {
@@ -240,9 +298,8 @@ async def export_and_download(page: Page, run_url: str, into: Path) -> None:
         await page.goto(f"{run_url}/exports")
         await page.select_option("#report_format", report_format)
         await page.click("button:has-text('Create export')")
-        await page.wait_for_selector("#exports")
         rows = page.locator("#exports tbody tr")  # newest first
-        assert await rows.count() == number
+        await expect(rows).to_have_count(number)
         async with page.expect_download() as waiting:
             await rows.first.locator("a:has-text('Download')").click()
         download = await waiting.value
@@ -265,10 +322,30 @@ async def system_and_sign_out(page: Page, base: str) -> None:
     assert page.url.endswith("/dashboard/login"), "signed out means signed out"
 
 
+def check_htmx(watch: Watch, run_url: str, *, javascript: bool) -> None:
+    """With JavaScript, HTMX did each job; without it, HTMX made no request at all."""
+    if not javascript:
+        assert watch.htmx == [], f"HTMX ran with JavaScript off: {watch.htmx}"
+        return
+    run_path = run_url.removeprefix(watch.base)
+    assert watch.htmx_paths("GET", f"{run_path}/progress"), "the progress block polled"
+    tabs = {path.rsplit("/", 1)[-1] for path in watch.htmx_paths("GET", "/tab/")}
+    assert tabs == {key for key, _ in TABS}, "every tab was swapped in by HTMX"
+    posts = watch.htmx_paths("POST", f"{run_path}/exports")
+    assert len(posts) == len(EXPORT_CHECKS), "each export was created by an HTMX POST"
+    assert {m for m, _ in watch.htmx} == {"GET", "POST"}
+
+
+@pytest.mark.parametrize("javascript", [True, False], ids=["htmx", "no-javascript"])
 async def test_the_dashboard_workflow_in_chromium(
-    live_app: LiveApp, fixture_server: FixtureServer, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    live_app: LiveApp,
+    fixture_server: FixtureServer,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    javascript: bool,
 ) -> None:
     monkeypatch.setitem(fixture_module.ROBOTS_BODIES, "/robots.txt", HOSTILE)
+    monkeypatch.setitem(SHOTS, "on", javascript)
     await asyncio.to_thread(SCREENSHOTS.mkdir, parents=True, exist_ok=True)
     base = live_app.base
     watch = Watch(base)
@@ -278,7 +355,9 @@ async def test_the_dashboard_workflow_in_chromium(
             browser = await playwright.chromium.launch()
         except PlaywrightError as error:  # pragma: no cover - depends on the host
             pytest.skip(f"Chromium is not installed for Playwright: {error}")
-        context = await browser.new_context(accept_downloads=True, viewport={"width": 1366, "height": 900})
+        context = await browser.new_context(
+            accept_downloads=True, viewport={"width": 1366, "height": 900}, java_script_enabled=javascript
+        )
         await context.route("**/*", watch.only_this_origin)
         page = await context.new_page()
         page.on("dialog", lambda d: watch.dialogs.append(d.message))
@@ -286,10 +365,11 @@ async def test_the_dashboard_workflow_in_chromium(
 
         await sign_in(page, base)
         run_url = await review_and_start(page, base, fixture_server)
-        assert await run_closes(page, run_url), "the run did not finish within a minute"
+        await run_closes_by_itself(page, run_url)
         await shot(page, "04-run-results")
         assert set(fixture_server.log.paths) == {"/robots.txt"}, "only robots.txt was requested"
         await every_tab(page)
+        await session_expires_on_a_tab(page, base)
         await export_and_download(page, run_url, tmp_path)
         await system_and_sign_out(page, base)
 
@@ -297,6 +377,7 @@ async def test_the_dashboard_workflow_in_chromium(
         await browser.close()
 
     assert watch.dialogs == [], f"script from robots.txt ran: {watch.dialogs}"
-    assert watch.csp_errors == [], f"CSP violations: {watch.csp_errors}"
+    assert watch.csp_errors == [], f"CSP or integrity errors: {watch.csp_errors}"
     assert watch.blocked == [], f"the browser tried to leave the dashboard: {watch.blocked}"
     assert set(fixture_server.log.paths) == {"/robots.txt"}, "after everything, still only robots.txt"
+    check_htmx(watch, run_url, javascript=javascript)

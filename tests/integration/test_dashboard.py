@@ -384,7 +384,7 @@ async def test_login_sets_a_strict_session_cookie_that_is_not_the_key(keyed: htt
     assert after.status_code == 303
 
 
-async def test_an_active_run_reloads_without_htmx_and_can_be_cancelled(
+async def test_an_active_run_reloads_without_javascript_and_can_be_cancelled(
     dash: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
 ) -> None:
     csrf = await token(dash)

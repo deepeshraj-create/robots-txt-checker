@@ -1,0 +1,5 @@
+<nav class="tabs" id="tab-nav" aria-label="Analysis"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% for key, label in tabs %}
+  <a href="/dashboard/origins/{{ page.origin.origin_id }}?tab={{ key }}"{% if htmx %} hx-get="/dashboard/origins/{{ page.origin.origin_id }}/tab/{{ key }}" hx-target="#tab-panel" hx-swap="outerHTML" hx-push-url="/dashboard/origins/{{ page.origin.origin_id }}?tab={{ key }}"{% endif %}{% if key == tab %} aria-current="page" class="current"{% endif %}>{{ loop.index }} {{ label }}</a>
+  {% endfor %}
+</nav>

@@ -8,7 +8,8 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 8, 2026-12-05.
+Last updated: Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user accepted Stage 9 with
+the limitations below.
 
 ---
 
@@ -100,6 +101,34 @@ Playwright, fail identically. Not the environment block: it fails with a
 minimal one. Three manifest repairs failed and every file they added was
 removed again.
 
+**Root cause found 2026-12-06** ([review](REVIEW_GATES_6_7_8.md) §1): the Claude desktop app
+is MSIX-packaged, so `camoufox fetch` run from inside it wrote the build into the package's
+redirected store (`AppData\Local\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\camoufox`).
+Windows resolves `camoufox.exe`'s private `mozglue` assembly outside that redirection and finds
+nothing at the visible path. The same file launched by its real path starts, and a diagnostic
+run pointing the library at that path (scratch-only plugin, no project change) gave `-m browser`
+76 passed, 0 skipped. Not an implementation defect; the fix is to fetch and run Camoufox outside
+the packaged app's process tree, or in CI. Until that is recorded, the rest of this entry holds.
+
+**And that first real launch found a defect** (review §1.6): with Camoufox actually running,
+`test_the_user_agent_on_the_wire_is_ours_not_the_generated_identitys` fails — the fixture server
+received `Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:158.0) Gecko/20100101 Firefox/158.0`
+instead of our User-Agent. Setting it on the Playwright context does not survive Camoufox. Only
+the loopback fixture ever received it. **Do not enable `retrieval.enable_camoufox` for any real
+host until this is fixed** (`-m camoufox` with a real launch, before the fix: 27 passed, 1 failed).
+**Fixed in commit `11139ca` (2026-12-06, open issue 35):** the shared leash now sends every
+intercepted request, on every redirect hop, with the configured User-Agent set explicitly
+(`honest_request_headers`, browser adapter 1.1.0); a blank User-Agent is refused before anything
+is sent. That is committed implementation. The evidence that it holds with a *real* Camoufox is
+diagnostic, not a gate result: Camoufox was launched by its real executable path through a pytest
+plugin kept outside the project (scratch only), and the loopback fixture server received our
+User-Agent on both hops of a redirect (`-m camoufox` on `11139ca`: 29 passed, 0 failed, 355 s).
+Chromium's equivalent redirect-hop test passes in
+the normal configuration. **In the normal configuration, inside the Claude desktop app, Camoufox
+still does not launch and every Camoufox test still skips** — that environment limitation is not
+fixed. Camoufox has never been enabled against a real website, and `retrieval.enable_camoufox`
+stays off until a normal-configuration or CI launch is recorded.
+
 So the Camoufox rung's evidence is unit-level only. It is never reported as
 working: `availability()` says installed, `health()` prints the launch error
 verbatim, `robots-intel adapters` prints `WILL NOT LAUNCH` with that error,
@@ -162,6 +191,10 @@ The targets — 1,000 origins in under five minutes, peak RSS under 500 MB — h
 not been measured. Stage 5a analyses origins one at a time by design; there is
 no concurrency, no job-queue-driven run and no benchmark harness yet. No figure
 is claimed.
+
+**Stage 9 (2026-12-07):** the job worker now runs queued origins concurrently (Stage 9a), and
+exports are built inside the request (§2.26). The end-to-end test analyses one origin. There is
+still no benchmark harness and no measured figure; Stage 10 owns them.
 
 ### 2.9 One known flaky test
 
@@ -226,7 +259,7 @@ workaround existed for.
 Resolved by the Stage 10 validation run, with the chains actually encountered
 recorded.
 
-### 2.14 The limiter's circuit breaker is tested but not wired
+### 2.14 The limiter's circuit breaker is wired on the queued path only
 
 `TokenBucketRateLimiter` has a per-host breaker — `note_failure`, `note_success`,
 `is_tripped` — and `tests/integration/test_rate_limiter.py` proves it trips at
@@ -237,7 +270,13 @@ breaker; it is only spaced by the one-per-second floor and held off by any
 sequential with one ladder per origin, so no host can accumulate failures, and
 wiring it needs an "origin skipped" analysis shape (ADR 0014 §12, open issue 26).
 
-### 2.15 Run-level concurrency settings are inert
+**Stage 9a (`97e2e21`, awaiting review):** the queued path feeds it — `AnalyseQueuedOrigin`
+notes a failure for a status in `TRANSIENT_STATUSES` and a success otherwise, and defers a job
+with nothing sent while the host's breaker is open (ADR 0021 §4). The synchronous `AnalyseRun`
+path (the CLI) still does not feed it. Breaker state lives in one process's memory: several
+worker processes would not share it (open issue 39).
+
+### 2.15 Run-level concurrency settings are live on the queued path only
 
 `retrieval.global_concurrency` and `retrieval.browser_concurrency` are validated
 by `config.py` and read by nothing: `AnalyseRun` analyses origins one at a time.
@@ -246,6 +285,10 @@ because `AnalyseOrigin` takes it around the ladder. The global and browser caps
 become live when the job worker runs origins concurrently (Stage 9, open issue
 27).
 
+**Stage 9a (`97e2e21`, awaiting review):** `global_concurrency` sizes the job worker and
+`browser_concurrency` sizes one semaphore shared by every browser rung (ADR 0021 §5). The
+synchronous path still analyses one origin at a time.
+
 ### 2.16 The diagnosis reaches the report and the CLI, not the API
 
 Stage 6e wired the Master Agent: every origin in a run gets a diagnosis (root cause, plan, patch
@@ -253,6 +296,12 @@ proposals) in the JSON report's `origins[].diagnosis` and in `robots-intel analy
 `ReportDiagnosis` recomputes one from storage. The API's diagnosis endpoints are still Stage 9
 stubs, so an API consumer sees none of it. The root-cause weights and thresholds (ADR 0014 §1)
 were chosen against constructed observations, not measured on live origins (§2.10).
+
+**Stage 9b (ADR 0022, committed as `e2ddcf3`):** `GET /origins/{id}/analysis`
+now carries `diagnosis`: the indicated provider and confidence, the challenge class and error
+code, the root cause with its score and explanation, and every finding. It is the passive
+diagnosis recomputed from the stored attempts (no probe, no IP lookup). The recovery plan and
+patch proposals are still in the report and the CLI only; the API schema has no field for them.
 
 ### 2.16a IP intelligence has never asked a real provider
 
@@ -266,6 +315,12 @@ One full-suite run on 2026-12-05 failed `test_metrics_serves_the_prometheus_text
 `PytestUnhandledThreadExceptionWarning: Exception in thread … (_connection_worker_thread)` — an
 aiosqlite worker thread raising after its test, surfaced in whichever test the collector ran next.
 The test passed alone and the next full run was green (2601 passed). Open issue 28.
+
+**Investigated 2026-12-06 (Stage 9a):** the aiosqlite worker thread raises only when it
+completes a future whose loop has already closed, i.e. a connection outlived its test. No
+leaking test was found in the current suite, so the original culprit is unknown. The autouse
+guard `no_aiosqlite_connection_outlives_its_test` in `tests/conftest.py` now fails any test
+that leaves a connection open, by name. Mitigated, not resolved.
 
 ### 2.16c Discovery's confidence numbers and site roots are judgement
 
@@ -345,6 +400,9 @@ The Wayback Machine and Common Crawl history sources, the selection rule and sto
 `check_camoufox_options` and the allow-list requirement are proven by unit tests and by the
 engine's real option set passing the gate. Camoufox itself still does not launch on the
 development host (§2.3), so no run has shown the gated options producing a working browser.
+*Diagnostic only (2026-12-06):* launched by its real path through a scratch-only plugin, the
+gated options did produce a working browser and every `-m camoufox` test passed (29/29 on
+`11139ca`); that is not a normal-configuration or CI result, so this entry stays.
 
 ### 2.18 The JavaScript-shell heuristic is the legacy one, unmeasured
 
@@ -382,18 +440,169 @@ was measured. Output size bounds the cost from below: `conflicts_with` lists eve
 with the identical pattern, so a file of thousands of identical opposite pairs produces a
 quadratic amount of output by design. Stage 10 benchmarks it.
 
-### 2.22 Analysis results are recomputed, not stored, and no API route serves them yet
+### 2.22 Analysis results are stored as a projection; the API serves them since Stage 9b
 
 Per-rule analysis, per-bot policies and extension readings reach the JSON report and the CLI.
 They are pure functions of stored bytes, parse and catalogue, recomputed on demand; the
 normalised groups/rules/bot-policy/findings tables ADR 0007 §6 planned are deferred to Stage 9,
 which also adds the API routes (ADR 0020 §6, §7).
 
+**Stage 9a (`97e2e21`, awaiting review):** the four tables exist (migration `65f9f365e9b2`)
+and are written with each origin (ADR 0021 §1); `origins_with_bot_verdict` queries them. They
+are a projection, rebuilt from the analysis, never evidence. Origins stored before this
+migration have no projection rows until re-analysed. No API route serves them yet (Stage 9b).
+
+**Stage 9b (ADR 0022):** the API serves them. `/origins/{id}/analysis`, `/bots` and
+`/warnings` rebuild the analysis from the stored bytes through the same `interpret_execution`
+as the live path; `/runs/{id}/origins?bot_verdict=…&bot=…` filters on the projection;
+`POST /origins/{id}/reanalyse` rewrites both from the stored bytes without a request. Proven by
+`tests/integration/test_api_runs.py`.
+
+### 2.22a Content-Signal `use` is not parsed into a field
+
+Brief §7.5 asks for Content-Signal "parsed into search / ai-input / ai-train / use".
+`ContentSignals` has `search`, `ai_input` and `ai_train`; a `use=` value is kept in
+`raw_values` and not parsed. Found by the Gates 6–8 review (proposed open issue 34). Resolved
+by a small additive domain change with a test.
+
+### 2.22b ~~`GET /api/v1/adapters` still answers 501~~ — resolved in Stage 9b
+
+The route is declared with its schema but its handler is still the Stage 5b placeholder
+(`_not_implemented("Stage 5b")` in `interfaces/api/app.py`); adapter availability and health
+are served by `robots-intel adapters` and `/readyz` only. Found by the 2026-12-06 pre-Stage 9
+review (proposed open issue 36). Brief §7.8 lists adapters (availability/health) as an API
+capability, so Stage 9 owns it.
+
+**Resolved in Stage 9b (ADR 0022 §3):** the route lists all four rungs with availability, never
+asking one to fetch; `check_health=true` launches a present browser once under a lock and reports
+a plain rung's health as "not run". Proven by
+`tests/integration/test_api_runs.py::test_adapters_lists_every_rung_without_a_request` and
+`::test_adapter_health_for_plain_rungs_is_reported_as_not_run`. The browser launch path of the
+route is not exercised by the default suite (no browser test runs by default).
+
 ### 2.23 Extension directives are read, never applied
 
 Clean-param, Content-Usage (AIPREF draft, read tolerantly), Request-rate and Visit-time are
 parsed and reported; none changes a verdict, which RFC 9309 leaves to Allow/Disallow alone.
 Content-Usage follows a draft that may change; unknown keys are kept rather than refused.
+
+### 2.24 The queued run does not run discovery or history (Stage 9a)
+
+A run executed through the job queue (ADR 0021 §3) analyses each input origin only. Discovery
+of additional origins and history collection stay on the synchronous path (`AnalyseRun`, the
+CLI) until Stage 9b decides how a queued run asks for them. An origin's own Sitemap/Host/redirect
+evidence is still recorded, never fetched. A request already in flight when a lease is lost can
+complete before the handler is cancelled: at most one extra request for that robots.txt, and only
+if a single request outlives the heartbeat interval while the lease is reclaimed. Open issue 38.
+
+**Stage 9b (decision 1, ADR 0022 §4):** a run created through the API that asks for discovery,
+the http/www variants or history is refused with 422 `option_not_supported_on_queued_run`,
+naming each refused option; no run is created. These remain CLI-only until issue 38 is resolved.
+
+### 2.25 What the API can and cannot say about a stored origin (Stage 9b)
+
+- A stored origin is *rebuilt* from its attempts and bytes. The ladder's skipped adapters and its
+  stop reason were never stored, so the API cannot show them (the attempts themselves are all
+  there). The analysis's `summary_points` say so.
+- Verdicts are recomputed with the *current* parser and bot catalogue. A catalogue change since
+  the run is stated in `summary_points`; the parser version is in the response.
+- `content_validity` is not on the stored origin row: run listings leave it empty and
+  `GET /origins/{id}` fills it by rebuilding. `AnalysisOut.content_validity` is empty when no
+  body was received.
+- With an API key configured, `/api/v1/openapi.json` and `/api/v1/docs` need the key too
+  (ADR 0005: all of `/api/v1`). A browser cannot open the Swagger page without a header.
+- The worker runs inside the API process, one process only (open issue 39); it does not start
+  against a database that is unreachable or not at the migration head.
+- The JSON body limit and the upload limit are the same setting (`analysis.max_upload_bytes`).
+
+### 2.26 Exports (Stage 9c)
+
+- An export is built inside the request. Memory holds one origin at a time, but its duration
+  grows with the run, and neither has been measured on a large run (§2.8, Stage 10).
+- Export files under `analysis.export_dir` are never deleted; there is no retention policy.
+- A stored run does not keep collapsed duplicate input rows, so an export's `inputs.duplicates` is
+  empty and says why.
+- The JSON Schema types the top level, every per-origin field, retrieval, bots, catalogue bots
+  and rules field by field; the deeper evidence blocks are typed as objects with their required
+  keys only.
+- History appears in an export only when `include_history` is asked for and the origin has
+  stored snapshots. The queued path collects none (§2.24), so today only CLI-collected history
+  can appear.
+
+### 2.27 Dashboard (Stage 9d)
+
+- **HTMX: resolved 2026-12-07, committed as `200de55`.** HTMX 2.0.11 is vendored with the user's approval,
+  pinned by SHA-384 `2OatzQy1…YmVjg`, with its 0BSD licence ([ADR 0025](adr/0025-vendored-htmx.md)).
+  The Chromium test drives the real library. Review findings M1 (stale tab bar and title after a
+  tab swap) and M2 (an expired session put the login page inside a fragment) are fixed and tested
+  (ADR 0025 §6–§7). What it still leaves:
+  - Progress polls at a fixed 3 s. ADR 0006's back-off as a run ages is not implemented.
+  - Only Chromium runs it here. Firefox and WebKit are not tested.
+  - Login, Logout, Review and Start, Cancel, Resume and the results filter are plain page loads,
+    not swaps.
+  - A poll that fails with an error replaces the page's `<main>` with the error. It does not retry.
+  - No test serves a file with a wrong `integrity` value to prove the browser refuses it. The
+    integrity check is proved only in the passing direction: Chromium loads the file, with no
+    integrity error.
+  - `pip-audit` was not run, and it would not cover HTMX anyway, because it audits Python packages.
+    The GitHub Advisory Database, OSV and htmx's own security page were checked on 2026-12-07, and
+    none lists an advisory for `htmx.org` (ADR 0025, "Security advisories"). That is one point in
+    time, and nothing re-checks it automatically.
+  - htmx 4 is published under the npm `next` tag. 2.x is still `latest` and supported, but its
+    support should be watched.
+  - Session expiry is tested in the browser on a tab click. On a progress poll and an HTMX POST it
+    is tested only at the HTTP level: the 204 with `HX-Redirect`.
+- The results table can be filtered (policy status, indicated provider, one bot's verdict) but not
+  sorted; it lists origins in input order.
+- The login form has no attempt limit or lockout. The key is at least 32 characters, and a weak key
+  is refused at startup.
+- `Secure` is set on the cookies only when the request arrived over HTTPS. Behind a TLS-terminating
+  proxy that rewrites the scheme, the flag is not set.
+- Discovery, variants, history and adapter choices are shown but refused on queued runs (open
+  issue 38), as the API refuses them.
+
+### 2.28 Stage 9 validation (9e)
+
+- **Resolved 2026-12-07 (issue 40), implemented, validated and committed as `3dc835a`.** The job-worker
+  concurrency test was timing-sensitive. Before the fix it failed in 2 of 4 full-suite coverage
+  runs, 4/30 times under artificial CPU load, and 1/15 times alone under coverage tracing. The
+  worker's bound on concurrency was never exceeded.
+  - It now coordinates its jobs with `asyncio.Event`, so the overlap is forced and a third
+    concurrent job is still caught. The production job-worker code was not modified.
+  - The test fails, as it should, with the worker at `concurrency=1` or `3`.
+  - Results: 20/20 stress runs under CPU load and coverage. The full suite: 3315 passed, 0 failed,
+    2 skipped.
+- The dashboard was tested in Chromium only. Camoufox still does not launch from this host's
+  shells (`spawn UNKNOWN`, §2.3), so its 21 no-crawl tests skip.
+- `pip-audit` was not run for Gate 9: it queries an online vulnerability database. CI runs it.
+- The end-to-end run analyses one origin. Behaviour and timing with thousands of origins are
+  Stage 10 (§2.8).
+- Multi-process deployment stays unsupported: the rate limiter and the circuit breaker are
+  process-local (open issue 39).
+
+### 2.29 Brief requirements outside Stage 9 that do not exist yet (found 2026-12-07)
+
+Found by the Stage 9 closing review, by comparing the tree with the brief. None is a Stage 9 gate
+item, and none is claimed done anywhere:
+
+- **Provider IP-range lists are not implemented** (brief §7.4: published provider lists,
+  periodically refreshed and cached, with the version recorded). This is a **Stage 6** requirement
+  (open issue 6). Only the port is declared: `ProviderRange` and `ProviderRangeSource` in
+  `application/ports/sources.py`. No adapter implements it and nothing calls it, so provider
+  detection uses headers, cookies, the certificate issuer and body text only. Fetching a provider's
+  published list is a new kind of outbound request, so it needs an ADR and the user's approval.
+  **The user decided on 2026-12-07:** it stays open until a separate design decision and ADR.
+- **No `trace <url>` CLI command.** Brief §8 (observability) asks for an audit trail from input to
+  report, exposed as `trace <url>`. `robots-intel` has `analyse`, `version` and `adapters` only.
+- **No benchmark harness.** `benchmarks/` holds a README only. The four §11 reports (adapter
+  benchmark, Cloudflare validation, no-crawl validation, performance) and the security summary are
+  Stage 10.
+- **No `Makefile`.** Brief §12 asks for a `Makefile` and a `tasks.ps1` with the same commands;
+  only `tasks.ps1` exists, and it has no `e2e`, `bench`, `run` or `package` target.
+- **CI builds no wheel or Docker image** and runs no migration down-and-up check. There is no
+  `Dockerfile`. CI has never run at all (§2.2).
+- **No `docs/SETUP.md` and no `docs/COMMANDS.md`** (brief §13 items 6 and 18). Stage 11 (release).
+- **`vulture` is a dev dependency but no gate runs it.** "No dead code" (brief §8) is unchecked.
 
 ---
 

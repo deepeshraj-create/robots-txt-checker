@@ -1,6 +1,7 @@
 # ADR 0024 — The dashboard: pages, tabs, session, CSRF and HTMX as an enhancement
 
-- **Status:** proposed (Stage 9d, 2026-12-07), awaiting review
+- **Status:** proposed (Stage 9d, 2026-12-07), awaiting review; implemented in commit `a0457e9`.
+  The HTMX update in §7 was committed in `200de55` with [ADR 0025](0025-vendored-htmx.md).
 - **Builds on:**
   - [ADR 0006](0006-dashboard-jinja2-htmx.md) — Jinja2 + HTMX, CSP, escaping;
   - [ADR 0005](0005-api-authentication.md) and [ADR 0022](0022-the-authenticated-api.md) — the API key,

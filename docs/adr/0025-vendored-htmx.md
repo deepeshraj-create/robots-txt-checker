@@ -1,6 +1,8 @@
 # ADR 0025 — Vendored HTMX 2.0.11: pin, integrity, config and what it swaps
 
-- **Status:** proposed (2026-12-07), awaiting review. Not committed.
+- **Status:** implemented and committed in `200de55` ("feat(dashboard): vendor htmx 2.0.11",
+  2026-12-07), after the user's review and explicit approval of the commit. Proposed and reviewed
+  the same day. Formal acceptance is part of the Stage 9 closing review.
 - **Builds on:**
   - [ADR 0006](0006-dashboard-jinja2-htmx.md): HTMX is vendored as a pinned file, never loaded from a
     CDN, under a strict CSP;

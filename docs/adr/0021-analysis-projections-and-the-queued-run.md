@@ -1,6 +1,6 @@
 # ADR 0021 — Analysis projections, the job worker and the queued run
 
-- **Status:** proposed (Stage 9a, 2026-12-06), awaiting review
+- **Status:** proposed (Stage 9a, 2026-12-06), awaiting review; implemented in commit `97e2e21`
 - **Builds on:** [ADR 0004](0004-db-backed-asyncio-job-queue.md) (DB-backed queue, leases,
   idempotency key), [ADR 0007](0007-evidence-storage-and-projections.md) §6 (analysis child tables
   deferred), [ADR 0020](0020-the-analysis-engine-rules-bots-and-rfc-conformance.md) §6 (analysis

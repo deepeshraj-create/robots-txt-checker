@@ -7,7 +7,12 @@ source of truth for where the rebuild stands.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
-- **Current stage:** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
+- **Current stage:** **Stage 9 ACCEPTED by the user on 2026-12-07**, with the limitations and
+  outstanding issues in the "Stage 9 closing review" section. Issue 6 stays open. **Stage 10 is
+  not started and not authorised.** *(Earlier text, kept:)* Stage 9 in progress under the user's
+  full Stage 9 authorisation
+  (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
+  **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
   awaiting review: per-rule analysis (shadowed, redundant, unreachable, conflicts), the 20-bot
   catalogue (all entries unverified) with per-bot policies under each bot's own profile, RFC 9309
   and Google example fixtures, reference-matcher and protego-differential properties, two RFC 9309
@@ -20,7 +25,40 @@ source of truth for where the rebuild stands.
   API. Gate 6 is still awaiting review too.
 - **Next step:** the user reviews Gates 6, 7 and 8. Stage 9 (application: API routes for the
   analysis, the analysis child tables, jobs, dashboard) starts **only** when the user asks.
-  Passive DNS stays deferred (no key, no provider).
+  Passive DNS stays deferred (no key, no provider). *(Superseded 2026-12-06: the user authorised
+  Stage 9a only, and it is committed as `97e2e21`. Next step now: the user reviews Stage 9a and
+  Gates 6–8, and approves or declines Stage 9b.)*
+- **Review in progress, paused 2026-12-05 (no code changed):** the user asked for a review of
+  Gates 6, 7 and 8, a Camoufox launch investigation (exact error, root cause, version
+  compatibility, system libraries, Linux CI feasibility for the 21 skipped browser tests) and an
+  assessment of open issues 28–33, then to park again. **Done so far:** confirmed the Camoufox
+  tests live in `tests/integration/test_camoufox_adapter.py` (a launch failure is turned into
+  `pytest.skip` with `health.detail`, the launch error), the opt-in markers are in
+  `tests/conftest.py`, and `pyproject.toml` pins `requires-python ==3.12.*`, `playwright>=1.47`,
+  `camoufox[geoip]>=0.4`. **Interrupted, no result recorded:** `uv run pytest -m browser -q -rs`
+  (to capture each skip reason) was stopped by the user mid-run; no pytest or Camoufox process was
+  left running (checked). **Remaining:** re-run that command and record the exact launch error;
+  check installed camoufox/playwright versions and the fetched browser build; diagnose; check
+  `.github/workflows` for a Linux camoufox job; review the three gates and issues 28–33; write the
+  review report. Skipped tests stay unexecuted, not passed. Stage 9 is not authorised.
+- **Review completed 2026-12-06; issue 35 fixed in `11139ca`; final pre-Stage 9 verification
+  done on `11139ca`** ([review](REVIEW_GATES_6_7_8.md) §7–§11; docs uncommitted, awaiting the
+  user). Commands and results: `uv run pytest --cov --cov-fail-under=85 -q -rs` → 3047 passed,
+  2 skipped, 94.36%; `coverage report --include="*/domain/robots/*" --fail-under=95` → 98%;
+  `-m nocrawl` → 547 passed, 2 skipped; `-m browser` → 56 passed, 21 skipped (Camoufox
+  `spawn UNKNOWN`); `-m camoufox` → 29 skipped (same); diagnostic real-path plugin (scratch,
+  not a gate result) `-m camoufox` → 29 passed; mypy, ruff, format, contracts, OpenAPI clean;
+  `alembic upgrade head` on a scratch DB → `a1887e87c5b6`. Camoufox root cause: MSIX
+  `%LOCALAPPDATA%` redirection (environment, not code). Recommendation: **ready for Stage 9 with
+  accepted limitations**, pending the user's review of Gates 6–8. Stage 9 is still not authorised.
+- **Stage 9a committed 2026-12-06 as `97e2e21`** (21 files: code, tests, migration, ADR 0021;
+  these three docs uncommitted), awaiting the user's review. Authorised for 9a only; **Stage 9b
+  has not started** (plan only: [STAGE_9B_PLAN.md](STAGE_9B_PLAN.md)); Gates 6–8 still awaiting
+  the user's review. Analysis projection tables (migration
+  `65f9f365e9b2`, reversible), the job worker, the queued run, the circuit breaker fed on the
+  queued path, `global_concurrency`/`browser_concurrency` used. Issue 28 investigated: mechanism
+  found, no culprit in the current suite, regression guard added; kept open. See the Stage 9a
+  section and [ADR 0021](adr/0021-analysis-projections-and-the-queued-run.md).
 
 ---
 
@@ -37,7 +75,7 @@ source of truth for where the rebuild stands.
 | 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
 | 7 | Discovery + history | ✅ complete — 7a–7e committed; Gate 7 passed, awaiting review |
 | 8 | Analysis engine | ✅ complete — 8a–8d committed; Gate 8 passed, awaiting review |
-| 9 | Application (API, jobs, dashboard, reports) | ⬜ not started |
+| 9 | Application (API, jobs, dashboard, reports) | ✅ **accepted 2026-12-07** with documented limitations — 9a `97e2e21`; 9b `e2ddcf3` (authenticated API); 9c `7b6b322` (exports); 9d `a0457e9` (dashboard); 9e `992ad5b`; Gate 9 ready with accepted limitations; after Gate 9: issue 40 test fix `3dc835a`, HTMX 2.0.11 `200de55`; closing review done 2026-12-07 and accepted by the user |
 | 10 | Validation (benchmarks, security, performance) | ⬜ not started |
 | 11 | Release | ⬜ not started |
 
@@ -477,6 +515,514 @@ build; Camoufox's says it did not, and why.
 ---
 
 ---
+
+### Stage 9 closing review (2026-12-07, on HEAD `200de55`)
+
+The user asked for this review after approving the two commits below. **No code was changed.**
+Only these docs were edited: this file, `docs/LIMITATIONS.md`, ADR 0024, ADR 0025 and
+`docs/SESSION_RESUME_CHECKPOINT.md`. **Stage 10 has not started.**
+
+**Commits checked:**
+- **`3dc835a`**, "test(worker): make concurrency test deterministic"
+  - It changes one file, `tests/integration/test_job_worker.py` (+70/−25).
+  - `git show --name-only 3dc835a | grep -c '^src/'` returns 0, so no production code changed.
+- **`200de55`**, "feat(dashboard): vendor htmx 2.0.11"
+  - It changes the 18 approved files: 734 insertions, 91 deletions.
+  - The committed `htmx.min.js` has SHA-384 `2OatzQy1…YmVjg` and contains `version:"2.0.11"`.
+    The licence file starts "Zero-Clause BSD".
+  - M1 is present: `_tab_nav.html` with `hx-swap-oob`, and `_tab_fragment.html` with `<title>`.
+  - M2 is present: `middleware.py` `_login_redirect`, a 204 with `HX-Redirect`.
+- `git diff 992ad5b 200de55 --stat` over `src/robots_intel/{domain,application,infrastructure}` is
+  empty: neither commit touched those layers.
+- Neither commit contains PROGRESS, LIMITATIONS, ADR 0021, the review notes, the 9b plan or the
+  checkpoint.
+
+**Validation, commands run on `200de55`** (with this review's doc edits in the working tree):
+
+| Command | Result |
+|---|---|
+| `uv run pytest --cov --cov-fail-under=85 -q -p no:cacheprovider` | **3315 passed, 0 failed, 2 skipped**, 92 deselected, 24 subtests; 824 s; **94.39%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| Module coverage | `job_worker.py` 99%, `queued_run.py` 92%, `export_run.py` 93%, `reporting/exports.py` 91%, `api/middleware.py` 94%, `dashboard/routes.py` 88% |
+| `test_dashboard_htmx.py`, `test_dashboard_pages.py`, `test_dashboard.py` | 60 passed |
+| `pytest tests/integration tests/unit -k "api or auth or middleware or job or queue or export or migration or alembic"` | 194 passed, 24 subtests (the schemathesis fuzz included) |
+| `uv run pytest -m "browser and nocrawl" -v tests/e2e/test_dashboard_browser.py` | `[htmx]` PASSED, `[no-javascript]` PASSED |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped (both skips are static-scan exemptions) |
+| `uv run pytest -m "nocrawl and browser" -rs` | 23 passed, 21 skipped (each one Camoufox `spawn UNKNOWN`, §2.3) |
+| `tests/integration/test_migrations.py` | 6 passed |
+| `alembic upgrade head` on an empty scratch DB | three migrations; `current` = `65f9f365e9b2 (head)` |
+| ruff check / ruff format --check | clean / 286 files formatted |
+| `uv run mypy --strict src tests scripts` | no issues in 243 source files |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `export_openapi.py --check` / `export_report_schema.py --check` | both up to date |
+| `uv run bandit -q -c pyproject.toml -r src` | exit 0 |
+| `pip-audit` | **not run** (online database; CI runs it, and CI has never run) |
+
+**Stage 9 deliverables, reassessed against the brief:**
+
+- **API (§7.8).** The OpenAPI file lists runs (create, get, list, cancel, resume), input upload
+  and validate, origins, attempts, analysis, bots, warnings, raw download, history and diff,
+  reanalyse, exports and download, adapters, `/healthz`, `/readyz` and `/metrics`. Auth is the
+  API key (ADR 0005 and 0022), compared with `secrets.compare_digest`.
+  - Gap: rules are served inside `/analysis`, not as their own route.
+  - Gap: `AttemptOut` and `GroupOut` still omit what issues 15, 16 and 18 list.
+- **Jobs and the worker.** The DB-backed queue has leases and an idempotency key (ADR 0004 and
+  0021). Concurrency is bounded and now proved deterministically (issue 40). Queued runs refuse
+  discovery, variants and history with a 422 (issue 38). Only one process is supported
+  (issue 39).
+- **Exports (§7.7).** JSON with a committed schema, CSV in a zip, XLSX and TXT, each recorded as
+  an export record.
+  - Built inside the request; not streamed for large runs (§2.26).
+- **Dashboard (§7.9).** All the brief's pages and the 15 tabs exist. HTMX 2.0.11 handles polling,
+  tabs, exports and health, and every page has a plain-HTML fallback. Both are proved in Chromium
+  with JavaScript on and off.
+  - Gap: the results table cannot be sorted (§2.27).
+- **Security controls.**
+  - CSP `script-src 'self'` with no `unsafe-*`, plus `nosniff`, `DENY` framing, a same-origin
+    referrer policy and `no-store`.
+  - The `ri_session` cookie is HttpOnly, `SameSite=Strict`, with path `/dashboard`.
+  - CSRF uses a double-submit token plus an Origin check.
+  - HTMX: SRI, `selfRequestsOnly`, no eval and no script tags.
+  - Gaps: no login attempt limit; `Secure` is not set behind a TLS-terminating proxy (§2.27).
+- **No-crawl.** 623 no-crawl tests pass. The E2E asserts the fixture server saw only
+  `/robots.txt`.
+- **Migrations.** Three migrations, reversible (the Gate 9 down/up run); head is `65f9f365e9b2`.
+- **Docs and ADRs.**
+  - ADR 0021–0024 stay "proposed, awaiting review": the user has not formally accepted them.
+  - ADR 0025 is recorded as implemented and committed.
+  - The Gate 9 decision text below ("HTMX is not vendored") is kept as it was recorded; it was
+    superseded by `200de55`.
+
+**Outstanding issues, classified** (numbers from "Open issues" below; nothing is closed without a
+recorded command):
+
+| Class | Issues |
+|---|---|
+| Resolved | 1, 4, 11, 14 (checked in this review), 23, 24, 25, 30 (API coverage), 33, 35, 36, 40 (`3dc835a`) |
+| Open | 6 (provider IP-range lists: port only, found in this review), 12 and 21 (CI never ran; no remote), 15, 16, 18 (API projection gaps), 19 (Camoufox never launched in normal config), 31 (bot catalogue unverified), 34 (Content-Signal `use`, awaiting approval), 37 (diagnostic hang, not reproduced) |
+| Mitigated | 13 (claimed in rounds; not seen again), 26 (breaker wired on the queued path only), 27 (concurrency settings live on the queued path only), 28 (aiosqlite thread exception: guard added, culprit unknown) |
+| Deferred to Stage 10 | 29 (a live archive run), 32 (rule-analysis speed on real large files), R-10 (adapter benchmark); performance targets (§2.8) |
+| Accepted limitation | 17 (fixture-server setup time), 20 (browser measurement gaps), 22 (Chromium only), 38 (queued path refuses discovery and history: 422), 39 (process-local rate limiter and breaker: one process only) |
+| Historical record, no action | 2, 3, 5, 7, 8, 9, 10 |
+
+**Recommendation:** Stage 9 meets its brief gate. The brief asks for API contract tests, a
+Playwright E2E of the whole dashboard workflow, and validated exports, and all are shown above.
+It is recommended for acceptance **with the limitations above**. Two findings of this review need
+the user's decision:
+- issue 6 is a Stage 6 gap, not a Stage 9 one;
+- §2.29 lists brief items that belong to Stages 10 and 11.
+
+**Decision: Stage 9 ACCEPTED (the user, 2026-12-07).** The user's words: "I accept Stage 9 with
+the limitations and outstanding issues documented in the Stage 9 closure report." They also
+decided:
+
+- Every outstanding issue keeps the status in the table above. None is marked done by this
+  acceptance.
+- **Issue 6 (provider IP-range lists) stays OPEN.** It is a Stage 6 requirement that was missed,
+  and it needs its own design decision and ADR before anything is implemented.
+- The deferred Stage 10 requirements and dependencies stay documented (`docs/LIMITATIONS.md`
+  §2.8, §2.29).
+- Historical test results and review notes are kept as they were recorded.
+- Commits `3dc835a` and `200de55` are not to be modified.
+- **Stage 10 is not started**, and it needs the user's explicit approval.
+
+### After Gate 9 — HTMX 2.0.11 vendored (2026-12-07; uncommitted when written, committed as `200de55`)
+
+The user approved this as a small, isolated change, and asked for nothing to be committed before
+their review. It is not Stage 10. Details are in [ADR 0025](adr/0025-vendored-htmx.md).
+
+**The file and how it was checked:**
+
+- The file is `htmx.org` **2.0.11** `dist/htmx.min.js`, 52,182 bytes.
+- It came from the npm registry tarball `htmx.org-2.0.11.tgz`. The tarball matches the registry's
+  published `sha512-Thx/Wtpe…tamA==`.
+- The file's SHA-384 is `2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg`. That is the
+  value htmx.org publishes, and it was checked with both `openssl` and `hashlib` before copying.
+- The value in the first instruction, `H5Srcfyg…`, did not match, so nothing was vendored against it.
+  The user then approved the published value.
+- The licence is 0BSD, vendored as `static/htmx.LICENSE.txt`.
+
+**What changed:**
+
+- `routes.py`:
+  - `HTMX_VERSION` and `HTMX_SHA384`; the script tag carries it as `integrity`;
+  - `error_page` answers an HTMX request with `HX-Retarget/HX-Reselect: main`;
+  - a progress poll for a closed run answers with `HX-Refresh: true`.
+- `base.html` sets the stricter `htmx-config`: `historyCacheSize: 0`, `refreshOnHistoryMiss`, and
+  `responseHandling` that shows 4xx and 5xx responses.
+- `run.html` keeps the meta refresh inside `<noscript>`.
+- `exports.html` (`#export-panel`) and `system.html` (`#health`) get `hx-post` and `hx-select`.
+- The CSP and every other security header are unchanged.
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/integration/test_dashboard_htmx.py tests/integration/test_dashboard_pages.py tests/integration/test_dashboard.py` | 57 passed. The new HTMX file checks: the file's hash and version; the licence; served locally and secured; SRI and config; polling and `HX-Refresh`; 15 tab fragments and their pushed URLs; HTMX POST with a missing or wrong token, another origin, or `null` → 403 and no export; the 422 inside the panel; the health check; the no-file fallback. |
+| `uv run pytest -m "browser and nocrawl" tests/e2e/test_dashboard_browser.py` | 2 passed (the `htmx` and `no-javascript` runs), then 3 more runs of 2 passed each |
+| `uv run pytest --cov --cov-fail-under=85 -q -p no:cacheprovider` | **3312 passed, 2 skipped, 92 deselected** in 586 s; **94.36%**; `dashboard/routes.py` 88% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (all 21: Camoufox `spawn UNKNOWN`) |
+| `uv run mypy --strict src tests scripts` | no issues in 243 source files |
+| `uv run ruff check .` / `ruff format --check .` | clean |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `scripts/export_openapi.py --check` / `scripts/export_report_schema.py --check` | up to date |
+| `uv run bandit -q -c pyproject.toml -r src` | exit 0 |
+
+The Chromium `htmx` run checks the following:
+
+- the run finishes with no reload by the test;
+- HTMX made the progress polls, all 15 tab swaps and the 4 export POSTs;
+- Back returns to the previous tab;
+- there are no CSP or integrity errors, no dialog, and no request off the origin;
+- the fixture server received only `/robots.txt`.
+
+The `no-javascript` run does the same workflow, and HTMX makes no request.
+
+#### Review findings M1, M2, L2, L3 and L4 fixed (2026-12-07; uncommitted when written, committed in `200de55`)
+
+**M1, stale tab bar and title.**
+- *Cause:* the tab bar was outside `#tab-panel`, the only thing HTMX swapped, and the fragment had
+  no `<title>`.
+- *Fix:* the bar moved into `templates/_tab_nav.html` (`id="tab-nav"`). The tab fragment
+  (`_tab_fragment.html`) now returns the panel, the bar with `hx-swap-oob="true"`, and a top-level
+  `<title>`.
+
+**M2, login page inside a fragment.**
+- *Cause:* `RequestContextMiddleware` answered every request without a session with a 303. The XHR
+  followed it, and HTMX swapped the login page into the fragment's slot.
+- *Fix:* `_login_redirect` answers `HX-Request: true` with a 204 and
+  `HX-Redirect: /dashboard/login`, with an empty body. Other requests still get the 303. The session
+  check itself is unchanged.
+
+**L2, L3, L4.**
+- L2: the HTMX entry in `LIMITATIONS.md` §2.27 now lists the negative-SRI gap, the advisory and
+  `pip-audit` gap, and every plain page load.
+- L3: ADR 0024 §7 no longer says the meta refresh is dropped.
+- L4: `test_an_active_run_reloads_without_htmx_…` is renamed `…_without_javascript_…`.
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/integration/test_dashboard_htmx.py` | 11 passed. The tab check now covers, for all 15 tabs, one tab bar, `aria-current` and `current` on the selected tab only, the swapped title equal to the page title, and the no-JS page. The new `test_an_expired_session_sends_htmx_to_the_login_page` sends HTMX progress, tab and POST requests with no session and with a forged session; each gets a 204 + `HX-Redirect` with an empty body and creates no export. The same requests without HTMX still get the 303, and the login page stays open. |
+| dashboard and auth integration tests (`-k "dashboard or middleware or auth"`) | 69 passed |
+| `uv run pytest -m "browser and nocrawl" tests/e2e/test_dashboard_browser.py` | 2 passed (`htmx`, `no-javascript`). Each run checks the address bar, panel, single tab bar, `aria-current`, `.current` and title for all 15 tabs, then Back and Forward. It then clears `ri_session` and clicks a tab: the browser lands on the login page as a whole page, with no tab panel. It signs in again and continues. |
+| Mutation check | Swapping `_tab.html` back in failed the `htmx` E2E on `aria-current`. Disabling the HTMX branch of `_login_redirect` failed it by timeout: the browser never reached the login page. Both files were restored byte for byte (`cmp`). |
+| `uv run pytest --cov --cov-fail-under=85 -q -p no:cacheprovider` | **1 failed, 3314 passed, 2 skipped**; 94.39%. The failure is `test_job_worker.py::test_no_more_than_the_configured_number_of_jobs_run_at_once`, which saw a peak concurrency of 1, not 2. This change touches neither that test nor the job worker. Run alone 5 times, its file passed 12/12 each time. It is a timing flake under load (20 ms sleeps); not fixed here, because it is out of scope. |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (all Camoufox `spawn UNKNOWN`) |
+| mypy --strict, ruff, format, lint-imports, bandit, OpenAPI check | clean / 4 kept / exit 0 / up to date |
+
+#### Pre-commit validation of the HTMX change (2026-12-07; uncommitted when written, committed in `200de55`)
+
+| Command | Result |
+|---|---|
+| M1/M2 targeted tests (`test_tabs_swap…`, `test_an_expired_session…`, `test_without_the_file…`) | 3 passed |
+| `test_dashboard_htmx.py` + `test_dashboard_pages.py` + `test_dashboard.py` | 60 passed |
+| `uv run pytest -m "browser and nocrawl" tests/e2e/test_dashboard_browser.py -v` | `[htmx]` PASSED, `[no-javascript]` PASSED |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (all Camoufox `spawn UNKNOWN`) |
+| `uv run pytest --cov --cov-fail-under=85 -q -p no:cacheprovider` | **1 failed, 3314 passed, 2 skipped**; 94.39%. The failure is the timing-sensitive job-worker test (open issue 40), not related to HTMX. |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| ruff, format, mypy --strict (243 files), lint-imports (4 kept), OpenAPI and report-schema checks, bandit | clean / up to date / exit 0 |
+| HTMX advisories (GitHub Advisory DB API, OSV API, the htmx security page, CHANGELOG, npm registry) | none for `htmx.org`; the control queries worked. See ADR 0025, "Security advisories". |
+
+The results above are kept as they were recorded. *Later the same day:* issue 40 was fixed in
+the test only, and the full suite then ran **3315 passed, 0 failed, 2 skipped** (94.36%). The
+user approved both changes, and they were committed separately: `3dc835a` "test(worker): make
+concurrency test deterministic" (one file) and `200de55` "feat(dashboard): vendor htmx 2.0.11"
+(18 files: 734 insertions, 91 deletions). The Stage 9 docs, ADR 0021 and the review notes stayed
+out of both commits.
+
+### Stage 9e — end-to-end validation and Gate 9 (2026-12-07, committed `992ad5b`)
+
+- `tests/e2e/test_dashboard_browser.py` (marked `browser`, `nocrawl`, `slow`) runs the real stack in
+  Chromium, on loopback only:
+  - a SQLite database migrated with Alembic;
+  - the app under uvicorn with its lifespan worker;
+  - the fixture server serving a hostile robots.txt (`<script>`, `onerror`, `javascript:` sitemap,
+    an unknown directive, a typo).
+
+  The flow: sign in (a wrong key is refused first), then paste, review, Start, wait for completion,
+  filter, open all 15 tabs, export and download each of JSON, CSV-zip, XLSX and TXT, check system
+  health, and sign out.
+
+  Route interception aborts any request off the app's origin. The test asserts:
+  - no request left the origin;
+  - no dialog opened;
+  - no CSP console error;
+  - the fixture server saw only `/robots.txt`, and nothing before Start.
+
+  Screenshots are written to `var/screenshots/` (git-ignored): real captures of this run.
+- The test found a defect in 9d: under `Referrer-Policy: no-referrer`, Chromium's `Origin: null`
+  was refused by the CSRF check. It was fixed before the 9d commit (ADR 0024 §4).
+- Bandit (CI's `uv run bandit -q -c pyproject.toml -r src`) was failing. The five findings and
+  their fixes:
+  - four `assert isinstance` in the 9b `errors.py` handlers — replaced by `TypeError`;
+  - one assert in the 6d `browser_selftest.py` — replaced by `RuntimeError`;
+  - B104 on a placeholder `0.0.0.0` in the 6e `ip_intel.py` — marked `nosec B104`; it is only
+    parsed, never bound.
+
+  Bandit now exits 0.
+- `pip-audit` was **not run**: it queries an online vulnerability database, and this session made
+  no outbound requests beyond loopback.
+
+#### Gate 9 — commands run (2026-12-07, this host, working tree before the 9e commit)
+
+| Command | Result |
+|---|---|
+| `uv run pytest -q -p no:cacheprovider --cov --cov-fail-under=85` | **3303 passed, 2 skipped, 91 deselected**, 24 subtests, 552s; **94.35%** |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | **97.95%** |
+| interfaces + reporting + export use case (`coverage report --include=...`) | 92.89% |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser" -rs` | **22 passed** (Chromium, the dashboard E2E included), 21 skipped, every skip Camoufox `spawn UNKNOWN` (§2.3) |
+| `tests/e2e/test_dashboard_browser.py` alone | 1 passed: no request off origin, no dialog, no CSP error, fixture saw only `/robots.txt`, 4 formats downloaded |
+| `tests/integration/test_migrations.py` | 6 passed |
+| `alembic upgrade head` → `downgrade base` → `upgrade head` (scratch DB) | three migrations down and up again; `current` = `65f9f365e9b2 (head)` |
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 242 source files |
+| `uv run ruff check .` / `ruff format --check .` | clean / 283 files formatted |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `scripts/export_openapi.py --check` / `scripts/export_report_schema.py --check` | both up to date |
+| `uv run bandit -q -c pyproject.toml -r src` | exit 0 (exit 1 before the fixes above) |
+| `pip-audit` | **not run** (online database; see above) |
+
+**Gate 9 decision: READY FOR STAGE 10, with accepted limitations.** The limitations are in
+`docs/LIMITATIONS.md` §2.24–§2.28: HTMX is not vendored; the queued path refuses discovery,
+variants and history (issue 38); one process only (issue 39); large-run performance is unmeasured;
+`pip-audit` was not run. Stage 10 has not been started.
+
+### Stage 9d — the dashboard (2026-12-07, committed `a0457e9`)
+
+[ADR 0024](adr/0024-the-dashboard.md), building on [ADR 0006](adr/0006-dashboard-jinja2-htmx.md).
+
+- `interfaces/dashboard/` — `routes.py` (`/dashboard/...`, not in OpenAPI), `views.py` (selects
+  fields from the API's response models; no logic), `security.py` (CSRF and cookies),
+  `templates/` (19 pages and fragments plus the 15 tab templates) and `static/app.css`.
+- Pages:
+  - Overview — runs, readiness, worker;
+  - New analysis — paste or upload, parser profile, probe paths, the four queued-run-refused
+    options with the reason, the adapter ladder;
+  - Review — accepted, duplicates, rejected, refused options; Start is disabled while anything is
+    refused;
+  - Run — progress, cancel/resume, results filtered by policy status, indicated provider and one
+    bot's verdict (the bot is required), rejected rows;
+  - Per-origin — the 15 tabs, each also served as a fragment;
+  - Exports — create, list, download;
+  - System health — DB, schema, worker, Master Agent, ladder, the four adapters, an explicit
+    browser health check.
+- Shared with the API rather than copied:
+  - `presenters.snapshot_out` and `history_diff_out` (moved out of `app.py`);
+  - `api/downloads.py` `find_export_file`, used by both download routes.
+- Security:
+  - the middleware adds `DASHBOARD_HEADERS` (CSP, `nosniff`, `X-Frame-Options: DENY`,
+    `no-store`, `Referrer-Policy: same-origin`) to every `/dashboard` response;
+  - every POST requires the double-submit CSRF token and a matching `Origin` (`null` refused);
+  - the login sets `ri_session` = HMAC of the key (`HttpOnly`, `SameSite=Strict`,
+    path `/dashboard`).
+- **Found by the Chromium test (9e):** under ADR 0006's `Referrer-Policy: no-referrer`, Chromium
+  sends `Origin: null` on a form POST, so the dashboard's own login was refused as cross-site. The
+  policy is now `same-origin`; the integration suite asserts `Origin: null` is refused (ADR 0024 §4).
+- HTMX is **not vendored** (it needs a download, which needs permission). The pages work without
+  it; the HTMX attributes are tested with a stand-in file (`docs/LIMITATIONS.md` §2.27).
+
+#### Gate 9d — commands run (2026-12-07, this host, working tree)
+
+| Command | Result |
+|---|---|
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 242 source files |
+| `uv run ruff check .` / `ruff format --check .` | clean |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (dashboard routes are excluded from the schema) |
+| `tests/integration/test_dashboard.py` + `test_dashboard_pages.py` | 48 passed (workflow input→review→start→run→15 tabs→export→download; hostile robots.txt inert in every tab; CSRF missing/wrong/cross-origin/`null` refused; unsupported options refused before and at Start; upload never starts a run; filters checked; login cookie strict and not the key; HTMX attributes with a stand-in file; history diff); `routes.py` 87% |
+| `uv run pytest -q -p no:cacheprovider --cov --cov-fail-under=85` | **3303 passed, 2 skipped, 90 deselected** in 595s; **93.77%** (run before the referrer fix; the 148 dashboard/API/export/history tests were re-run after it: 148 passed) |
+
+### Stage 9c — exports (2026-12-07, committed `7b6b322`)
+
+[ADR 0023](adr/0023-exports.md).
+
+- `application/use_cases/export_run.py` `ExportRun` streams origins from
+  `StoredResults.iter_origins` (200 rows a page, one rebuilt origin at a time) into a
+  `ReportWriter`, then records an `ExportRecord` (existing `exports` table, no migration).
+- `infrastructure/reporting/exports.py` has four writers:
+  - **JSON** — the CLI report, streamed, with the `run` block last;
+  - **CSV** — a ZIP of origins, rules, bot_policies, warnings, findings, directives (and history
+    when asked) plus a README;
+  - **XLSX** — Summary, Origins, Bot Matrix, Rules, Warnings, Diagnostics, History; frozen `A2`
+    and an autofilter on every sheet;
+  - **TXT** — a human summary.
+
+  Each writes to a temporary file and renames it only on success.
+- Columns are defined once in `infrastructure/reporting/tables.py`.
+- Untrusted text is defused: CSV cells a spreadsheet would run get a `'` prefix; XLSX text is
+  always a string type, never a formula; XML-illegal characters become U+FFFD; over-long cells
+  are cut and say so.
+- `docs/api/report.schema.json` is generated from `report_schema.py` (enums from the domain) and
+  committed. The `$id` is a URN, because the no-crawl harness caught a URL literal in the first
+  draft. `scripts/export_report_schema.py --check` checks it.
+- Routes:
+  - `POST /runs/{id}/exports` now returns **201** (the export is complete when the request
+    answers);
+  - `GET /runs/{id}/exports`;
+  - new `GET /runs/{id}/exports/{export_id}/download` (`FileResponse`, attachment, `nosniff`).
+    The path must resolve inside `analysis.export_dir`, otherwise 410 `export_file_missing`.
+- New setting: `analysis.export_dir`, default `var/exports` (already git-ignored).
+
+#### Gate 9c — commands run (2026-12-07, this host, working tree)
+
+| Command | Result |
+|---|---|
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 235 source files |
+| `uv run ruff check .` / `ruff format --check .` | clean |
+| `uv run python scripts/export_openapi.py --check` / `export_report_schema.py --check` | both up to date |
+| `tests/integration/test_exports.py` | 8 passed — JSON validated against the committed schema and compared with `/analysis`; the CLI report validated too; CSV tables and defused formulas from a hostile robots.txt; XLSX sheet order, frozen headers, autofilters, zero formula cells; TXT; diagnostics exclusion recorded; an unreadable origin exported as `unknown`; 404/422/410 problems; the fixture log unchanged by exporting |
+| `tests/unit/test_export_cells.py` | 18 passed |
+| first full run (`pytest --cov`) | 1 failed, 3237 passed: `test_tree_contains_no_crawler` flagged the schema's `$id`/`$schema` URLs; fixed by using a URN, not by widening the allow-list |
+| `uv run pytest -q -p no:cacheprovider --cov --cov-fail-under=85` (after the fix) | **3239 passed, 2 skipped, 90 deselected** in 567s; total 90.24%. Stage 9d's first drafts (`interfaces/dashboard/*`, `interfaces/api/downloads.py`, not yet imported) were written into the tree during the run and count at 0% |
+| `uv run coverage report --precision=2 --omit="*/interfaces/dashboard/*,*/interfaces/api/downloads.py"` | **94.58%** — the 9c tree alone |
+| 9c modules (`exports.py`, `tables.py`, `report_schema.py`, `export_run.py`, `app.py`) | 93.70% together (exports 91%, tables 85%, app 98%, report_schema 100%) |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| `uv run pytest -q -p no:cacheprovider -m nocrawl` | 623 passed, 2 skipped |
+| `uv run lint-imports` | 4 kept, 0 broken |
+
+Not measured: export memory and time on a large run (Stage 10, `docs/LIMITATIONS.md` §2.8).
+
+### Stage 9b — the authenticated API (2026-12-07, committed `e2ddcf3`)
+
+Authorised by the user's "Full Stage 9 Implementation" message, with five decisions:
+reject unsupported queued-run options; run the worker in the API lifespan; require `bot` with
+`bot_verdict`; keep upload and run creation separate; issue 39 stays open. Recorded in
+[ADR 0022](adr/0022-the-authenticated-api.md).
+
+**What was built:**
+
+- `interfaces/api/middleware.py` — one pure ASGI middleware:
+  - request IDs (validated or generated, echoed, logged, in every problem);
+  - API-key enforcement before routing (ADR 0005), with an HMAC dashboard session cookie;
+  - the body cap;
+  - a last-resort 500.
+- `server.api_key` is a `SecretStr`.
+- `interfaces/api/errors.py` — problem+json on every error path. A 422 names the failing fields
+  and never echoes the value.
+- Every Stage 3 route is implemented except the exports (Stage 9c), which answer a 501 naming
+  9c. The routes are thin and delegate to new use cases below HTTP:
+  - `run_control.py` — `ValidateInputs`, `StartRun`, `CancelRun`, `ResumeRun`,
+    `unsupported_options`;
+  - `stored_results.py` — the rebuilt read model, no request;
+  - `reanalyse_origin.py`;
+  - `adapter_status.py`.
+- `interfaces/api/presenters.py` — pure mapping.
+- `infrastructure/inputs/upload.py` — TXT, CSV, XLSX, YAML and JSON, with:
+  - size, row, extension and MIME checks;
+  - `.xlsm`/`vbaProject.bin` refused;
+  - a zip-bomb guard;
+  - no formula evaluation;
+  - `yaml.safe_load` and a depth cap.
+- Run counts (`completed_count`, `failed_count`) and the indicated provider are now stored.
+  `requeue_run` makes resume possible.
+- The job worker runs in the API lifespan when `server.run_worker` (default true), only against a
+  migrated database, and is drained on shutdown.
+
+**Coverage measurement fixed (issue 30):** `pyproject.toml` `[tool.coverage.run]` now has
+`concurrency = ["greenlet", "thread"]`. Under SQLAlchemy's async greenlets, coverage had been
+missing every line after an awaited database call. `test_api_runs.py` alone took `app.py` from
+59% to 74%. No threshold changed; the numbers are now truthful.
+
+#### Gate 9b — commands run (2026-12-07, this host, working tree)
+
+| Command | Result |
+|---|---|
+| `uv run mypy --strict src tests scripts` | Success: no issues found in 228 source files |
+| `uv run ruff check .` / `uv run ruff format --check .` | All checks passed / 266 files already formatted |
+| `uv run lint-imports` | Contracts: 4 kept, 0 broken |
+| `uv run pytest --cov --cov-fail-under=85` (greenlet concurrency) | 3196 passed, 2 skipped, 90 deselected, 23 subtests passed; 94.72% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| 9b modules (`interfaces/api/*`, `infrastructure/inputs/*`, the four new use cases) | 95% combined |
+| `uv run pytest -m nocrawl` | 591 passed, 2 skipped |
+| `uv run python scripts/export_openapi.py --check` | up to date (regenerated: bearer scheme, `UploadIn`, optional `content_validity`) |
+| `tests/integration/test_api_runs.py` | 13 passed: full lifecycle, filters, refused options, cancel/resume, 404/400/405/422 problems, uploads in five formats, unsafe uploads, row and body limits. The fixture server log is asserted at every step: only `/robots.txt`, only from the worker |
+| `tests/integration/test_api_security.py` | 37 passed: 401 on 16 protected routes, 7 bad-header cases, health open, dashboard redirect, key never in a response/stdout/stderr, request-ID rules, 500 without traceback |
+| `tests/integration/test_api_fuzz.py` (schemathesis 4.35, 15 examples per operation) | passed, 23 operations: no 5xx except the documented 501 (exports) and 503 (`/readyz` on an unmigrated DB); sockets off loopback and every adapter `fetch` patched to fail |
+| `tests/unit/test_run_control.py` | 21 passed |
+
+Not run for 9b: the `browser` and `camoufox` marked suites (no browser code changed), and
+`alembic upgrade head` (no migration in 9b).
+
+#### Contract changes, deliberate
+
+- `AnalysisOut.content_validity` is now optional: "no body received" has no truthful validity.
+- `GET /runs/{id}/origins` gains `bot`; its `policy_status`, `provider` and `bot_verdict`
+  parameters are now enums.
+- The upload body is the `UploadIn` form model (`extra="forbid"`).
+- The bearer scheme is declared.
+- New problem codes include:
+  - `bot_required`, `invalid_cursor`, `run_not_found`, `origin_not_found`, `raw_document_not_found`;
+  - `option_not_supported_on_queued_run`, `run_state_conflict`;
+  - `unsupported_upload_type`, `unreadable_upload`;
+  - `auth_missing`, `auth_malformed`, `auth_invalid`.
+- `test_api_contract.py::test_unimplemented_routes_answer_501_not_500` now targets the exports
+  route, the only one still unbuilt.
+- `test_operational_routes.py`:
+  - the API-only readiness test sets `run_worker=false`;
+  - two worker tests were added;
+  - the lifespan test now disposes the injected container it owns (the lifespan reads its
+    schema).
+
+### Stage 9a — projection tables, job worker and queued run (2026-12-06, code in `97e2e21`)
+
+Authorised for 9a only. Decisions: [ADR 0021](adr/0021-analysis-projections-and-the-queued-run.md)
+(proposed). No new dependency. Nothing here adds a request type: each queued origin goes through
+the same `AnalyseOrigin` (SSRF guard, redirect validation, allow-lists, rate limiter, ladder).
+Camoufox stays disabled for real hosts.
+
+| # | Task | Verified by |
+|---|---|---|
+| 9a.1 | **Issue 28 investigated** before the worker. aiosqlite runs each connection on its own non-daemon thread `(_connection_worker_thread)`; it raises only when it completes a future whose event loop has closed, i.e. a connection outlived its test's loop. A connection left open also keeps the process alive at exit. Scratch leak detectors over the full suite found 0 open connections at teardown, 0 collected unclosed, 0 stops on a closed loop, 0 thread exceptions. Added the autouse guard `no_aiosqlite_connection_outlives_its_test` (`tests/conftest.py`): any new leak fails the leaking test by name. Positive control: a deliberately leaking scratch test was caught and hung the process at exit, the symptom expected; the probe was removed. | full suite with the guard → 3057 passed (before the worker); final run below. **Not resolved:** the original 2026-12-05 culprit was not found (see issue 28, issue 37) |
+| 9a.2 | **Matcher reference property test defect** found while running the suite: Hypothesis found `'$?'`, a test-construction bug (path built before stripping `$`), not a matcher bug. Fixed the order and pinned `@example("$?")`. | `uv run pytest tests/unit/test_matcher_reference.py -q` passes |
+| 9a.3 | **Analysis projection tables** `origin_groups`, `origin_rules`, `origin_bot_policies`, `origin_findings` (each with `analysis_profile`), written in the origin's transaction by `project_analysis`; replace, never patch; no projection for an unreadable file; `origins_with_bot_verdict`. Migration `65f9f365e9b2` revises `a1887e87c5b6`. | `tests/integration/test_analysis_projection.py` 5 passed (incl. only `/robots.txt` fetched); `test_migrations.py` incl. `test_the_analysis_projection_migration_steps_down_and_up_again`; scratch DB: `alembic upgrade head` → `65f9f365e9b2`, `downgrade -1` → `a1887e87c5b6`, `upgrade head`, `downgrade base` → empty |
+| 9a.4 | **Job worker** (`job_worker.py`): lease + heartbeat, lost lease records nothing, retry with backoff to `max_attempts`, permanent fail, defer without spending an attempt (`SqlJobQueue.defer`), claim only handled types, idle reclaim, concurrency cap, graceful drain. | `tests/integration/test_job_worker.py` 12 passed; repeated 15/15 after replacing iteration-count polling with a wall-clock deadline (Windows sleep resolution made it flaky 3/10) |
+| 9a.5 | **Queued run** (`queued_run.py`): `EnqueueRun` (PENDING run, one `RETRIEVE_ROBOTS` job per origin, `resource_id` = SHA-1 of the origin key because the column is `String(40)`), `AnalyseQueuedOrigin` (already stored → done, nothing sent; catalogue mismatch → fail; open breaker → defer, nothing sent; every stored result is done, a challenge is never retried), `FinishRunWhenDone`. Discovery of additional origins and history are **not** run on this path. | `tests/integration/test_queued_run.py` 12 passed: one `/robots.txt` per origin, no bait, three origins concurrently, challenge → `COMPLETED_WITH_FAILURES` with one request |
+| 9a.6 | **Breaker fed** on the queued path (issue 26) and **concurrency settings used** (issue 27): worker sized by `global_concurrency`; one `browser_slots` semaphore shared by every browser rung, sized by `browser_concurrency`. | `test_an_open_circuit_breaker_defers_the_job_and_sends_nothing`, `test_a_transient_failure_counts_against_the_host_and_an_answer_resets_it`, `test_every_browser_rung_shares_one_cap_sized_by_browser_concurrency` (no browser launched, peak 2 of 6) |
+
+#### Gate 9a — commands run in the working tree (2026-12-06, this host, before staging)
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` / `uv run ruff format --check .` | clean / 251 files already formatted |
+| `uv run mypy --strict src tests scripts` | no issues in 215 source files |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date (no API change in 9a) |
+| `uv run pytest --cov --cov-fail-under=85 -q` | **3089 passed, 2 skipped**, 90 deselected, **94.51%** (baseline `11139ca`: 3047 passed, 94.36%) |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| new modules | `job_worker.py` 99%, `queued_run.py` 91%, `analysis_projection.py` 97% |
+| `uv run pytest -m nocrawl -q` | 559 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser" -q` | 21 passed, 21 skipped (Camoufox `spawn UNKNOWN`, issue 19) |
+| `uv run pytest -m "nocrawl and camoufox" -rs -q` | 21 skipped, same reason — not passed |
+| `uv run pytest -m browser -q` | 56 passed, 21 skipped (same) |
+
+#### Gate 9a — re-run on a clean export of the staged index, before the commit
+
+`git checkout-index -a` into a scratch directory, `uv sync --all-extras --offline`, then:
+
+| Command | Result |
+|---|---|
+| `ruff check .` / `ruff format --check .` | All checks passed / 251 files already formatted |
+| `mypy --strict src tests scripts` | no issues in 215 source files |
+| `lint-imports` | 4 kept, 0 broken |
+| `scripts/export_openapi.py --check` | `docs/api/openapi.json` is up to date |
+| `pytest --cov --cov-fail-under=85 -q` | **3089 passed, 2 skipped**, 90 deselected, 502.94 s; `coverage report --fail-under=85` TOTAL **94%** (exit 0; the two-decimal figure was not captured in this run) |
+| `coverage report --include="*/domain/robots/*" --fail-under=95` | 98%, exit 0 |
+| `pytest -m nocrawl -q` | 559 passed, 2 skipped |
+| `pytest -m browser -q` | 56 passed, 21 skipped (Camoufox `spawn UNKNOWN`) |
+| `pytest -m "nocrawl and camoufox" -q` | 21 skipped — not passed |
+
+Not re-run on the export: `-m "nocrawl and browser"` alone (its tests are a subset of `-m browser`)
+and the Alembic round trip (run in the working tree, whose code was byte-identical to the index:
+`git diff --quiet -- src tests migrations docs/adr` held).
+
+Committed with the user's approval as **`97e2e21`** (21 files). Verified after the commit:
+`git show --name-status 97e2e21` lists exactly the 21 Stage 9a files; `git status --short` shows
+only `docs/LIMITATIONS.md`, `docs/PROGRESS.md` modified and `docs/REVIEW_GATES_6_7_8.md`
+untracked; nothing staged. `PROGRESS.md` and `LIMITATIONS.md` stay uncommitted: their 9a edits
+share hunks with the earlier uncommitted review edits. **Stage 9b has not started.**
 
 ### Stage 8 — the analysis engine; Gate 8 (2026-12-05)
 
@@ -1077,6 +1623,30 @@ and has no caller yet.
 | 95 | Extension directives are read and reported, never applied to a verdict | ADR 0020 §4 |
 | 96 | protego differences allowed: exactly empty query and query `:`/`/`, pinned by count | ADR 0020 §5 |
 | 97 | Analysis child tables and API routes deferred to Stage 9 | ADR 0020 §6–7 |
+| 98 | Analysis projection: four tables, replaced per origin in the origin's transaction, no rows for an unreadable file | [ADR 0021](adr/0021-analysis-projections-and-the-queued-run.md) §1 (proposed) |
+| 99 | Job worker: lost lease records nothing; handler crash = retry; defer spends no attempt; drain releases | ADR 0021 §2 |
+| 100 | Queued run: every stored result is `done`; a challenge/refusal is never retried by the queue; already stored = nothing sent | ADR 0021 §3 |
+| 101 | Circuit breaker fed on the queued path; an open breaker defers, never escalates | ADR 0021 §4 |
+| 102 | `browser_concurrency` is one semaphore shared by all browser rungs; `global_concurrency` sizes the worker | ADR 0021 §5 |
+| 103 | Queued path runs no discovery of additional origins and no history until 9b decides | ADR 0021 |
+| 104 | API key enforced in one ASGI middleware before routing; dashboard session = HMAC of the key | [ADR 0022](adr/0022-the-authenticated-api.md) §1 |
+| 105 | problem+json on every error path; a 422 never echoes the rejected value | ADR 0022 §2 |
+| 106 | Unsupported queued-run options refused (422), all reasons at once; adapters = configured ladder exactly (user decision 1) | ADR 0022 §4 |
+| 107 | Worker in the API lifespan, only against a migrated DB, drained on shutdown (user decision 2) | ADR 0022 §5 |
+| 108 | `bot_verdict` filter requires `bot` (user decision 3) | ADR 0022 §6 |
+| 109 | Upload and validate only plan; only `POST /runs` enqueues (user decision 4) | ADR 0022 §7 |
+| 110 | API reads are a rebuild from stored bytes via `interpret_execution`; what was never stored is left out and said | ADR 0022 §3 |
+| 111 | Coverage measured with `concurrency = ["greenlet", "thread"]`; thresholds unchanged | Stage 9b section (issue 30) |
+| 112 | Exports built from storage only, one origin at a time, recorded, downloaded by id within `export_dir` | [ADR 0023](adr/0023-exports.md) |
+| 113 | JSON export = the CLI report per origin, `run` block last; schema generated from code and committed | ADR 0023 §3 |
+| 114 | CSV = ZIP of tables; spreadsheet formulas defused; XLSX text never a formula | ADR 0023 §4–6 |
+| 115 | `POST /runs/{id}/exports` returns 201 (complete on answer) | ADR 0023 §9 |
+| 116 | Dashboard renders the API's response models; views select, templates print | [ADR 0024](adr/0024-the-dashboard.md) §1 |
+| 117 | Review before Start; Start is the dashboard's only request-causing action; rows re-validated | ADR 0024 §2 |
+| 118 | Security headers on every `/dashboard` response from the middleware; `Referrer-Policy: same-origin` | ADR 0024 §4 |
+| 119 | Double-submit CSRF on every POST, with or without an API key | ADR 0024 §6 |
+| 120 | HTMX is an enhancement; pages work without it; not vendored without permission | ADR 0024 §7 |
+| 121 | HTMX 2.0.11 vendored, pinned by SHA-384 as SRI; strict htmx-config; errors replace `<main>`; `<noscript>` refresh fallback | ADR 0025 |
 | 4 | Backup includes `cloudflare-master-agent/data/` (historical validation data → Stage 2 fixture source) and `dist/*.zip` (the v3-crawler ZIP cannot be regenerated) | [ADR 0002](adr/0002-backup-secret-scan-policy.md), manifest |
 
 ---
@@ -1108,6 +1678,12 @@ and has no caller yet.
    Stage 6a (**20 passed**), with the marker strings recorded as unverified
    (`docs/LIMITATIONS.md` §2.11) and nothing wired into the report yet. The IP-range lists are
    Stage 6e.
+   **Stage 9 closing review (2026-12-07): still OPEN for the IP-range lists.** Only the port exists
+   (`ProviderRange`, `ProviderRangeSource` in `application/ports/sources.py`); `grep -rn
+   ProviderRange src tests` finds no adapter, caller or test outside that file. Gate 6 passed
+   without it, and `docs/LIMITATIONS.md` did not record it until now (§2.29).
+   **User decision (2026-12-07):** this issue stays OPEN. It is a missed Stage 6 requirement, and it
+   needs its own design decision and ADR before anything is implemented.
 7. **`parser.js` carries a ReDoS risk and global mutable state** (R-01, R-02). The port must use a
    linear-time matcher with an adversarial-pattern time-bound test. Do not translate the regex
    approach.
@@ -1142,6 +1718,9 @@ and has no caller yet.
    and 7 that nothing imports yet, so the figure is accurate rather than a gap in testing. They
    will be covered by the stages that use them; until then they hold the overall percentage down,
    which is the honest direction for it to be wrong in.
+   **Resolved (checked 2026-12-07, Stage 9 closing review):** `uv run coverage report
+   --include="*/ports/sources.py,*/bots/models.py,*/diagnostics/models.py"` after the full
+   suite → `sources.py` 98% (line 46), the other two 100%.
 
 15. **The API schema does not project the new evidence.** `AttemptOut` has no fields for the TLS
    session, the body digest or the content validation, all of which the JSON report carries. The
@@ -1178,7 +1757,10 @@ and has no caller yet.
    manifest repairs failed and every file they added was removed again. The rung is implemented
    and wired, its evidence is unit-level, and nothing reports it as working. Resolve by running
    the Camoufox suite on a host where it starts, or on the CI Linux image, and recording the
-   result here.
+   result here. *2026-12-06:* root cause found — the Claude desktop app's MSIX `%LOCALAPPDATA%`
+   redirection ([review](REVIEW_GATES_6_7_8.md) §1). Launched by its real path through a
+   scratch-only diagnostic plugin, all 29 `-m camoufox` tests passed on `11139ca`; that is
+   diagnostic evidence, not a normal-configuration or CI launch, so this issue stays open.
 
 20. **The browser rungs have three measurement gaps**, all from fetching through Playwright's
    network stack: no DNS pin (Chromium has no `CURLOPT_RESOLVE`, so the SSRF guard approves the
@@ -1226,11 +1808,18 @@ and has no caller yet.
    ladder is the natural caller. **Stage 6e deferred it to Stage 9** (ADR 0014 §12): runs are
    sequential with one ladder per origin, so no host can accumulate failures, and wiring it needs
    an "origin skipped by the breaker" analysis shape.
+   **Stage 9a (2026-12-06, `97e2e21`):** wired on the queued path only — `AnalyseQueuedOrigin`
+   notes failure/success per host and defers a job while the breaker is open (nothing sent).
+   The synchronous `AnalyseRun` path still does not feed it. Breaker state is per process.
+   Partially addressed; awaiting review.
 
 27. **`retrieval.global_concurrency` and `retrieval.browser_concurrency` are read by nothing.**
    `AnalyseRun` processes origins sequentially, so actual concurrency is one; the settings become
    live when the job worker runs origins concurrently (Stage 9). The per-host cap (decision 43)
    already holds regardless.
+   **Stage 9a (2026-12-06, `97e2e21`):** both are now read — the worker's concurrency and one
+   browser semaphore shared by every browser rung. The synchronous path stays sequential.
+   Partially addressed (queued path only); awaiting review.
 
 28. **An intermittent aiosqlite thread exception.** One full-suite run on 2026-12-05 failed
    `tests/integration/test_operational_routes.py::test_metrics_serves_the_prometheus_text_format`
@@ -1240,6 +1829,12 @@ and has no caller yet.
    test is probably not the cause. The file passed alone and the next two full runs were green.
    Not reproduced; the leaking engine or connection is not identified. Resolve by running with
    `-p no:randomly` repeatedly and `PYTHONTRACEMALLOC` to find the allocation.
+   **Investigated 2026-12-06 (Stage 9a):** mechanism found in aiosqlite — the per-connection
+   non-daemon thread raises only when completing a future whose loop has closed, i.e. a
+   connection outlived its test. Scratch detectors over the full suite found no leaking test now
+   (0 open at teardown, 0 collected unclosed, 0 thread exceptions). Added the autouse guard
+   `no_aiosqlite_connection_outlives_its_test`, which fails the leaking test by name.
+   **Status: OPEN, mitigated** — the 2026-12-05 culprit was not identified.
 
 29. **No run with history on has been made against a real archive.** The archive adapters are
    proven by replaying cassettes recorded live once (Stage 7c), and the run, report, CLI and API
@@ -1255,6 +1850,11 @@ and has no caller yet.
    cause has not been investigated: possibly the transport runs the app in a task or context
    coverage does not trace. Until it is understood, a route's coverage figure understates it, and
    the logic behind a route should be tested at the use-case level too.
+   **Cause found and fixed in Stage 9b (2026-12-07):** SQLAlchemy's async layer runs the database
+   call in a greenlet, and coverage without greenlet support stopped tracing the coroutine after
+   it. `concurrency = ["greenlet", "thread"]` in `[tool.coverage.run]` fixes the measurement
+   (`app.py` 59% → 74% on `test_api_runs.py` alone; whole tree 93.85% → 94.72%). Use-case tests
+   were added as well (`tests/unit/test_run_control.py`). **Resolved.**
 
 31. **The bot catalogue is unverified.** All 20 entries are `verified: false`: tokens, operators,
    purposes, URLs and crawl-delay support were written from knowledge, not checked against each
@@ -1264,8 +1864,81 @@ and has no caller yet.
    `conflicts_with` is quadratic in output for thousands of identical opposite pairs, by design.
    Stage 10 benchmarks on real large files.
 
-33. **Stage 8 results reach the report and the CLI, not the API.** Per-rule analysis, per-bot
-   policies and extension readings have no API route and no table yet (ADR 0020 §6–7); Stage 9.
+33. ~~Stage 8 results reach the report and the CLI, not the API.~~ **Resolved in Stage 9b:** the
+   tables exist (9a) and `/origins/{id}/analysis`, `/bots`, `/warnings`, the `bot_verdict` filter
+   and `/reanalyse` serve them (`tests/integration/test_api_runs.py`). Extension readings are not
+   yet a field of `AnalysisOut`; they are in the JSON report (Stage 9c export).
+
+34. **Content-Signal `use` is not parsed** (proposed 2026-12-06, review §3.3). Brief §7.5 asks for
+   search / ai-input / ai-train / use; `ContentSignals` keeps `use=` only in `raw_values`
+   (`docs/LIMITATIONS.md` §2.22a). Small additive domain change; awaiting approval.
+
+35. ~~The Camoufox rung sent Camoufox's generated Firefox User-Agent, not ours.~~ **Fixed in
+   `11139ca`:** the leash sets the configured User-Agent explicitly on every intercepted request
+   and redirect hop. Proven over the wire for Chromium in the normal configuration; for Camoufox
+   only through the scratch-only real-path diagnostic (29 passed), because Camoufox does not
+   launch inside the Claude desktop app (issue 19). Camoufox stays disabled for real hosts.
+
+36. ~~`GET /api/v1/adapters` still answers 501~~ **Resolved in Stage 9b** (ADR 0022 §3,
+   `test_api_runs.py::test_adapters_lists_every_rung_without_a_request`). The browser-launch path
+   of `check_health` is not exercised by the default suite.
+
+37. **Two diagnostic `-q` runs hung at about 13%** (2026-12-06, Stage 9a issue 28 investigation)
+   with the scratch leak-detector plugins loaded; both were stopped. Not reproduced with `-v` or
+   with `faulthandler`; cause unknown. Not seen in any normal gate run. Recorded so it is not
+   forgotten; if a normal run ever hangs, run with `-p faulthandler -o faulthandler_timeout=120`.
+
+38. **The queued path does not run discovery of additional origins or history** (ADR 0021,
+   `docs/LIMITATIONS.md` §2.24). Stage 9b decides how a queued run asks for them.
+   **Stage 9b decision (user, decision 1):** it cannot ask; such a run is refused with 422 naming
+   each option. Still open: implementing them on the queued path.
+
+39. **Breaker and rate-limiter state are per process** (ADR 0021, consequences). One worker per
+   process is safe; several worker processes would each be polite alone, not together. Needs a
+   shared limiter before a multi-process deployment.
+40. ~~**`test_no_more_than_the_configured_number_of_jobs_run_at_once` is timing-sensitive.**~~
+   **Resolved 2026-12-07 and committed as `3dc835a`** ("test(worker): make concurrency test
+   deterministic"; implemented and validated, test only). It was opened
+   on 2026-12-07 as a test reliability problem, not a defect in the worker.
+   - *What fails:* the test asserts `peak == 2`. Two 20 ms handlers overlap only if the worker's
+     second `claim()` (a SQLite write transaction) finishes before the first handler does. Neither
+     is guaranteed: under CPU load a claim took up to 157 ms. On Windows, `asyncio.sleep(0.02)`
+     sometimes returned after 0.9–4.5 ms.
+   - *What still holds:* the safety property, `peak <= 2`, held in every run.
+   - *Evidence, full suite:* it failed in 2 of the 4 full-suite coverage runs of 2026-12-07 (the
+     M1/M2 run and the pre-commit run). It passed in the Gate 9 run and in the first HTMX run.
+   - *Evidence, run alone:* it failed 0/40 and 0/30 times. Under 32 busy processes on 16 CPUs it
+     failed 4/30.
+   - *Evidence, under coverage tracing* (`--cov --cov-fail-under=0`): its file failed 1/15 times.
+     Tracing slows the Python-heavy claim but not the sleep, so the overlap window shrinks. That is
+     why it shows up in `--cov` full-suite runs.
+   - *Evidence, injected delay:* with 50 ms added to `claim()`, the peak was 1 on every run; with
+     300 ms handlers it was 2. These runs used a scratch probe outside the tree, and neither the
+     test nor the worker was modified.
+   - *Shared state:* none. Each test has its own database file (`file_engine` → `db_file`), and
+     running the HTMX tests first made no difference: 1/20 without coverage and 0/8 with it,
+     against 0/15 for `test_dashboard_pages.py` first. The only shared factor is machine load and
+     tracing overhead.
+   - *Root cause:* a timing-sensitive concurrency test. It depended on two 20 ms jobs happening
+     to overlap.
+   - *Resolution:* deterministic coordination with `asyncio.Event`. A `Paired` handler in
+     `tests/integration/test_job_worker.py` runs the jobs in rounds of two. In each round:
+     - the test waits up to 10 s for both jobs of the round to be running at once (otherwise it
+       fails: "two jobs never ran at the same time");
+     - it holds them 0.3 s, so a worker that broke its bound would have time to start a third;
+     - it asserts that exactly 2 are active, then releases them.
+
+     At the end it still asserts that all 6 jobs are done and that `peak == 2`. A `finally`
+     releases every round, stops the worker and awaits it. **The production job-worker code was
+     not modified.**
+   - *The test detects both limits.* With the worker set to `concurrency=3`, it fails ("round 0: 3
+     jobs running with concurrency=2"). With `concurrency=1`, it fails ("round 0: two jobs never ran
+     at the same time"). The file was restored byte for byte after each check.
+   - *Validated:*
+     - 20/20 stress runs of the whole file passed: 10 under 32 busy processes on 16 CPUs, and 10
+       under that load with coverage tracing;
+     - before that, 30/30 repeats idle, 30/30 under CPU load, and the whole file 20/20 idle;
+     - the full suite with coverage: **3315 passed, 0 failed, 2 skipped**; 94.36%.
 
 ---
 

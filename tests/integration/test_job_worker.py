@@ -305,37 +305,82 @@ async def test_an_expired_lease_is_reclaimed_on_an_idle_pass(
 # --------------------------------------------------------------------------- #
 
 
+class Paired:
+    """A handler whose jobs run in rounds of two, released by the test (open issue 40).
+
+    The n-th job to start belongs to round ``n // 2``. Each job waits for its round's
+    ``release``, so the first job of a round is still running when the second starts.
+    The overlap is then forced, not left to the timing of the claims. ``paired`` is set
+    only while two jobs of the round are running at once. ``peak`` counts every job
+    running at the same moment, whichever round it belongs to.
+    """
+
+    def __init__(self, rounds: int, *, hold_seconds: float = 10.0) -> None:
+        self.rounds = [(asyncio.Event(), asyncio.Event()) for _ in range(rounds)]
+        self.hold_seconds = hold_seconds
+        self.started = 0
+        self.in_round = [0] * rounds
+        self.active = 0
+        self.peak = 0
+        self.done: list[str] = []
+
+    async def __call__(self, job: JobRecord) -> JobOutcome:
+        index = self.started // 2
+        self.started += 1
+        paired, release = self.rounds[index]
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        self.in_round[index] += 1
+        try:
+            if self.in_round[index] == 2 and self.active >= 2:
+                paired.set()
+            await asyncio.wait_for(release.wait(), timeout=self.hold_seconds)
+        finally:
+            self.active -= 1
+        self.done.append(job.job_id)
+        return JobOutcome.done()
+
+    def release_all(self) -> None:
+        for _, release in self.rounds:
+            release.set()
+
+
 async def test_no_more_than_the_configured_number_of_jobs_run_at_once(
     run: str, queue: SqlJobQueue, clock: FakeClock
 ) -> None:
-    await queue.enqueue([record(f"job_{n}") for n in range(6)])
-    active = 0
-    peak = 0
-    done: list[str] = []
+    """Two jobs run at once, and never three (concurrency=2).
 
-    class Counting:
-        async def __call__(self, job: JobRecord) -> JobOutcome:
-            nonlocal active, peak
-            active += 1
-            peak = max(peak, active)
-            await asyncio.sleep(0.02)
-            active -= 1
-            done.append(job.job_id)
-            return JobOutcome.done()
-
-    work = worker(queue, clock, Counting(), concurrency=2)
+    In each round the test waits until two jobs are running together. It then holds them
+    for 0.3 s, which leaves the worker time to start a third if its bound were broken,
+    and only then releases them.
+    """
+    jobs = 6
+    await queue.enqueue([record(f"job_{n}") for n in range(jobs)])
+    handler = Paired(rounds=jobs // 2)
+    work = worker(queue, clock, handler, concurrency=2)
     stop = asyncio.Event()
     loop = asyncio.create_task(work.run(stop))
+    try:
+        for number, (paired, release) in enumerate(handler.rounds):
+            try:
+                await asyncio.wait_for(paired.wait(), timeout=10)
+            except TimeoutError:
+                pytest.fail(f"round {number}: two jobs never ran at the same time")
+            await asyncio.sleep(0.3)  # far above Windows' ~16 ms timer granularity
+            assert handler.active == 2, f"round {number}: {handler.active} jobs running with concurrency=2"
+            release.set()
 
-    async def all_done() -> bool:
-        return len(done) == 6
+        async def all_done() -> bool:
+            return len(handler.done) == jobs
 
-    await eventually(all_done)
-    stop.set()
-    await asyncio.wait_for(loop, timeout=5)
+        await eventually(all_done)
+    finally:
+        handler.release_all()
+        stop.set()
+        await asyncio.wait_for(loop, timeout=5)
 
-    assert sorted(done) == [f"job_{n}" for n in range(6)]
-    assert peak == 2
+    assert sorted(handler.done) == [f"job_{n}" for n in range(jobs)]
+    assert handler.peak == 2, "at least two at once (forced), and never more than the limit"
 
 
 async def test_stopping_drains_then_releases_what_is_still_running(

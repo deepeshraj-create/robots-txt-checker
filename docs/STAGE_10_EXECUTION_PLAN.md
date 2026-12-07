@@ -120,8 +120,7 @@ commit awaiting approval.** Results are in
 
 ## P2. No-crawl validation report (test only)
 
-**Status (2026-12-07): implemented, uncommitted, awaiting the user's review.** Report:
-`docs/reports/NO_CRAWL_VALIDATION.md`. P3 not started.
+**Status (2026-12-07): committed as `77c56c1`.** Report: `docs/reports/NO_CRAWL_VALIDATION.md`.
 
 | | |
 |---|---|
@@ -136,6 +135,9 @@ commit awaiting approval.** Results are in
 | Approvals | The plan |
 
 ## P3. Security summary (offline part test only; pip-audit online)
+
+**Status (2026-12-07): implemented and committed under the user's continuous authorisation of
+P3–P6 and P8.** Report: `docs/reports/SECURITY_SUMMARY.md`; pip-audit (A10, one online run): clean.
 
 | | |
 |---|---|

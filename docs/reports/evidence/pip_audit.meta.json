@@ -1,0 +1,11 @@
+{
+  "command": "uv run pip-audit --strict --no-deps --disable-pip -r requirements.audit.txt -f json --desc on --progress-spinner off -o docs/reports/data/pip_audit.json",
+  "export_command": "uv export --frozen --format requirements-txt --all-extras --no-emit-project --no-hashes -o requirements.audit.txt",
+  "date_utc": "2026-12-07T11:11:09Z",
+  "finished_utc": "2026-12-07T11:11:24Z",
+  "exit_code": 0,
+  "service": "pypi (pip-audit 2.10.1 default)",
+  "requirements": "export of uv.lock at commit 77c56c1, all extras, project excluded, 138 pinned lines; 133 audited after environment markers",
+  "raw_output": "docs/reports/evidence/pip_audit.json",
+  "note": "Written to docs/reports/data/ as run, then moved unchanged to docs/reports/evidence/, because .gitignore ignores every data/ directory."
+}

@@ -10,8 +10,9 @@ source of truth for where the rebuild stands.
 - **Current stage:** **Stage 9 ACCEPTED by the user on 2026-12-07**, with the limitations and
   outstanding issues in the "Stage 9 closing review" section. Issue 6 stays open. **Stage 10:
   P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
-  2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 implemented, uncommitted, awaiting
-  review (see "Stage 10 P2"). P3 not started.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
+  2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
+  phase. P3 committed (see "Stage 10 P3").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -518,7 +519,37 @@ build; Camoufox's says it did not, and why.
 
 ---
 
-### Stage 10 P2 — no-crawl validation report (2026-12-07; uncommitted, awaiting review)
+### Stage 10 P3 — security summary (2026-12-07)
+
+Authorised by the user on 2026-12-07 as part of one continuous execution of P3, P4, P5, P6 and
+P8, one commit per phase, including the one approved online `pip-audit` run (A10). Started on
+`77c56c1`. Issues 6 and 41 stay OPEN.
+
+**What was built:**
+- `benchmarks/security.py` (new) and `python -m benchmarks security`: runs the security test files
+  with JUnit XML (default selection, plus `-m browser` for the browser adapter), maps 19 classes
+  (12 §7.3.1 SSRF classes, 6 §8 items, the §N benchmark isolation) to named tests, runs bandit over
+  `src` (as CI) and `benchmarks`, and reads the committed pip-audit output. It never runs
+  pip-audit, so regenerating the report makes no network request.
+- `tests/benchmarks/test_security_report.py` (new): every listed test exists; a failure is FAILED,
+  a missing test is a GAP, all-skipped is SKIPPED; bandit findings need a reviewed exception.
+- `docs/reports/SECURITY_SUMMARY.md`; `docs/reports/evidence/pip_audit.json` and
+  `pip_audit.meta.json`. Evidence lives in `docs/reports/evidence/` because `.gitignore` ignores
+  every `data/` directory (the plan's `docs/reports/data/` path is corrected in the benchmark plan).
+- `benchmarks/__main__.py`: two asserts replaced by explicit `TypeError` checks (bandit B101).
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| pip-audit (A10, once, online, 2026-12-07 11:11 UTC): `uv export --frozen … --no-emit-project --no-hashes`, then `pip-audit --strict --no-deps --disable-pip -r … -f json` | **133 packages, 0 known vulnerabilities**, exit 0; nothing installed |
+| `uv run python -m benchmarks security --report docs/reports/SECURITY_SUMMARY.md` | **7/7 checks pass**; 662 security test cases passed, 0 failed, 0 skipped; **19/19 classes VERIFIED, 0 gaps** |
+| bandit `src` (CI's command) | 0 issues, 27,137 lines |
+| bandit `benchmarks` | 15 low/medium findings, each a reviewed exception in the report |
+
+---
+
+### Stage 10 P2 — no-crawl validation report (2026-12-07; committed as `77c56c1`)
 
 Authorised by the user on 2026-12-07 (P2, P3, P4, P5, P6, P8, one phase at a time, each stopping
 for review; P7a–P7c not authorised). Started on `master` at `6952380`. **Nothing committed. P3 not

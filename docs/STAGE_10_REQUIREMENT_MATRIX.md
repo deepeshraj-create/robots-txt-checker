@@ -115,7 +115,7 @@ runs"; dataset sizes for the live samples; an accuracy target for the Cloudflare
 |---|---|
 | 1. Reference | §11.5 "Security summary"; §8 "Security"; §13 deliverable 15; §9 row 10 "security" |
 | 2. Requirement | §11.5 quoted: "SSRF test results, pip-audit, bandit, upload tests, and any accepted risks." §8 quoted, in part: "dependency audit (pip-audit) and bandit clean, or exceptions documented." |
-| 3. Implementation | **Controls implemented; summary missing.** SSRF guard `infrastructure/network/ssrf.py`; upload handling `infrastructure/inputs/upload.py`; API and dashboard controls (Stage 9 closing review). |
+| 3. Implementation | **P3 (2026-12-07): summary generated** — `docs/reports/SECURITY_SUMMARY.md` by `python -m benchmarks security`: 19 classes VERIFIED, 0 gaps; bandit `src` 0 issues; bandit `benchmarks` 15 findings, each a documented exception; pip-audit (A10, one online run) 133 packages, 0 vulnerabilities. *Before P3:* **Controls implemented; summary missing.** SSRF guard `infrastructure/network/ssrf.py`; upload handling `infrastructure/inputs/upload.py`; API and dashboard controls (Stage 9 closing review). |
 | 4. Verification | PARTIALLY VERIFIED. bandit exit 0 on `200de55` this session; SSRF tests (`test_ssrf_guard.py`, 27 test functions) passed in the full run; upload tests exist in `test_api_runs.py`, `test_dashboard.py`, `test_exports.py`. **`pip-audit` has never been run** (online query). |
 | 5. Evidence | As above; `test_api_security.py`; `test_logging_redaction.py` |
 | 6. Files | Tests only; the report generator |

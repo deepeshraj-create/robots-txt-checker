@@ -1,8 +1,9 @@
 """``python -m benchmarks``: the ``bench`` command (§12).
 
-Subcommands: ``smoke`` (P1) and ``nocrawl`` (P2, the §11.3 report from the
-fixture servers' request logs). The adapter benchmark (P5) and the performance
-benchmark (P6) are added as subcommands in their own phases.
+Subcommands: ``smoke`` (P1), ``nocrawl`` (P2, the §11.3 report from the
+fixture servers' request logs) and ``security`` (P3, the §11.5 summary). The
+adapter benchmark (P5) and the performance benchmark (P6) are added as
+subcommands in their own phases.
 Every run writes its evidence to ``var/bench/<UTC time>-<name>/`` (git-ignored).
 Results are fixture results; nothing here makes a live request.
 """
@@ -10,12 +11,14 @@ Results are fixture results; nothing here makes a live request.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from benchmarks.memory import DEFAULT_INTERVAL_SECONDS
 from benchmarks.nocrawl import run_nocrawl_report
+from benchmarks.security import run_security_report
 from benchmarks.smoke import DEFAULT_ORIGINS, run_smoke
 
 
@@ -31,8 +34,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     nocrawl = sub.add_parser("nocrawl", help="the section 11.3 report from the fixture request logs")
     nocrawl.add_argument("--evidence-dir", type=Path, default=None, help="default: var/bench")
     nocrawl.add_argument("--report", type=Path, default=None, help="also write the Markdown report here")
+    security = sub.add_parser("security", help="the section 11.5 security summary (never runs pip-audit)")
+    security.add_argument("--evidence-dir", type=Path, default=None, help="default: var/bench")
+    security.add_argument("--report", type=Path, default=None, help="also write the Markdown report here")
+    security.add_argument(
+        "--pip-audit-json",
+        type=Path,
+        default=Path("docs/reports/evidence/pip_audit.json"),
+        help="the JSON written by the one approved online pip-audit run",
+    )
+    security.add_argument(
+        "--pip-audit-meta",
+        type=Path,
+        default=Path("docs/reports/evidence/pip_audit.meta.json"),
+        help="how and when that run happened",
+    )
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments or ["smoke"])
+
+    if args.benchmark == "security":
+        return _security(args, arguments)
 
     if args.benchmark == "nocrawl":
         return _nocrawl(args.evidence_dir, args.report, arguments)
@@ -68,6 +89,26 @@ def _nocrawl(evidence_dir: Path | None, report: Path | None, arguments: list[str
         print(f"  {'PASS' if ok else 'FAIL'}  {name}")
     print("nocrawl:", "passed" if summary.passed else "FAILED")
     return 0 if summary.passed else 1
+
+
+def _security(args: argparse.Namespace, arguments: list[str]) -> int:
+    meta_path: Path = args.pip_audit_meta
+    meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
+    run_dir, summary = run_security_report(
+        out=args.evidence_dir,
+        report=args.report,
+        pip_audit_json=args.pip_audit_json,
+        pip_audit_meta=meta,
+        command=("python", "-m", "benchmarks", *arguments),
+    )
+    print(f"evidence: {run_dir}")
+    checks = summary["checks"]
+    if not isinstance(checks, dict):
+        raise TypeError("checks")
+    for name, ok in checks.items():
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}")
+    print("security:", "all checks pass" if summary["passed"] else "NOT ALL CHECKS PASS")
+    return 0 if summary["passed"] else 1
 
 
 if __name__ == "__main__":

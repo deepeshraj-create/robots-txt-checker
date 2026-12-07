@@ -227,7 +227,7 @@ NOT MEASURED.**
 | Metrics (§11.1) | Success rate; valid-response rate; **latency: median (p50) and p95 are the primary statistics**; **p99 is reported only as exploratory and low-confidence**, with the sample count beside it (P0 correction 1: about 130–260 samples leave very few observations above p99, so it is not presented as reliable); CPU time (whole tree: job-object accounting on Windows, cgroup `cpu.stat` on Linux); peak RSS per §M (HTTP and curl_cffi: the tree's peak RSS if `TotalProcesses == 1`; browser rungs: the tree's peak RSS is **NOT MEASURED** (§M.3), and per-process peaks are listed but never summed); cold-start time; install footprint; installation steps |
 | Expected result | Not predicted. The specification says not to assume browsers are better. |
 | Acceptance | The report exists, from a real run, with raw numbers. It contains a plain statement on whether browser adapters justify their cost, derived from the measured cost and value figures. **Numeric thresholds: none (A9, T4, approved 2026-12-07): latency, CPU, cold start and footprint are reported only.** |
-| Evidence | `docs/reports/ADAPTER_BENCHMARK.md`, `docs/reports/data/adapter_*.jsonl`, commands, host, commit. Live rows only if A1b was approved and run; otherwise "Not executed". |
+| Evidence | `docs/reports/ADAPTER_BENCHMARK.md`, `docs/reports/evidence/adapter_*.jsonl` (moved from `data/`, which `.gitignore` ignores; P3, 2026-12-07), commands, host, commit. Live rows only if A1b was approved and run; otherwise "Not executed". |
 
 ### R-10 and §11.1
 

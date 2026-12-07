@@ -12,7 +12,7 @@ source of truth for where the rebuild stands.
   P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
-  phase. P3 committed as `a306a1e`; P4 committed (see "Stage 10 P4").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed (see "Stage 10 P5").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -516,6 +516,48 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P5 — adapter benchmark (2026-12-07)
+
+Part of the continuous execution authorised on 2026-12-07. Started on `b9ba1c6`. No production
+code, migration or dependency changed. Issues 6 and 41 stay OPEN; issue 42 found and proposed.
+
+**What was built:**
+- `benchmarks/adapters.py` and `python -m benchmarks adapters`: the 13 fixture servers of
+  `tests/fixtures/server.py` in the harness process; per adapter, 5 cold-start processes and one
+  measured process (1 discarded warm-up pass, then 20 passes for HTTP and curl_cffi, 10 for
+  Playwright), each a Job Object tree; install footprint; the R-10 `verdict`.
+- `benchmarks/run_adapter.py`: one production adapter (`Container.all_adapters` through
+  `BenchmarkContainer`), fetches paced at one start per 1.1 s on the host and never before a
+  `Retry-After`; a rung that cannot launch is recorded with its exact error.
+- `tests/benchmarks/test_adapter_benchmark.py` (11 tests): the verdict never says justified
+  without measured value, gives none for a browser that did not run, and cites the figures.
+- `docs/reports/ADAPTER_BENCHMARK.md`; `docs/reports/evidence/adapter_fetches.jsonl` and
+  `adapter_trees.json`.
+
+**Results** (`uv run python -m benchmarks adapters --report docs/reports/ADAPTER_BENCHMARK.md`,
+5/5 checks pass):
+
+| Adapter | n | Success | Median / p95 | CPU per fetch | Tree peak RSS | Cold start median | Footprint |
+|---|---|---|---|---|---|---|---|
+| http | 260 | 140 | 14.6 / 1514.2 ms | 29.7 ms | 120,897,536 B (1 process) | 5.03 s | 2.1 MB |
+| curl_cffi | 260 | 120 | 7.2 / 1506.5 ms | 17.8 ms | 105,566,208 B (1 process) | 3.45 s | 4.7 MB |
+| playwright | 130 | 70 | 112.5 / 1600.1 ms | 208.2 ms | NOT MEASURED (149 processes) | 4.08 s | 844.6 MB |
+| camoufox | 0 | — | did not launch: `Adapter 'camoufox' is unavailable: Error: BrowserType.launch: spawn UNKNOWN` | — | — | — | 171.2 MB packages; binaries NOT MEASURED |
+
+- Verdict: **Playwright not justified on this evidence** (cost measured; value not measured on
+  fixtures; same outcome as HTTP on every scenario). Camoufox: no verdict.
+- Outcome differences from HTTP: one — curl_cffi on `gzipped`: `oversize` (HTTP `success`),
+  issue 42.
+- A first full run had a defect in the harness's own verdict (it compared status *counts*, so
+  10 passes looked different from 20); fixed in the harness and re-run. The reported run is the
+  second one.
+- R-10 left in `NOT_YET` (O10: the ledger change needs approval).
+
+Gates: `ruff check .`, `ruff format --check .`, `mypy --strict` (benchmarks and tests),
+`pytest tests/benchmarks -m "slow or not slow"`, bandit over the P5 files: 0 new findings.
 
 ---
 
@@ -2101,6 +2143,19 @@ and has no caller yet.
    because the hatch build configuration has no sdist excludes. The wheel is not affected.
    Fixing it is a packaging-configuration change outside P1 scope, so it is recorded here and in
    `docs/LIMITATIONS.md` §2.30, not changed. It needs its own approval.
+42. **curl_cffi reports a small gzipped robots.txt as `oversize`** (found in Stage 10 P5,
+   2026-12-07; open, **not fixed**: a production change needing approval). Evidence: the adapter
+   benchmark's `gzipped` scenario, 20/20 measured fetches `oversize` with HTTP 200 and validity
+   `valid_robots`, while HTTP and Playwright report `success`
+   (`docs/reports/evidence/adapter_fetches.jsonl`). Cause, read from the code:
+   `infrastructure/retrieval/curl.py` `_read_capped` marks the body truncated when the declared
+   `Content-Length` exceeds the bytes read; libcurl returns the *decoded* body while
+   `Content-Length` is the *encoded* size (fixture: 94 bytes decoded, 99 gzipped), so a body that
+   gzip makes larger is called truncated, and `classify_outcome` turns a truncated body under
+   500 KiB into `OVERSIZE`. The HTTP adapter does not compare with `Content-Length`. **Proposed
+   fix:** compare the declared length only when the response has no `Content-Encoding` (or drop the
+   comparison, as the HTTP adapter does), with a regression test first: a curl_cffi fetch of the
+   `gzip` fixture is `success`, not truncated.
 
 ---
 

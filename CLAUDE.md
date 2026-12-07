@@ -223,6 +223,7 @@ uv run python -m benchmarks smoke          # the fixture-only benchmark harness 
 uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md   # §11.3 report (Stage 10 P2)
 uv run python -m benchmarks security --report docs/reports/SECURITY_SUMMARY.md     # §11.5 summary (P3; offline)
 uv run python -m benchmarks cloudflare --report docs/reports/CLOUDFLARE_VALIDATION.md   # §11.2 matrix (P4)
+uv run python -m benchmarks adapters --report docs/reports/ADAPTER_BENCHMARK.md     # §11.1 adapters (P5; ~17 min)
 ```
 
 The specification's §12 command names (`setup`, `lint`, `typecheck`, `test`, `test-nocrawl`,

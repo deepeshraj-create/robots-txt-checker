@@ -171,6 +171,11 @@ misclassifications listed as findings, none fixed; live section NOT EXECUTED.
 
 ## P5. Adapter benchmark (fixture; test and tooling only)
 
+**Status (2026-12-07): implemented and committed under the continuous authorisation.** Report:
+`docs/reports/ADAPTER_BENCHMARK.md`. Playwright: not justified on this evidence (value not
+measured on fixtures); Camoufox: launch error `spawn UNKNOWN`. R-10 stays `NOT_YET` (the ledger
+change needs approval). Finding: issue 42 (curl_cffi gzip `oversize`), proposed, not fixed.
+
 | | |
 |---|---|
 | Objective | The §11.1 report, and the evidence R-10 calls for (benchmark plan B1, "R-10 and §11.1") |

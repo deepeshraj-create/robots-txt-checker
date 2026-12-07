@@ -2,9 +2,9 @@
 
 Subcommands: ``smoke`` (P1), ``nocrawl`` (P2, the §11.3 report from the
 fixture servers' request logs), ``security`` (P3, the §11.5 summary) and
-``cloudflare`` (P4, the §11.2 report over the labelled corpus). The
-adapter benchmark (P5) and the performance benchmark (P6) are added as
-subcommands in their own phases.
+``cloudflare`` (P4, the §11.2 report over the labelled corpus) and
+``adapters`` (P5, the §11.1 adapter benchmark). The performance benchmark
+(P6) is added as a subcommand in its own phase.
 Every run writes its evidence to ``var/bench/<UTC time>-<name>/`` (git-ignored).
 Results are fixture results; nothing here makes a live request.
 """
@@ -17,6 +17,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from benchmarks.adapters import run_adapter_benchmark
 from benchmarks.cloudflare import run_cloudflare_report
 from benchmarks.memory import DEFAULT_INTERVAL_SECONDS
 from benchmarks.nocrawl import run_nocrawl_report
@@ -60,6 +61,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         default=Path("docs/reports/evidence/cloudflare_results.jsonl"),
         help="per-sample results, published beside the report",
     )
+    adapters = sub.add_parser(
+        "adapters", help="the section 11.1 adapter benchmark over the fixture scenarios"
+    )
+    adapters.add_argument("--evidence-dir", type=Path, default=None, help="default: var/bench")
+    adapters.add_argument("--report", type=Path, default=None, help="also write the Markdown report here")
+    adapters.add_argument(
+        "--fetches",
+        type=Path,
+        default=Path("docs/reports/evidence/adapter_fetches.jsonl"),
+        help="per-fetch rows, published beside the report (with adapter_trees.json)",
+    )
     arguments = list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(arguments or ["smoke"])
 
@@ -67,6 +79,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _security(args, arguments)
     if args.benchmark == "cloudflare":
         return _cloudflare(args, arguments)
+    if args.benchmark == "adapters":
+        return _adapters(args, arguments)
 
     if args.benchmark == "nocrawl":
         return _nocrawl(args.evidence_dir, args.report, arguments)
@@ -140,6 +154,26 @@ def _cloudflare(args: argparse.Namespace, arguments: list[str]) -> int:
     for key in ("challenge_accuracy", "detection_accuracy", "provider_accuracy", "ladder_offline_agreement"):
         print(f"  {key}: {summary[key]}")
     print("cloudflare:", "all hard checks pass" if summary["passed"] else "NOT ALL HARD CHECKS PASS")
+    return 0 if summary["passed"] else 1
+
+
+def _adapters(args: argparse.Namespace, arguments: list[str]) -> int:
+    run_dir, summary = run_adapter_benchmark(
+        out=args.evidence_dir,
+        report=args.report,
+        evidence=args.fetches,
+        command=("python", "-m", "benchmarks", *arguments),
+    )
+    print(f"evidence: {run_dir}")
+    checks = summary["checks"]
+    verdicts = summary["verdicts"]
+    if not isinstance(checks, dict) or not isinstance(verdicts, dict):
+        raise TypeError("summary")
+    for name, ok in checks.items():
+        print(f"  {'PASS' if ok else 'FAIL'}  {name}")
+    for name, item in verdicts.items():
+        print(f"  verdict {name}: {item}")
+    print("adapters:", "all checks pass" if summary["passed"] else "NOT ALL CHECKS PASS")
     return 0 if summary["passed"] else 1
 
 

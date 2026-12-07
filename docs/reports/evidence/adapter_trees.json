@@ -1,0 +1,1648 @@
+[
+  {
+    "run": "http-cold-1",
+    "adapter": "http",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 5.905065899991314,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 120930304,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 29708,
+          "role": "root",
+          "peak_working_set_bytes": 120930304,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 106016768,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.6875,
+      "cpu_kernel_seconds": 1.75,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 57
+    }
+  },
+  {
+    "run": "http-cold-2",
+    "adapter": "http",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 5.284392400004435,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 120496128,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 27016,
+          "role": "root",
+          "peak_working_set_bytes": 120496128,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 106270720,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.40625,
+      "cpu_kernel_seconds": 1.421875,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 51
+    }
+  },
+  {
+    "run": "http-cold-3",
+    "adapter": "http",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 5.228449100002763,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 120717312,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 29144,
+          "role": "root",
+          "peak_working_set_bytes": 120717312,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 106328064,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.484375,
+      "cpu_kernel_seconds": 1.390625,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 51
+    }
+  },
+  {
+    "run": "http-cold-4",
+    "adapter": "http",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 5.180174100009026,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 121733120,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 30700,
+          "role": "root",
+          "peak_working_set_bytes": 121733120,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 106651648,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.25,
+      "cpu_kernel_seconds": 1.28125,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 50
+    }
+  },
+  {
+    "run": "http-cold-5",
+    "adapter": "http",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.722542300005443,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 120795136,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 28216,
+          "role": "root",
+          "peak_working_set_bytes": 120795136,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 105701376,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.0625,
+      "cpu_kernel_seconds": 1.078125,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 46
+    }
+  },
+  {
+    "run": "http-measured",
+    "adapter": "http",
+    "cold": false,
+    "returncode": 0,
+    "wall_seconds": 350.22844399999303,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 120897536,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 24012,
+          "role": "root",
+          "peak_working_set_bytes": 120897536,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 106471424,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 5.0625,
+      "cpu_kernel_seconds": 3.046875,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 3256
+    }
+  },
+  {
+    "run": "curl_cffi-cold-1",
+    "adapter": "curl_cffi",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 3.76376829999208,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 106274816,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 848,
+          "role": "root",
+          "peak_working_set_bytes": 106274816,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 90083328,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.484375,
+      "cpu_kernel_seconds": 0.84375,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 36
+    }
+  },
+  {
+    "run": "curl_cffi-cold-2",
+    "adapter": "curl_cffi",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 3.170675100001972,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 105775104,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 8448,
+          "role": "root",
+          "peak_working_set_bytes": 105775104,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 89423872,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.140625,
+      "cpu_kernel_seconds": 0.765625,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 31
+    }
+  },
+  {
+    "run": "curl_cffi-cold-3",
+    "adapter": "curl_cffi",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 3.222776900001918,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 105570304,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 22176,
+          "role": "root",
+          "peak_working_set_bytes": 105570304,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 89169920,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.265625,
+      "cpu_kernel_seconds": 0.59375,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 31
+    }
+  },
+  {
+    "run": "curl_cffi-cold-4",
+    "adapter": "curl_cffi",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 3.6110853999998653,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 106020864,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 15148,
+          "role": "root",
+          "peak_working_set_bytes": 106020864,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 89948160,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.859375,
+      "cpu_kernel_seconds": 0.5,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 35
+    }
+  },
+  {
+    "run": "curl_cffi-cold-5",
+    "adapter": "curl_cffi",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 3.8486082999879727,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 105791488,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 30476,
+          "role": "root",
+          "peak_working_set_bytes": 105791488,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 89632768,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.578125,
+      "cpu_kernel_seconds": 0.75,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 37
+    }
+  },
+  {
+    "run": "curl_cffi-measured",
+    "adapter": "curl_cffi",
+    "cold": false,
+    "returncode": 0,
+    "wall_seconds": 348.3809315000108,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 1,
+      "tree_peak_rss_bytes": 105566208,
+      "tree_peak_rss_status": "MEASURED",
+      "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+      "per_process_peaks": [
+        {
+          "pid": 23948,
+          "role": "root",
+          "peak_working_set_bytes": 105566208,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 89325568,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.40625,
+      "cpu_kernel_seconds": 1.453125,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 3210
+    }
+  },
+  {
+    "run": "playwright-cold-1",
+    "adapter": "playwright",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.670371900007012,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 7,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "7 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 12568,
+          "role": "root",
+          "peak_working_set_bytes": 122597376,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33444,
+          "role": "descendant",
+          "peak_working_set_bytes": 111050752,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30896,
+          "role": "descendant",
+          "peak_working_set_bytes": 115630080,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22468,
+          "role": "descendant",
+          "peak_working_set_bytes": 59318272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 1212,
+          "role": "descendant",
+          "peak_working_set_bytes": 38522880,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 11868,
+          "role": "descendant",
+          "peak_working_set_bytes": 56299520,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 24132,
+          "role": "descendant",
+          "peak_working_set_bytes": 36659200,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 299606016,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.265625,
+      "cpu_kernel_seconds": 1.375,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 45
+    }
+  },
+  {
+    "run": "playwright-cold-2",
+    "adapter": "playwright",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.296376800004509,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 7,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "7 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 29584,
+          "role": "root",
+          "peak_working_set_bytes": 122355712,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32260,
+          "role": "descendant",
+          "peak_working_set_bytes": 111366144,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32320,
+          "role": "descendant",
+          "peak_working_set_bytes": 115683328,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32408,
+          "role": "descendant",
+          "peak_working_set_bytes": 38617088,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32864,
+          "role": "descendant",
+          "peak_working_set_bytes": 59625472,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27656,
+          "role": "descendant",
+          "peak_working_set_bytes": 56381440,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7680,
+          "role": "descendant",
+          "peak_working_set_bytes": 38576128,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 299569152,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 2.984375,
+      "cpu_kernel_seconds": 1.484375,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 41
+    }
+  },
+  {
+    "run": "playwright-cold-3",
+    "adapter": "playwright",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.469272900008946,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 7,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "7 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 30520,
+          "role": "root",
+          "peak_working_set_bytes": 122834944,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30868,
+          "role": "descendant",
+          "peak_working_set_bytes": 111235072,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15772,
+          "role": "descendant",
+          "peak_working_set_bytes": 115204096,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5924,
+          "role": "descendant",
+          "peak_working_set_bytes": 59097088,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7128,
+          "role": "descendant",
+          "peak_working_set_bytes": 38526976,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 20424,
+          "role": "descendant",
+          "peak_working_set_bytes": 56717312,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 9164,
+          "role": "descendant",
+          "peak_working_set_bytes": 35475456,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 298434560,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.25,
+      "cpu_kernel_seconds": 1.046875,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 43
+    }
+  },
+  {
+    "run": "playwright-cold-4",
+    "adapter": "playwright",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.4673038000037195,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 7,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "7 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 32648,
+          "role": "root",
+          "peak_working_set_bytes": 122515456,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13220,
+          "role": "descendant",
+          "peak_working_set_bytes": 111222784,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27660,
+          "role": "descendant",
+          "peak_working_set_bytes": 116150272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 8732,
+          "role": "descendant",
+          "peak_working_set_bytes": 59318272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 8260,
+          "role": "descendant",
+          "peak_working_set_bytes": 38936576,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33720,
+          "role": "descendant",
+          "peak_working_set_bytes": 59817984,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 3492,
+          "role": "descendant",
+          "peak_working_set_bytes": 34299904,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 304373760,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.21875,
+      "cpu_kernel_seconds": 1.4375,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 43
+    }
+  },
+  {
+    "run": "playwright-cold-5",
+    "adapter": "playwright",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 4.557634800003143,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 7,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "7 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 25332,
+          "role": "root",
+          "peak_working_set_bytes": 122593280,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33436,
+          "role": "descendant",
+          "peak_working_set_bytes": 111128576,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7204,
+          "role": "descendant",
+          "peak_working_set_bytes": 116318208,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 17944,
+          "role": "descendant",
+          "peak_working_set_bytes": 41222144,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7832,
+          "role": "descendant",
+          "peak_working_set_bytes": 59072512,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 21972,
+          "role": "descendant",
+          "peak_working_set_bytes": 56950784,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 24284,
+          "role": "descendant",
+          "peak_working_set_bytes": 31105024,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 301240320,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.3125,
+      "cpu_kernel_seconds": 1.125,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 44
+    }
+  },
+  {
+    "run": "playwright-measured",
+    "adapter": "playwright",
+    "cold": false,
+    "returncode": 0,
+    "wall_seconds": 186.79849640000612,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 149,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "149 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 14136,
+          "role": "root",
+          "peak_working_set_bytes": 122499072,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 10844,
+          "role": "descendant",
+          "peak_working_set_bytes": 111362048,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7548,
+          "role": "descendant",
+          "peak_working_set_bytes": 134701056,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 24816,
+          "role": "descendant",
+          "peak_working_set_bytes": 66195456,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 26460,
+          "role": "descendant",
+          "peak_working_set_bytes": 40353792,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5412,
+          "role": "descendant",
+          "peak_working_set_bytes": 55644160,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 21156,
+          "role": "descendant",
+          "peak_working_set_bytes": 34451456,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27464,
+          "role": "descendant",
+          "peak_working_set_bytes": 68280320,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 20620,
+          "role": "descendant",
+          "peak_working_set_bytes": 65613824,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 2632,
+          "role": "descendant",
+          "peak_working_set_bytes": 65679360,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33420,
+          "role": "descendant",
+          "peak_working_set_bytes": 65662976,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32624,
+          "role": "descendant",
+          "peak_working_set_bytes": 65720320,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 14988,
+          "role": "descendant",
+          "peak_working_set_bytes": 67399680,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 20044,
+          "role": "descendant",
+          "peak_working_set_bytes": 66121728,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 11224,
+          "role": "descendant",
+          "peak_working_set_bytes": 65040384,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30564,
+          "role": "descendant",
+          "peak_working_set_bytes": 65941504,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33780,
+          "role": "descendant",
+          "peak_working_set_bytes": 75423744,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29308,
+          "role": "descendant",
+          "peak_working_set_bytes": 66031616,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 11868,
+          "role": "descendant",
+          "peak_working_set_bytes": 66293760,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22500,
+          "role": "descendant",
+          "peak_working_set_bytes": 66170880,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33716,
+          "role": "descendant",
+          "peak_working_set_bytes": 66338816,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5708,
+          "role": "descendant",
+          "peak_working_set_bytes": 69328896,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13100,
+          "role": "descendant",
+          "peak_working_set_bytes": 66621440,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 3004,
+          "role": "descendant",
+          "peak_working_set_bytes": 66035712,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30800,
+          "role": "descendant",
+          "peak_working_set_bytes": 68169728,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 26048,
+          "role": "descendant",
+          "peak_working_set_bytes": 71561216,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 6704,
+          "role": "descendant",
+          "peak_working_set_bytes": 62529536,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5668,
+          "role": "descendant",
+          "peak_working_set_bytes": 71991296,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32996,
+          "role": "descendant",
+          "peak_working_set_bytes": 66433024,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27836,
+          "role": "descendant",
+          "peak_working_set_bytes": 69320704,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5924,
+          "role": "descendant",
+          "peak_working_set_bytes": 66482176,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12676,
+          "role": "descendant",
+          "peak_working_set_bytes": 65990656,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22396,
+          "role": "descendant",
+          "peak_working_set_bytes": 66420736,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31460,
+          "role": "descendant",
+          "peak_working_set_bytes": 66998272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22072,
+          "role": "descendant",
+          "peak_working_set_bytes": 67006464,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32344,
+          "role": "descendant",
+          "peak_working_set_bytes": 67084288,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31388,
+          "role": "descendant",
+          "peak_working_set_bytes": 69111808,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27416,
+          "role": "descendant",
+          "peak_working_set_bytes": 69378048,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23424,
+          "role": "descendant",
+          "peak_working_set_bytes": 62877696,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 16336,
+          "role": "descendant",
+          "peak_working_set_bytes": 66506752,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33188,
+          "role": "descendant",
+          "peak_working_set_bytes": 76472320,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 6344,
+          "role": "descendant",
+          "peak_working_set_bytes": 66478080,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15304,
+          "role": "descendant",
+          "peak_working_set_bytes": 68001792,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 28752,
+          "role": "descendant",
+          "peak_working_set_bytes": 67096576,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 14680,
+          "role": "descendant",
+          "peak_working_set_bytes": 66367488,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31396,
+          "role": "descendant",
+          "peak_working_set_bytes": 70025216,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 4212,
+          "role": "descendant",
+          "peak_working_set_bytes": 69881856,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29616,
+          "role": "descendant",
+          "peak_working_set_bytes": 67805184,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 520,
+          "role": "descendant",
+          "peak_working_set_bytes": 66727936,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15076,
+          "role": "descendant",
+          "peak_working_set_bytes": 69046272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 960,
+          "role": "descendant",
+          "peak_working_set_bytes": 72925184,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32764,
+          "role": "descendant",
+          "peak_working_set_bytes": 63127552,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 9752,
+          "role": "descendant",
+          "peak_working_set_bytes": 69357568,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 8792,
+          "role": "descendant",
+          "peak_working_set_bytes": 75427840,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13952,
+          "role": "descendant",
+          "peak_working_set_bytes": 66568192,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5064,
+          "role": "descendant",
+          "peak_working_set_bytes": 71069696,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29500,
+          "role": "descendant",
+          "peak_working_set_bytes": 70221824,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 2848,
+          "role": "descendant",
+          "peak_working_set_bytes": 68116480,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15092,
+          "role": "descendant",
+          "peak_working_set_bytes": 66981888,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 25000,
+          "role": "descendant",
+          "peak_working_set_bytes": 67510272,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33092,
+          "role": "descendant",
+          "peak_working_set_bytes": 69525504,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13756,
+          "role": "descendant",
+          "peak_working_set_bytes": 66015232,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27940,
+          "role": "descendant",
+          "peak_working_set_bytes": 70279168,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31780,
+          "role": "descendant",
+          "peak_working_set_bytes": 63139840,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12904,
+          "role": "descendant",
+          "peak_working_set_bytes": 66703360,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 2364,
+          "role": "descendant",
+          "peak_working_set_bytes": 73613312,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32260,
+          "role": "descendant",
+          "peak_working_set_bytes": 66666496,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 1688,
+          "role": "descendant",
+          "peak_working_set_bytes": 66965504,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27840,
+          "role": "descendant",
+          "peak_working_set_bytes": 69689344,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33260,
+          "role": "descendant",
+          "peak_working_set_bytes": 70090752,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29596,
+          "role": "descendant",
+          "peak_working_set_bytes": 70266880,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12032,
+          "role": "descendant",
+          "peak_working_set_bytes": 67371008,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7512,
+          "role": "descendant",
+          "peak_working_set_bytes": 67624960,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29204,
+          "role": "descendant",
+          "peak_working_set_bytes": 70340608,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 5376,
+          "role": "descendant",
+          "peak_working_set_bytes": 66170880,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15288,
+          "role": "descendant",
+          "peak_working_set_bytes": 70361088,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 11624,
+          "role": "descendant",
+          "peak_working_set_bytes": 63201280,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23652,
+          "role": "descendant",
+          "peak_working_set_bytes": 66650112,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 28888,
+          "role": "descendant",
+          "peak_working_set_bytes": 74072064,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 28824,
+          "role": "descendant",
+          "peak_working_set_bytes": 70135808,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23668,
+          "role": "descendant",
+          "peak_working_set_bytes": 66760704,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33472,
+          "role": "descendant",
+          "peak_working_set_bytes": 66945024,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32980,
+          "role": "descendant",
+          "peak_working_set_bytes": 69304320,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 19504,
+          "role": "descendant",
+          "peak_working_set_bytes": 66789376,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29476,
+          "role": "descendant",
+          "peak_working_set_bytes": 67063808,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 27728,
+          "role": "descendant",
+          "peak_working_set_bytes": 67096576,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7308,
+          "role": "descendant",
+          "peak_working_set_bytes": 67280896,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33500,
+          "role": "descendant",
+          "peak_working_set_bytes": 70311936,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 2136,
+          "role": "descendant",
+          "peak_working_set_bytes": 63209472,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33300,
+          "role": "descendant",
+          "peak_working_set_bytes": 66646016,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 19568,
+          "role": "descendant",
+          "peak_working_set_bytes": 77471744,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7008,
+          "role": "descendant",
+          "peak_working_set_bytes": 66736128,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 18276,
+          "role": "descendant",
+          "peak_working_set_bytes": 69545984,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22060,
+          "role": "descendant",
+          "peak_working_set_bytes": 69423104,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32716,
+          "role": "descendant",
+          "peak_working_set_bytes": 68186112,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 3996,
+          "role": "descendant",
+          "peak_working_set_bytes": 70225920,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 3984,
+          "role": "descendant",
+          "peak_working_set_bytes": 67026944,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29964,
+          "role": "descendant",
+          "peak_working_set_bytes": 67588096,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32516,
+          "role": "descendant",
+          "peak_working_set_bytes": 67235840,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 8976,
+          "role": "descendant",
+          "peak_working_set_bytes": 66052096,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30736,
+          "role": "descendant",
+          "peak_working_set_bytes": 73424896,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30328,
+          "role": "descendant",
+          "peak_working_set_bytes": 63451136,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32876,
+          "role": "descendant",
+          "peak_working_set_bytes": 66965504,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22844,
+          "role": "descendant",
+          "peak_working_set_bytes": 75350016,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13608,
+          "role": "descendant",
+          "peak_working_set_bytes": 66985984,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12936,
+          "role": "descendant",
+          "peak_working_set_bytes": 68771840,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 21284,
+          "role": "descendant",
+          "peak_working_set_bytes": 70590464,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 25064,
+          "role": "descendant",
+          "peak_working_set_bytes": 66961408,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 9264,
+          "role": "descendant",
+          "peak_working_set_bytes": 67764224,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31092,
+          "role": "descendant",
+          "peak_working_set_bytes": 67563520,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23564,
+          "role": "descendant",
+          "peak_working_set_bytes": 67174400,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31696,
+          "role": "descendant",
+          "peak_working_set_bytes": 68026368,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30960,
+          "role": "descendant",
+          "peak_working_set_bytes": 66539520,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23624,
+          "role": "descendant",
+          "peak_working_set_bytes": 73420800,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32132,
+          "role": "descendant",
+          "peak_working_set_bytes": 63520768,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 21336,
+          "role": "descendant",
+          "peak_working_set_bytes": 67006464,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 15772,
+          "role": "descendant",
+          "peak_working_set_bytes": 77504512,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 21840,
+          "role": "descendant",
+          "peak_working_set_bytes": 66957312,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 29336,
+          "role": "descendant",
+          "peak_working_set_bytes": 68734976,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 23572,
+          "role": "descendant",
+          "peak_working_set_bytes": 69795840,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 19564,
+          "role": "descendant",
+          "peak_working_set_bytes": 67022848,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 33664,
+          "role": "descendant",
+          "peak_working_set_bytes": 67813376,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12876,
+          "role": "descendant",
+          "peak_working_set_bytes": 67612672,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 3032,
+          "role": "descendant",
+          "peak_working_set_bytes": 70651904,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12660,
+          "role": "descendant",
+          "peak_working_set_bytes": 63488000,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7204,
+          "role": "descendant",
+          "peak_working_set_bytes": 67010560,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32944,
+          "role": "descendant",
+          "peak_working_set_bytes": 72753152,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13812,
+          "role": "descendant",
+          "peak_working_set_bytes": 69783552,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30512,
+          "role": "descendant",
+          "peak_working_set_bytes": 67854336,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 20412,
+          "role": "descendant",
+          "peak_working_set_bytes": 70316032,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 7492,
+          "role": "descendant",
+          "peak_working_set_bytes": 67522560,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 22124,
+          "role": "descendant",
+          "peak_working_set_bytes": 67805184,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 31288,
+          "role": "descendant",
+          "peak_working_set_bytes": 67784704,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12740,
+          "role": "descendant",
+          "peak_working_set_bytes": 67756032,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 30264,
+          "role": "descendant",
+          "peak_working_set_bytes": 67645440,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 2764,
+          "role": "descendant",
+          "peak_working_set_bytes": 66416640,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32448,
+          "role": "descendant",
+          "peak_working_set_bytes": 70586368,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13616,
+          "role": "descendant",
+          "peak_working_set_bytes": 63496192,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 26248,
+          "role": "descendant",
+          "peak_working_set_bytes": 67014656,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 32372,
+          "role": "descendant",
+          "peak_working_set_bytes": 76210176,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12116,
+          "role": "descendant",
+          "peak_working_set_bytes": 67117056,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 26208,
+          "role": "descendant",
+          "peak_working_set_bytes": 70680576,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 423464960,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 16.8125,
+      "cpu_kernel_seconds": 12.953125,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 1717
+    }
+  },
+  {
+    "run": "camoufox-cold-1",
+    "adapter": "camoufox",
+    "cold": true,
+    "returncode": 0,
+    "wall_seconds": 5.6773102000006475,
+    "memory": {
+      "platform": "win32",
+      "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+      "sampling_interval_seconds": 0.1,
+      "total_processes": 4,
+      "tree_peak_rss_bytes": null,
+      "tree_peak_rss_status": "NOT MEASURED",
+      "tree_peak_rss_reason": "4 processes were in the tree; Windows has no exact peak RSS for a multi-process tree, and no other measure is substituted",
+      "per_process_peaks": [
+        {
+          "pid": 12748,
+          "role": "root",
+          "peak_working_set_bytes": 176820224,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 12064,
+          "role": "descendant",
+          "peak_working_set_bytes": 111394816,
+          "source": "PeakWorkingSetSize, read after the run"
+        },
+        {
+          "pid": 13896,
+          "role": "descendant",
+          "peak_working_set_bytes": 113168384,
+          "source": "PeakWorkingSetSize, read after the run"
+        }
+      ],
+      "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+      "job_peak_commit_bytes": 883539968,
+      "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+      "cpu_user_seconds": 3.40625,
+      "cpu_kernel_seconds": 1.625,
+      "root_peak_read_after_exit": true,
+      "samples_note": "sampled observation every interval: not a peak and not a bound",
+      "samples_count": 54
+    }
+  }
+]

@@ -12,7 +12,7 @@ source of truth for where the rebuild stands.
   P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
-  phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed (see "Stage 10 P5").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed (see "Stage 10 P6").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -516,6 +516,58 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P6 — performance benchmark (2026-12-07)
+
+Part of the continuous execution authorised on 2026-12-07. Started on `6e39b46`. No production
+code, migration or dependency changed. Issues 6 and 41 stay OPEN; issue 43 found and proposed.
+
+**What was built:**
+- `benchmarks/performance.py` and `python -m benchmarks performance`: the A6 datasets (seed
+  20261207; Mix A 600/300/100 by size band, Mix B 850 valid, 50 missing, 50 forbidden, 30
+  server_error, 20 slow) on 1,000 distinct loopback hosts; 3 runs per path and mix; T1, T2, T6;
+  4 exports. Each run's figures are written as it ends (`<run>.result.json`), and `--rerender`
+  re-derives the verdicts and the report from a run's saved `summary.json`.
+- `benchmarks/run_server.py` (uvicorn, `create_app(container=BenchmarkContainer)`, job worker on)
+  and `benchmarks/run_export.py` (the `ExportRun` use case) as measured child processes.
+- `benchmarks/fleet.py`: each request's completion time (`FleetRequest.done`), for the peak
+  in-flight count. `benchmarks/isolation.py`: `benchmark_settings(run_worker=...)`.
+- `tests/benchmarks/test_performance_report.py` (16 tests): datasets, overlap, T1, T2 over every
+  run, T6 each failing on its own, the jobs check, and `rerender`.
+- `docs/reports/PERFORMANCE.md`; `docs/reports/evidence/performance_summary.json`.
+
+**How the run went.** A first full run was stopped by the user's pause after 6 of 12 runs; its
+figures were held in memory and lost (its request logs and databases remain in `var/bench`). The
+harness was changed to write each run's figures as it ends, and the benchmark was re-run from the
+start (`var/bench/20261207T144709Z-performance`, commit `6e39b46` plus the uncommitted P6 files).
+That run's harness judged T2 on the queued Mix A runs only and printed MET; A9 says "in each
+run", so T2 was corrected to cover every run and the verdicts re-derived from the saved figures
+(`python -m benchmarks performance --rerender var/bench/20261207T144709Z-performance --report
+docs/reports/PERFORMANCE.md`). No figure changed; the report says so.
+
+**Results** (all 12 runs: 1,000 manifest hosts, 1,000 requests, one per host, every one
+`/robots.txt`, none unfinished):
+
+| Path, mix | Times (3 runs) | Origins/s | Tree peak RSS (1 process each) | Outcome |
+|---|---|---|---|---|
+| queued A | 307.7, 287.7, 291.5 s | 3.2–3.5 | 196,579,328 / 199,311,360 / 197,804,032 B | 1,000 success |
+| queued B | 265.6, 265.8, 264.3 s | 3.8 | 209,276,928 / 199,131,136 / 200,507,392 B | 870 success, 50 access_denied, 50 not_found, 30 server_error |
+| synchronous A | 235.3, 241.7, 235.2 s | 4.1–4.3 | 761,950,208 / 761,679,872 / 762,621,952 B | 1,000 success |
+| synchronous B | 240.8, 239.2, 244.9 s | 4.1–4.2 | 686,940,160 / 687,869,952 / 688,021,504 B | as queued B |
+
+- **T1 NOT MET**; **T2 NOT MET** (synchronous path); **T6 pass** (peak in flight 1 for Mix A and 3
+  for Mix B, at most 1 per host, 1,000 jobs each with 1 attempt and claims equal to requests).
+- Exports from `queued-A-1`, each its own one-process tree: JSON 566,180,623 B in 119.2 s (peak
+  135,741,440 B); CSV zip 12,804,393 B in 119.2 s; XLSX 41,802,841 B in 219.1 s; TXT 345,653 B in
+  76.2 s. Validated after the run by reading the files: JSON 1,000 origins; the CSV zip's
+  `origins.csv` 1,001 lines (header + 1,000) and 5 more tables; XLSX 7 worksheets; TXT 7,922 lines.
+
+Gates: `ruff check .`, `ruff format --check .`, `mypy --strict src tests scripts benchmarks`
+(272 files), `lint-imports` (4 kept), `pytest tests/benchmarks -m "slow or not slow"` 211 passed,
+1 skipped; bandit over the P6 files: one finding, B311 in `performance.py` (seeded dataset),
+documented in `BANDIT_EXCEPTIONS`. `git diff HEAD -- src migrations uv.lock pyproject.toml` empty.
 
 ---
 
@@ -2156,6 +2208,15 @@ and has no caller yet.
    fix:** compare the declared length only when the response has no `Content-Encoding` (or drop the
    comparison, as the HTTP adapter does), with a regression test first: a curl_cffi fetch of the
    `gzip` fixture is `success`, not truncated.
+43. **The §8 performance targets are not met** (found in Stage 10 P6, 2026-12-07; open, **not
+   fixed**: production work, A12). Evidence: `docs/reports/PERFORMANCE.md`. T1: the queued path
+   took 307.7 s for 1,000 origins in one of three runs (287.7 s and 291.5 s in the others). T2:
+   the synchronous path (`AnalyseRun`) peaks at 686,940,160 to 762,621,952 bytes, over
+   500,000,000, in all six runs; the queued path stays near 200 MB. Where the time and the
+   synchronous path's memory go was **not measured** (no profiler was run). **Proposed, not
+   done:** profile one queued Mix A run and one synchronous run (time per job: fetch, parse,
+   analysis, SQLite writes; memory held across origins in `AnalyseRun`), then propose the
+   specific change with a regression benchmark. Politeness stays as it is.
 
 ---
 

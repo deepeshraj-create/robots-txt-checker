@@ -97,7 +97,7 @@ runs"; dataset sizes for the live samples; an accuracy target for the Cloudflare
 |---|---|
 | 1. Reference | §11.4 "Performance report"; §8 "Performance"; §13 deliverable 14; §9 row 10 "performance" |
 | 2. Requirement | §11.4 quoted: "throughput, memory, concurrency behaviour against the section 8 targets." §8 quoted: "Targets to measure (not assume): 1,000 origins via HTTP adapter in under 5 minutes on a laptop at default politeness limits, and peak RSS under 500 MB without browsers." |
-| 3. Implementation | **Missing.** No harness and no figure (LIMITATIONS §2.8). |
+| 3. Implementation | **P6 (2026-12-07): report generated** — `docs/reports/PERFORMANCE.md` by `python -m benchmarks performance`, 12 runs of 1,000 origins: T1 **NOT MET** (queued Mix A 307.7, 287.7, 291.5 s); T2 **NOT MET** (synchronous path 686,940,160–762,621,952 bytes in all six runs; queued path 196,579,328–209,276,928 bytes); T6 invariants pass; exports JSON 566 MB/119.2 s, CSV 119.2 s, XLSX 219.1 s, TXT 76.2 s. Issue 43. *Before P6:* **Missing.** No harness and no figure (LIMITATIONS §2.8). |
 | 4. Verification | VERIFIED absent. Concurrency machinery is VERIFIED by tests (job worker, deterministic since `3dc835a`). |
 | 5. Evidence | `application/use_cases/job_worker.py`, `queued_run.py`; `infrastructure/system.py` `TokenBucketRateLimiter`; `config.py` `global_concurrency`, `browser_concurrency` |
 | 6. Files | `benchmarks/`, `tests/fixtures/server.py` (or a new benchmark fixture fleet) |

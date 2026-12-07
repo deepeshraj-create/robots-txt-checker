@@ -190,6 +190,12 @@ change needs approval). Finding: issue 42 (curl_cffi gzip `oversize`), proposed,
 
 ## P6. Performance report (fixture; test and tooling only)
 
+**Status (2026-12-07): implemented and committed under the continuous authorisation.** Report:
+`docs/reports/PERFORMANCE.md`. T1 NOT MET (307.7 s in one of three queued Mix A runs); T2 NOT MET
+(the synchronous path peaks at 686,940,160 to 762,621,952 bytes; the queued path is under
+target); T6 pass. Per T3 the gate is not passed on T1 and T2 until the user decides. Not fixed
+here (A12): issue 43 proposes the production work.
+
 | | |
 |---|---|
 | Objective | §11.4 against the §8 targets |

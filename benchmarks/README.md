@@ -10,6 +10,8 @@ uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md
 uv run python -m benchmarks security --report docs/reports/SECURITY_SUMMARY.md     # §11.5 (P3)
 uv run python -m benchmarks cloudflare --report docs/reports/CLOUDFLARE_VALIDATION.md   # §11.2 (P4)
 uv run python -m benchmarks adapters --report docs/reports/ADAPTER_BENCHMARK.md     # §11.1 (P5)
+uv run python -m benchmarks performance --report docs/reports/PERFORMANCE.md       # §11.4 (P6)
+uv run python -m benchmarks performance --rerender var/bench/<run> --report docs/reports/PERFORMANCE.md   # verdicts from saved figures
 ```
 
 `make bench` runs the same thing on a host with `make` (unverified on the Windows host this was
@@ -30,6 +32,7 @@ written on).
 | `security.py` | The §11.5 security summary (P3): security tests with JUnit output, each §7.3.1/§8 class mapped to its tests, bandit, and the committed output of the one approved online `pip-audit` run (it never runs pip-audit itself) |
 | `cloudflare.py`, `corpus/diagnostics/` | The §11.2 validation (P4): an 85-sample synthetic labelled corpus fixed by `MANIFEST.json` (SHA-256 per sample; a changed sample or label is refused), the production classifiers over it offline, and the full ladder over the same samples served by the fleet in `canned` mode, with a `drop` member as the positive control for escalation |
 | `adapters.py`, `run_adapter.py` | The §11.1 adapter benchmark (P5): each adapter in its own measured process over the 13 fixture scenarios (fixture servers in the harness), cold starts, footprint, and the R-10 verdict, which never calls a browser justified without measured value |
+| `performance.py`, `run_server.py`, `run_export.py` | The §11.4 performance benchmark (P6): 1,000 distinct loopback hosts, Mix A and Mix B, 3 runs per path (queued through `create_app` with the job worker; synchronous through `AnalyseRun`), each a measured process tree; T1, T2 (every run) and the T6 invariants from the fleet's request log and the jobs table; 4 exports in their own measured processes. Each run's figures are written as it ends; `--rerender` re-derives the verdicts and the report from a run's `summary.json` without re-running |
 
 The smoke benchmark proves that the harness works and that its safeguards hold. **It is not a
 performance figure.** The adapter benchmark (P5) and the performance benchmark (P6) come in their

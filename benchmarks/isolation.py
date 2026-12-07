@@ -173,19 +173,21 @@ def benchmark_settings(
     database_url: str,
     export_dir: str,
     retrieval: RetrievalSettings | None = None,
+    run_worker: bool = False,
 ) -> Settings:
     """Settings for a benchmark run: production defaults, every group given explicitly.
 
     No ``.env`` file is read. Politeness (one request per second per host,
     ``global_concurrency``) is the default unless ``retrieval`` says otherwise,
-    and ``check_benchmark_settings`` still runs on the result.
+    and ``check_benchmark_settings`` still runs on the result. ``run_worker`` is on only for
+    the queued path (P6), where the API process runs the job worker.
     """
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         environment="local",
         retrieval=retrieval or RetrievalSettings(),
         database=DatabaseSettings(url=database_url),
-        server=ServerSettings(run_worker=False),
+        server=ServerSettings(run_worker=run_worker),
         discovery=DiscoverySettings(),
         history=HistorySettings(),
         observability=ObservabilitySettings(log_level="warning", metrics_enabled=False),

@@ -224,6 +224,7 @@ uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md
 uv run python -m benchmarks security --report docs/reports/SECURITY_SUMMARY.md     # §11.5 summary (P3; offline)
 uv run python -m benchmarks cloudflare --report docs/reports/CLOUDFLARE_VALIDATION.md   # §11.2 matrix (P4)
 uv run python -m benchmarks adapters --report docs/reports/ADAPTER_BENCHMARK.md     # §11.1 adapters (P5; ~17 min)
+uv run python -m benchmarks performance --report docs/reports/PERFORMANCE.md       # §11.4 performance (P6; ~2.5 h)
 ```
 
 The specification's §12 command names (`setup`, `lint`, `typecheck`, `test`, `test-nocrawl`,

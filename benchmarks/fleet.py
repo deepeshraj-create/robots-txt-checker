@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import ipaddress
 import json
@@ -287,6 +288,9 @@ class FleetRequest:
     method: str
     path: str
     at: float
+    done: float | None = None
+    """When the answer was written and the connection closed (P6 reads in-flight requests
+    from ``at`` to ``done``). ``None`` while the request is still open."""
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -295,6 +299,7 @@ class FleetRequest:
             "method": self.method,
             "path": self.path,
             "at": self.at,
+            "done": self.done,
         }
 
 
@@ -483,12 +488,17 @@ class Fleet:
         path = parts[1] if len(parts) > 1 else ""
         with self._lock:
             self._requests.append(FleetRequest(member.address, member.port, method, path, time.time()))
-        writer.write(await self._answer(member, method, path))
-        with contextlib.suppress(ConnectionError):
-            await writer.drain()
-        writer.close()
-        with contextlib.suppress(ConnectionError):
-            await writer.wait_closed()
+            index = len(self._requests) - 1
+        try:
+            writer.write(await self._answer(member, method, path))
+            with contextlib.suppress(ConnectionError):
+                await writer.drain()
+            writer.close()
+            with contextlib.suppress(ConnectionError):
+                await writer.wait_closed()
+        finally:
+            with self._lock:
+                self._requests[index] = dataclasses.replace(self._requests[index], done=time.time())
 
     async def _answer(  # noqa: PLR0911 - one return per fixture mode
         self, member: _Member, method: str, path: str

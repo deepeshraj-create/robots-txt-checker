@@ -294,6 +294,10 @@ BANDIT_EXCEPTIONS: Final[dict[tuple[str, str], str]] = {
     ("B404", "security.py"): "Runs pytest and bandit as child processes; argv is fixed.",
     ("B603", "security.py"): "Fixed argv: this interpreter with pytest or bandit and constant paths.",
     ("B404", "smoke.py"): "Starts the loopback fixture fleet as a child process; argv is fixed.",
+    (
+        "B311",
+        "performance.py",
+    ): "Seeded `random` builds the fixed benchmark dataset (sizes, mix); not security.",
     ("B603", "smoke.py"): "Fixed argv: this interpreter and the fleet module.",
     (
         "B405",

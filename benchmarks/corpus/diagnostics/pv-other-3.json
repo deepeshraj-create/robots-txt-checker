@@ -1,0 +1,20 @@
+{
+  "basis": "AWS WAF action header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-amzn-waf-action",
+  "group": "provider",
+  "headers": [
+    [
+      "x-amzn-waf-action",
+      "captcha"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-other-3",
+  "provider": "aws_waf",
+  "status": 200
+}

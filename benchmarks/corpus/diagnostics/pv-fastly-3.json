@@ -1,0 +1,28 @@
+{
+  "basis": "Fastly delivery headers",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-served-by with via: varnish and x-timer",
+  "group": "provider",
+  "headers": [
+    [
+      "x-served-by",
+      "cache-syn-0001-SYN"
+    ],
+    [
+      "via",
+      "1.1 varnish"
+    ],
+    [
+      "x-timer",
+      "S0.0,VS0,VE1"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-fastly-3",
+  "provider": "fastly",
+  "status": 200
+}

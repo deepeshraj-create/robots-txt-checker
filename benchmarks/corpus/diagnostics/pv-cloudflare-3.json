@@ -1,0 +1,20 @@
+{
+  "basis": "Cloudflare cache status header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "cf-cache-status only",
+  "group": "provider",
+  "headers": [
+    [
+      "cf-cache-status",
+      "DYNAMIC"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudflare-3",
+  "provider": "cloudflare",
+  "status": 200
+}

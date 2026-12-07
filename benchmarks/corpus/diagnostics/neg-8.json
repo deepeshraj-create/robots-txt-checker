@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "<!DOCTYPE html><html><head><title>How challenge pages work</title></head><body><article><p>A page that says Just a moment... and loads /cdn-cgi/challenge-platform/ is how Cloudflare shows a challenge. This post explains why.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p><p>Long article text.</p></article></body></html>",
+  "challenge": "none",
+  "description": "a blog page about Cloudflare challenges, 200",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "neg-8",
+  "provider": "none",
+  "status": 200
+}

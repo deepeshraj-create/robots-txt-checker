@@ -1,0 +1,24 @@
+{
+  "basis": "CloudFront via/x-cache",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "via (CloudFront) and x-cache",
+  "group": "provider",
+  "headers": [
+    [
+      "via",
+      "1.1 0000000000000000.cloudfront.net (CloudFront)"
+    ],
+    [
+      "x-cache",
+      "Hit from cloudfront"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudfront-4",
+  "provider": "aws_cloudfront",
+  "status": 200
+}

@@ -12,7 +12,7 @@ source of truth for where the rebuild stands.
   P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
-  phase. P3 committed (see "Stage 10 P3").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  phase. P3 committed as `a306a1e`; P4 committed (see "Stage 10 P4").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -516,6 +516,48 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P4 — Cloudflare and provider validation (2026-12-07)
+
+Part of the continuous execution of P3–P6 and P8 authorised on 2026-12-07. Started on `a306a1e`.
+Issues 6 and 41 stay OPEN. No production code, migration or dependency changed.
+
+**What was built:**
+- `benchmarks/cloudflare.py` (new) and `python -m benchmarks cloudflare`: the A6 corpus builder,
+  the offline pass (the production `classify_challenge` and `detect_providers`, on the sample
+  observed as `diagnose_retrieval` observes an attempt), the full-ladder pass (`AnalyseRun`
+  through `BenchmarkContainer`, HTTP, curl_cffi and Playwright enabled, default politeness), the
+  three confusion matrices and the report.
+- `benchmarks/corpus/diagnostics/` (new): 85 samples (7 challenge classes × 5, 8 provider sets
+  × 5, 10 negatives) and `MANIFEST.json`, written 2026-12-07T12:44:51Z before the first run.
+  `load_corpus` refuses a sample or label that no longer matches the manifest.
+- `benchmarks/fleet.py`: two benchmark-only modes. `canned` serves a fixed status, headers and
+  body for `/robots.txt` (framing headers and multi-line values refused); `drop` reads and logs
+  the request and closes without answering — the positive control, so "no escalation after a
+  refusal" cannot pass merely because nothing escalates.
+- `tests/benchmarks/test_cloudflare_report.py` (new, 26 tests): the A6 design, the manifest
+  refusing edits, cookie redaction, every hard check able to fail, the report listing
+  misclassifications, the canned and drop modes.
+- `docs/reports/CLOUDFLARE_VALIDATION.md`; `docs/reports/evidence/cloudflare_results.jsonl`.
+
+**Results** (`uv run python -m benchmarks cloudflare --report docs/reports/CLOUDFLARE_VALIDATION.md`):
+
+| Check / figure | Result |
+|---|---|
+| Hard checks | **8/8 pass**: 85 samples; all analysed; **0 attempts after a stop status** (28 samples stopped); positive control escalated http → curl_cffi → playwright; **0 provider `CONFIRMED`** offline and on the ladder; the fleet saw only `/robots.txt` |
+| Challenge class (reported only) | 77/85 |
+| Challenge detected yes/no | 84/85 |
+| Provider | 79/85 |
+| Ladder agrees with offline | 85/85 |
+| Misclassifications | 14, listed in the report as findings; none fixed (A12). See LIMITATIONS §2.33. |
+| Live observations | NOT EXECUTED (P7b not approved) |
+
+Gates: `ruff check .`, `ruff format --check .` (317 files), `mypy --strict src tests scripts
+benchmarks` (265 files), `lint-imports` (4 kept), `pytest tests/benchmarks -m "slow or not slow"`
+(184 passed, 1 skipped: the non-Windows memory report), bandit on the new benchmark code: 0
+issues. `git diff --stat HEAD -- src migrations uv.lock pyproject.toml`: empty.
 
 ---
 

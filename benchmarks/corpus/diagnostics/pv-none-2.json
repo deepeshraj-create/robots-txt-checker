@@ -1,0 +1,20 @@
+{
+  "basis": "no provider",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: Apache",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "Apache/2.4.58 (Unix)"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-none-2",
+  "provider": "none",
+  "status": 200
+}

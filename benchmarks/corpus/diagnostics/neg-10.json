@@ -1,0 +1,24 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "Method Not Allowed\n",
+  "challenge": "none",
+  "description": "405 Method Not Allowed",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "allow",
+      "POST"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "neg-10",
+  "provider": "none",
+  "status": 405
+}

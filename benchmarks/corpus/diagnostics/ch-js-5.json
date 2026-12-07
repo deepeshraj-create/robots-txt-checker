@@ -1,0 +1,28 @@
+{
+  "basis": "cf-mitigated: challenge",
+  "body": "<!DOCTYPE html><html><head></head><body></body></html>",
+  "challenge": "js_challenge",
+  "description": "header only, 403, empty page",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "cf-ray",
+      "8f00000000000000-SYN"
+    ],
+    [
+      "cf-mitigated",
+      "challenge"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-js-5",
+  "provider": "cloudflare",
+  "status": 403
+}

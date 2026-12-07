@@ -1,0 +1,20 @@
+{
+  "basis": "HUMAN (PerimeterX) cookie",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "_px3 cookie",
+  "group": "provider",
+  "headers": [
+    [
+      "set-cookie",
+      "_px3=synthetic; path=/"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-other-2",
+  "provider": "perimeterx",
+  "status": 200
+}

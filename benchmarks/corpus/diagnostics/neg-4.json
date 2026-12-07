@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "Internal Server Error\n",
+  "challenge": "none",
+  "description": "500 error",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "neg-4",
+  "provider": "none",
+  "status": 500
+}

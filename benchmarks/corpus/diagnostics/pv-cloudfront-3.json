@@ -1,0 +1,20 @@
+{
+  "basis": "CloudFront server token",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: CloudFront",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "CloudFront"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudfront-3",
+  "provider": "aws_cloudfront",
+  "status": 200
+}

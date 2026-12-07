@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "Gone\n",
+  "challenge": "none",
+  "description": "410 Gone",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "neg-6",
+  "provider": "none",
+  "status": 410
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Fastly x-served-by",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-served-by cache node",
+  "group": "provider",
+  "headers": [
+    [
+      "x-served-by",
+      "cache-syn-0000-SYN"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-fastly-1",
+  "provider": "fastly",
+  "status": 200
+}

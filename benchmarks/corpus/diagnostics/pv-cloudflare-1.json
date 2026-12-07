@@ -1,0 +1,20 @@
+{
+  "basis": "Cloudflare cf-ray header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "cf-ray only",
+  "group": "provider",
+  "headers": [
+    [
+      "cf-ray",
+      "8f00000000000001-SYN"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudflare-1",
+  "provider": "cloudflare",
+  "status": 200
+}

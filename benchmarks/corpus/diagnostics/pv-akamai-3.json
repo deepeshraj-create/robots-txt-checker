@@ -1,0 +1,20 @@
+{
+  "basis": "Akamai image/transform header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-akamai-transformed header",
+  "group": "provider",
+  "headers": [
+    [
+      "x-akamai-transformed",
+      "9 - 0 pmb=mRUM,1"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-akamai-3",
+  "provider": "akamai",
+  "status": 200
+}

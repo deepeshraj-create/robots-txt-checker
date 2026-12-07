@@ -1,0 +1,20 @@
+{
+  "basis": "Akamai reference header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "akamai-grn header",
+  "group": "provider",
+  "headers": [
+    [
+      "akamai-grn",
+      "0.00000000.0000000000.00000000"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-akamai-2",
+  "provider": "akamai",
+  "status": 200
+}

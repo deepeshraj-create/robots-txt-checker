@@ -1,0 +1,20 @@
+{
+  "basis": "no provider",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: nginx",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "nginx/1.25.3"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-none-1",
+  "provider": "none",
+  "status": 200
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Imperva Advanced Bot Protection cookie",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "reese84 cookie",
+  "group": "provider",
+  "headers": [
+    [
+      "set-cookie",
+      "reese84=synthetic; path=/; Secure"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-imperva-5",
+  "provider": "imperva",
+  "status": 200
+}

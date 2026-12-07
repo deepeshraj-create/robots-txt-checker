@@ -1,0 +1,20 @@
+{
+  "basis": "Incapsula visitor cookie",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "visid_incap_ cookie",
+  "group": "provider",
+  "headers": [
+    [
+      "set-cookie",
+      "visid_incap_0000000=synthetic; path=/; HttpOnly"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-imperva-4",
+  "provider": "imperva",
+  "status": 200
+}

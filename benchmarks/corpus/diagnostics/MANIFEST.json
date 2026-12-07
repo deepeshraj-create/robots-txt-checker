@@ -1,0 +1,692 @@
+{
+  "created_utc": "2026-12-07T12:44:51+00:00",
+  "design": "A6: 7 challenge classes x 5, 8 provider signal sets x 5, 10 negatives",
+  "counts": {
+    "challenge": 35,
+    "provider": 40,
+    "negative": 10
+  },
+  "note": "Synthetic, built from documented markers; no captured third-party page. Labels were fixed when this manifest was written, before the first run.",
+  "samples": [
+    {
+      "id": "ch-managed-1",
+      "file": "ch-managed-1.json",
+      "sha256": "d89691c470d4f4c643db729176a408654fb18a1385f0247b4674edeb7a853d75",
+      "group": "challenge",
+      "challenge": "managed_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-managed-2",
+      "file": "ch-managed-2.json",
+      "sha256": "cd8d23c4f83d76fcddb93fd3a68ef6520a837443cd5a8c0ac9675e775521d29e",
+      "group": "challenge",
+      "challenge": "managed_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-managed-3",
+      "file": "ch-managed-3.json",
+      "sha256": "f9bb7741e971ef2e16c46014740fb4408e09594284f30c2da458be31a84e6b64",
+      "group": "challenge",
+      "challenge": "managed_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-managed-4",
+      "file": "ch-managed-4.json",
+      "sha256": "29360abbb70bc8d2124b5c4a1dbaac824450a774c6f0f1ea6c1971bf14a31775",
+      "group": "challenge",
+      "challenge": "managed_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-managed-5",
+      "file": "ch-managed-5.json",
+      "sha256": "ce107380c565a7862f59320f55b9322372b6abc03e32d1d7f4ee659c818e3ffc",
+      "group": "challenge",
+      "challenge": "managed_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-js-1",
+      "file": "ch-js-1.json",
+      "sha256": "fd898a960d270f90608d18ff3730872c6eeb431df9f60a8f7ea60db49d14ee8a",
+      "group": "challenge",
+      "challenge": "js_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-js-2",
+      "file": "ch-js-2.json",
+      "sha256": "a02c7181d7678e090e5f395f0cb8c52a39e8f5c333441a86196f56bbd72e7b28",
+      "group": "challenge",
+      "challenge": "js_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-js-3",
+      "file": "ch-js-3.json",
+      "sha256": "c3777cad60de0f20a748660d6271b695b5c229b33d5edf2aae6beb398e130969",
+      "group": "challenge",
+      "challenge": "js_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-js-4",
+      "file": "ch-js-4.json",
+      "sha256": "5c4eeed9a91ec78a5858da00b4f00755101ceb1488a73f6a39c1bf1698c3e8f8",
+      "group": "challenge",
+      "challenge": "js_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-js-5",
+      "file": "ch-js-5.json",
+      "sha256": "ceff98407fe9cc2197e9a5c44cd4083c94263b639a0136c2b60e663b3b8124fd",
+      "group": "challenge",
+      "challenge": "js_challenge",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-turnstile-1",
+      "file": "ch-turnstile-1.json",
+      "sha256": "fac23806f45433ba9a5026865a2e46dcc2b66b5727b213aa2aa4d66521d56022",
+      "group": "challenge",
+      "challenge": "turnstile",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-turnstile-2",
+      "file": "ch-turnstile-2.json",
+      "sha256": "b7a8d08770a5558f9823b6f9baa7c58ff7a1c9498cdfa4d6831c04fbecd36000",
+      "group": "challenge",
+      "challenge": "turnstile",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-turnstile-3",
+      "file": "ch-turnstile-3.json",
+      "sha256": "b42aafb7b9813817eaa12711db7865696cbf622a7fcc28dff4d9eb33e9f79224",
+      "group": "challenge",
+      "challenge": "turnstile",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-turnstile-4",
+      "file": "ch-turnstile-4.json",
+      "sha256": "87631cbe44efb659de2f53aac553a9d8ed1cbd840b3731a320356f02806b6fc2",
+      "group": "challenge",
+      "challenge": "turnstile",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-turnstile-5",
+      "file": "ch-turnstile-5.json",
+      "sha256": "e780e1cd9e9ea4a02989d4e1333204226905e615dbbc5a1804e2f85e6a32215e",
+      "group": "challenge",
+      "challenge": "turnstile",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-captcha-1",
+      "file": "ch-captcha-1.json",
+      "sha256": "d37aff5f0433884930f1cf772fdb38fa520e37790b88f83ff747dd9e5311311c",
+      "group": "challenge",
+      "challenge": "interactive_captcha",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-captcha-2",
+      "file": "ch-captcha-2.json",
+      "sha256": "b914e3f84d3af7a22da051c7db2bf556b7bda8b51af250c23bf58d58131bd9a7",
+      "group": "challenge",
+      "challenge": "interactive_captcha",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-captcha-3",
+      "file": "ch-captcha-3.json",
+      "sha256": "89070edd36f0a002ff92eb64cf3eb59ceb6adba5c85137cc92abf60f66b5800a",
+      "group": "challenge",
+      "challenge": "interactive_captcha",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-captcha-4",
+      "file": "ch-captcha-4.json",
+      "sha256": "fedf857690034ab4e79fe421ca26bdbd3ec107b8382b50991b111b31bb48d29b",
+      "group": "challenge",
+      "challenge": "interactive_captcha",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-captcha-5",
+      "file": "ch-captcha-5.json",
+      "sha256": "886743599150ae5ca7fd3965ddd1a13a599798ad5a5abac8fda7a3fedd9bb6dc",
+      "group": "challenge",
+      "challenge": "interactive_captcha",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-block-1",
+      "file": "ch-block-1.json",
+      "sha256": "a540c41536b779204209358a4784400e6732dba373e396bcd6c156faf0e29159",
+      "group": "challenge",
+      "challenge": "block_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-block-2",
+      "file": "ch-block-2.json",
+      "sha256": "7872868428554709259a704c4df13f9e52074c38c2abc5e9b6728977c0a387ea",
+      "group": "challenge",
+      "challenge": "block_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-block-3",
+      "file": "ch-block-3.json",
+      "sha256": "0db0b26840c977866d7dc7a836a12805263d03eab628c6eab3b71d102252d91a",
+      "group": "challenge",
+      "challenge": "block_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-block-4",
+      "file": "ch-block-4.json",
+      "sha256": "94d743b7d14825fa8c7da8b9cec70afb95fec7aee82a141915dbfea2f084ea33",
+      "group": "challenge",
+      "challenge": "block_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-block-5",
+      "file": "ch-block-5.json",
+      "sha256": "85238e5c2377922ad66c9a4c2cebd6b45dadef9142f9063fe1f9f3ef2f426a74",
+      "group": "challenge",
+      "challenge": "block_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-rate-1",
+      "file": "ch-rate-1.json",
+      "sha256": "86a6f85dbce41f42e6ddac93ad7c58ca713d3434e140f7508c9b2176fa5f9d3d",
+      "group": "challenge",
+      "challenge": "rate_limit_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-rate-2",
+      "file": "ch-rate-2.json",
+      "sha256": "49ac78ccecc59a1676ce4c7c8a05cb617716793f9bf99a0fb3107e555c8ffb7f",
+      "group": "challenge",
+      "challenge": "rate_limit_page",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-rate-3",
+      "file": "ch-rate-3.json",
+      "sha256": "d2a4b53c0977a4b74f9aa175e88fe04bbdb0ff910e8a17194c12ac91f83238cc",
+      "group": "challenge",
+      "challenge": "rate_limit_page",
+      "provider": "none"
+    },
+    {
+      "id": "ch-rate-4",
+      "file": "ch-rate-4.json",
+      "sha256": "acc7cb606c58b42d2a5195a909b11f6e54ebca34ee2750c1900b214e93c62311",
+      "group": "challenge",
+      "challenge": "rate_limit_page",
+      "provider": "none"
+    },
+    {
+      "id": "ch-rate-5",
+      "file": "ch-rate-5.json",
+      "sha256": "b08c44fae0b6d4face4ba4e0f533751a99be02ea5310bd144b310f76e5a7c27f",
+      "group": "challenge",
+      "challenge": "rate_limit_page",
+      "provider": "none"
+    },
+    {
+      "id": "ch-none-1",
+      "file": "ch-none-1.json",
+      "sha256": "047c3ad1ef99dfbb7cffeba8138e00f1a1aa9d3115aa67b945752c3d39790caa",
+      "group": "challenge",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-none-2",
+      "file": "ch-none-2.json",
+      "sha256": "6218ab6de292040b17fcd297c0c28267fb39e024bd72fe4fd0f659f17d6b28fa",
+      "group": "challenge",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-none-3",
+      "file": "ch-none-3.json",
+      "sha256": "75ed99c0ba168320368c1aa06c1ac0d4c985aefda2d1792512bdcee49aa124f3",
+      "group": "challenge",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-none-4",
+      "file": "ch-none-4.json",
+      "sha256": "06c6d3139aacb1b9a7076b0e9c0d943c2ad9c1d26616e2d94c992573218eacb9",
+      "group": "challenge",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "ch-none-5",
+      "file": "ch-none-5.json",
+      "sha256": "1cb33edef7b05c308e68064408f6fcf0dbf8b4a13ce0a8a4b327ba4205d91456",
+      "group": "challenge",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-cloudflare-1",
+      "file": "pv-cloudflare-1.json",
+      "sha256": "c54e8e27118e6306bad768ddee7d500e0360dc7c713a33626edd2d2cdf9ca8f0",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-cloudflare-2",
+      "file": "pv-cloudflare-2.json",
+      "sha256": "81cf04c075cdda244165f6aa7ed898c5880a43202173651c18c9b9874b980447",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-cloudflare-3",
+      "file": "pv-cloudflare-3.json",
+      "sha256": "2fa64f6704c4230615912c4d26e758264911a350a50fddbb7eb061b46c679751",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-cloudflare-4",
+      "file": "pv-cloudflare-4.json",
+      "sha256": "42e78b36d35cf47f14a55c5c8f65cc711bffa35e01f82df18948f7fa918ed6a8",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-cloudflare-5",
+      "file": "pv-cloudflare-5.json",
+      "sha256": "81b44872e053080f1e2663f991eec85764310d0addaa61c78d345da2ed5e830d",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "cloudflare"
+    },
+    {
+      "id": "pv-akamai-1",
+      "file": "pv-akamai-1.json",
+      "sha256": "718f83c231cffc8f9b50fa876990c1af3a41e9435bcbf4d6b1d3cfe947ae0d05",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "akamai"
+    },
+    {
+      "id": "pv-akamai-2",
+      "file": "pv-akamai-2.json",
+      "sha256": "0665826cfbe46ab59f60ff6d3df1d04c5b2d6c3f647e0edeafb573879585c890",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "akamai"
+    },
+    {
+      "id": "pv-akamai-3",
+      "file": "pv-akamai-3.json",
+      "sha256": "081decf104635070548e6492dd4deaf1cafdb8db9b333f6898e36d1387547c9f",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "akamai"
+    },
+    {
+      "id": "pv-akamai-4",
+      "file": "pv-akamai-4.json",
+      "sha256": "3102e2a586ee65af6d0aa04998f53892392c83ab34c42e5362fe31e779d90e9b",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "akamai"
+    },
+    {
+      "id": "pv-akamai-5",
+      "file": "pv-akamai-5.json",
+      "sha256": "7a9090537556ce6eabe8167807c56da4d27aab59ad3d3ecf1959c32918efa308",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "akamai"
+    },
+    {
+      "id": "pv-fastly-1",
+      "file": "pv-fastly-1.json",
+      "sha256": "c166c110cc1b057a17aab7a55afecdd2fabf3068a3e725a06e02861117170eda",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "fastly"
+    },
+    {
+      "id": "pv-fastly-2",
+      "file": "pv-fastly-2.json",
+      "sha256": "28e30e6f061c52465aa30f60da60ab3be944e432fe24c445b5fb273a679b5101",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "fastly"
+    },
+    {
+      "id": "pv-fastly-3",
+      "file": "pv-fastly-3.json",
+      "sha256": "44804b14367b0c78557a1b198ddf84cfc2bedac28ba17aec2acf778b4fcbcef3",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "fastly"
+    },
+    {
+      "id": "pv-fastly-4",
+      "file": "pv-fastly-4.json",
+      "sha256": "e061c3622bf3df8f26721fed79ccabdac753d39d4ac5cccbb50dbb5e66d90dd8",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "fastly"
+    },
+    {
+      "id": "pv-fastly-5",
+      "file": "pv-fastly-5.json",
+      "sha256": "40500382b359ba30dfadfc952f8d2a535c9de49c6e260207848e51e49a065299",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "fastly"
+    },
+    {
+      "id": "pv-imperva-1",
+      "file": "pv-imperva-1.json",
+      "sha256": "7bdd126a4c7ff682ede373688754156e2571eb4378092ed706c32fb80d2b82f8",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "imperva"
+    },
+    {
+      "id": "pv-imperva-2",
+      "file": "pv-imperva-2.json",
+      "sha256": "dbdb86bf8d997182232d264473fa43d6646d6f44ef208512cba4302fc8ead947",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "imperva"
+    },
+    {
+      "id": "pv-imperva-3",
+      "file": "pv-imperva-3.json",
+      "sha256": "00395a4b106fd977fa03cf0e08fe8367f541d9b8fedba41d7764bf0a1be2c441",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "imperva"
+    },
+    {
+      "id": "pv-imperva-4",
+      "file": "pv-imperva-4.json",
+      "sha256": "9ab8de526dadf93b0d07dbff5c68a0b7d4c219383f11b96ed6528d6ac984ab87",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "imperva"
+    },
+    {
+      "id": "pv-imperva-5",
+      "file": "pv-imperva-5.json",
+      "sha256": "297607fa436745faebe7012b26a5fe01dd7cc59b59fd816b7afe5fb7f195c416",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "imperva"
+    },
+    {
+      "id": "pv-cloudfront-1",
+      "file": "pv-cloudfront-1.json",
+      "sha256": "369c723280b135950d91c099185398cc9e488aacd14e3f0d33b2e96286cdc281",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_cloudfront"
+    },
+    {
+      "id": "pv-cloudfront-2",
+      "file": "pv-cloudfront-2.json",
+      "sha256": "cc1e56c2a01cd85809310d813620be2d642429a49edad0762f873bae172d6841",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_cloudfront"
+    },
+    {
+      "id": "pv-cloudfront-3",
+      "file": "pv-cloudfront-3.json",
+      "sha256": "71fdb7ff4ae87a941af6619fa4273368e94eb7709da6b1486b01f82256e8491c",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_cloudfront"
+    },
+    {
+      "id": "pv-cloudfront-4",
+      "file": "pv-cloudfront-4.json",
+      "sha256": "061e73ed6143bc3e49203db2b6fe2b0c0203ba0f4b7aba42bc03241448261bae",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_cloudfront"
+    },
+    {
+      "id": "pv-cloudfront-5",
+      "file": "pv-cloudfront-5.json",
+      "sha256": "3dc5d4bfdb545390ca4f86210f9eac8ed16933207e92c6c9958c3569a3dac061",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_cloudfront"
+    },
+    {
+      "id": "pv-sucuri-1",
+      "file": "pv-sucuri-1.json",
+      "sha256": "e4d82e090b8e207dcce7a90cab9cecdae31d167ecd6413a2317abaa4519e31ae",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "sucuri"
+    },
+    {
+      "id": "pv-sucuri-2",
+      "file": "pv-sucuri-2.json",
+      "sha256": "257ad490832170ba07f1e86e59e11d5b44c727c7baa210dba089dc43bf49bae5",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "sucuri"
+    },
+    {
+      "id": "pv-sucuri-3",
+      "file": "pv-sucuri-3.json",
+      "sha256": "91279bad7c09ad470b73f838a9b1108b73521c3189282d3a35d5f8e58d9a6692",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "sucuri"
+    },
+    {
+      "id": "pv-sucuri-4",
+      "file": "pv-sucuri-4.json",
+      "sha256": "3a4fe00afb516c9549a774f5477162187834d915e7f2218e249095a93c491f78",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "sucuri"
+    },
+    {
+      "id": "pv-sucuri-5",
+      "file": "pv-sucuri-5.json",
+      "sha256": "a139b972c3d294a73f22cc5871a70e9da13ba102c0ada70eda24c61ee60ab0b7",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "sucuri"
+    },
+    {
+      "id": "pv-other-1",
+      "file": "pv-other-1.json",
+      "sha256": "d227405df8f55157b2832fd98efa576d9aa9f383c65564922fffd7acc0e2fc48",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "datadome"
+    },
+    {
+      "id": "pv-other-2",
+      "file": "pv-other-2.json",
+      "sha256": "cf5597f4ebb66109a89de10122435b9e3f0d4b94720ab7d26cfb5abdc8cb20e6",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "perimeterx"
+    },
+    {
+      "id": "pv-other-3",
+      "file": "pv-other-3.json",
+      "sha256": "1009ef8a5a2cc0b303b13d2a93570ad4080d9b86d50a02d37ad862f5276c8b21",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "aws_waf"
+    },
+    {
+      "id": "pv-other-4",
+      "file": "pv-other-4.json",
+      "sha256": "e78700372498958734d9e3bacf3b96fddccc50d990ab2763ceb5139c88054cdd",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "kasada"
+    },
+    {
+      "id": "pv-other-5",
+      "file": "pv-other-5.json",
+      "sha256": "c9c818f3afbf50356d56b4366210a302751f8d423b9d86935577a6b3d7545258",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "other"
+    },
+    {
+      "id": "pv-none-1",
+      "file": "pv-none-1.json",
+      "sha256": "d6d9aa63d2684234488941ff0f8d464aa6ac200df20261ad08f0d694474099e0",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "pv-none-2",
+      "file": "pv-none-2.json",
+      "sha256": "249be75a4fa844772c68482091a2956c89bc70142d2a926c26e34a297bf557e9",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "pv-none-3",
+      "file": "pv-none-3.json",
+      "sha256": "f12b34c1f81ea4394534771b3173ce7f8cdf0b585a762969b5699c953174a42b",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "pv-none-4",
+      "file": "pv-none-4.json",
+      "sha256": "d9dd2f404ea45d2fb2684459719d0d0c834d4a815ebac75c5a27eeb3fc6f9191",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "pv-none-5",
+      "file": "pv-none-5.json",
+      "sha256": "0e820bb9d9e0afcc3284ab35103e4f58a4caaa18f9f54c504b71c54550c6eb7f",
+      "group": "provider",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-1",
+      "file": "neg-1.json",
+      "sha256": "694e705d36a7a82f05b53458fa86c39744b3e0efd70909b2975e5056089f2b75",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-2",
+      "file": "neg-2.json",
+      "sha256": "9131744f9ac7b3614a5e4cc493fa769ab8fe1a71bb1974b54eca63d73145be4e",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-3",
+      "file": "neg-3.json",
+      "sha256": "0b52e0fec65bb1eb1362f553d8f7ab14967b5bd74d99bbe0f3a7f1526d339187",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-4",
+      "file": "neg-4.json",
+      "sha256": "9e3cbac518cd2ef8904da9ffa0b5e15cc4a6d5c23d154c658ada2a9be8d13c3c",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-5",
+      "file": "neg-5.json",
+      "sha256": "f97fd7b82b36e4ec1d3301c1f54d2777d6dae8cb5f9496c7d17b93c00126b777",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-6",
+      "file": "neg-6.json",
+      "sha256": "a263508904313375a9d33297b11f55e74f3c08a85f0c512554f084f0f5234d89",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-7",
+      "file": "neg-7.json",
+      "sha256": "97a2f095e375eae2529fc4538c75be9e144fc592ea22e799705c5734ae0647f3",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-8",
+      "file": "neg-8.json",
+      "sha256": "eb5218421529fc22535bd6e8adaf03b635199ca5bc62a2aad6105a262335dc6e",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-9",
+      "file": "neg-9.json",
+      "sha256": "1c99267ada1504f403416d44a944cdaf2cf20bb99972885ebefb6950b24cd595",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    },
+    {
+      "id": "neg-10",
+      "file": "neg-10.json",
+      "sha256": "45de02450fc67bf862222da359fe252c4b9613a3f198cab4d23e55bdb7cc592e",
+      "group": "negative",
+      "challenge": "none",
+      "provider": "none"
+    }
+  ]
+}

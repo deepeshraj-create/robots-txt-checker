@@ -1,0 +1,16 @@
+{
+  "basis": "no provider",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "no identifying headers",
+  "group": "provider",
+  "headers": [
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-none-5",
+  "provider": "none",
+  "status": 200
+}

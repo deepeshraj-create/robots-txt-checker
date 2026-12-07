@@ -1,0 +1,24 @@
+{
+  "basis": "HTTP 429 (RFC 6585) and Cloudflare error 1015",
+  "body": "<!DOCTYPE html><html><head><title>429 Too Many Requests</title></head><body><h1>Too Many Requests</h1></body></html>",
+  "challenge": "rate_limit_page",
+  "description": "429 HTML page with Retry-After, nginx",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "retry-after",
+      "120"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-rate-4",
+  "provider": "none",
+  "status": 429
+}

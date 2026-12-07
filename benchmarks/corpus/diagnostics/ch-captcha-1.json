@@ -1,0 +1,28 @@
+{
+  "basis": "Interactive CAPTCHA: hCaptcha (h-captcha) or reCAPTCHA (g-recaptcha) widget",
+  "body": "<!DOCTYPE html><html><head><title>Attention Required!</title></head><body><script src=\"https://hcaptcha.com/1/api.js\" async defer></script><form><div class=\"h-captcha\" data-sitekey=\"00000000-0000-0000-0000-000000000000\"></div></form></body></html>",
+  "challenge": "interactive_captcha",
+  "description": "hCaptcha, header and body, 403",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "cf-ray",
+      "8f00000000000000-SYN"
+    ],
+    [
+      "cf-mitigated",
+      "challenge"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-captcha-1",
+  "provider": "cloudflare",
+  "status": 403
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Sucuri cache header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-sucuri-cache",
+  "group": "provider",
+  "headers": [
+    [
+      "x-sucuri-cache",
+      "HIT"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-sucuri-2",
+  "provider": "sucuri",
+  "status": 200
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Cloudflare Bot Management cookie",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "__cf_bm cookie only",
+  "group": "provider",
+  "headers": [
+    [
+      "set-cookie",
+      "__cf_bm=synthetic; path=/; HttpOnly; Secure"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudflare-4",
+  "provider": "cloudflare",
+  "status": 200
+}

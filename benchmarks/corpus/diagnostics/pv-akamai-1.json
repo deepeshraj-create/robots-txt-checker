@@ -1,0 +1,20 @@
+{
+  "basis": "Akamai edge server token",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: AkamaiGHost",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "AkamaiGHost"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-akamai-1",
+  "provider": "akamai",
+  "status": 200
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Imperva x-cdn",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-cdn: Imperva",
+  "group": "provider",
+  "headers": [
+    [
+      "x-cdn",
+      "Imperva"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-imperva-2",
+  "provider": "imperva",
+  "status": 200
+}

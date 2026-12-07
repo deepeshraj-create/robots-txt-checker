@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1>Not Found</h1></body></html>",
+  "challenge": "none",
+  "description": "404 page",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "neg-5",
+  "provider": "none",
+  "status": 404
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Fastly server token",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: Fastly",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "Fastly"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-fastly-4",
+  "provider": "fastly",
+  "status": 200
+}

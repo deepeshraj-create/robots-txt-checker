@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "<!DOCTYPE html><html><head><title>Maintenance</title></head><body><p>We are down for scheduled maintenance.</p></body></html>",
+  "challenge": "none",
+  "description": "503 maintenance page",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "Apache"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "neg-3",
+  "provider": "none",
+  "status": 503
+}

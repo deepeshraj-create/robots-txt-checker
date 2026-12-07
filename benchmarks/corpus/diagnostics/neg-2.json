@@ -1,0 +1,24 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "Unauthorized\n",
+  "challenge": "none",
+  "description": "401 with WWW-Authenticate",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "www-authenticate",
+      "Basic realm=\"staff\""
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "neg-2",
+  "provider": "none",
+  "status": 401
+}

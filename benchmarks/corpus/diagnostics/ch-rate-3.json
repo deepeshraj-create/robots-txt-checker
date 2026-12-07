@@ -1,0 +1,20 @@
+{
+  "basis": "HTTP 429 (RFC 6585) and Cloudflare error 1015",
+  "body": "",
+  "challenge": "rate_limit_page",
+  "description": "bare 429, nginx, no Retry-After",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "ch-rate-3",
+  "provider": "none",
+  "status": 429
+}

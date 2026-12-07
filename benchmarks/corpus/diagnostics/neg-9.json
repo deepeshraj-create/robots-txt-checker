@@ -1,0 +1,20 @@
+{
+  "basis": "an ordinary response with no challenge and no provider",
+  "body": "Bad Request\n",
+  "challenge": "none",
+  "description": "400 Bad Request",
+  "group": "negative",
+  "headers": [
+    [
+      "server",
+      "nginx"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "neg-9",
+  "provider": "none",
+  "status": 400
+}

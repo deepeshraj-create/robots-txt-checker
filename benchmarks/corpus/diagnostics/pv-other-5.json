@@ -1,0 +1,20 @@
+{
+  "basis": "a product outside the table (DDoS-Guard)",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: ddos-guard",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "ddos-guard"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-other-5",
+  "provider": "other",
+  "status": 200
+}

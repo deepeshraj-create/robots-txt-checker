@@ -1,0 +1,20 @@
+{
+  "basis": "DataDome header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-datadome header",
+  "group": "provider",
+  "headers": [
+    [
+      "x-datadome",
+      "protected"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-other-1",
+  "provider": "datadome",
+  "status": 200
+}

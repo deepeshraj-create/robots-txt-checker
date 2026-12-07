@@ -1,0 +1,24 @@
+{
+  "basis": "self-hosted Varnish also sets x-served-by",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "plain Varnish: via and x-served-by",
+  "group": "provider",
+  "headers": [
+    [
+      "via",
+      "1.1 varnish (Varnish/7.4)"
+    ],
+    [
+      "x-served-by",
+      "varnish-01"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-none-3",
+  "provider": "none",
+  "status": 200
+}

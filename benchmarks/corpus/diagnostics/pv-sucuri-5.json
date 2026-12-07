@@ -1,0 +1,20 @@
+{
+  "basis": "Sucuri block header (documented, not in our table)",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-sucuri-block only",
+  "group": "provider",
+  "headers": [
+    [
+      "x-sucuri-block",
+      "BNP000"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-sucuri-5",
+  "provider": "sucuri",
+  "status": 200
+}

@@ -1,0 +1,20 @@
+{
+  "basis": "Cloudflare server header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "server: cloudflare only",
+  "group": "provider",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudflare-2",
+  "provider": "cloudflare",
+  "status": 200
+}

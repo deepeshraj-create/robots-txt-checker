@@ -1,0 +1,20 @@
+{
+  "basis": "Fastly Image Optimizer header",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "fastly-io-info header",
+  "group": "provider",
+  "headers": [
+    [
+      "fastly-io-info",
+      "ifsz=1 idim=1x1"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-fastly-2",
+  "provider": "fastly",
+  "status": 200
+}

@@ -153,6 +153,10 @@ P3–P6 and P8.** Report: `docs/reports/SECURITY_SUMMARY.md`; pip-audit (A10, on
 
 ## P4. Cloudflare and provider validation (fixture; test only)
 
+**Status (2026-12-07): implemented and committed under the user's continuous authorisation of
+P3–P6 and P8.** Report: `docs/reports/CLOUDFLARE_VALIDATION.md`; 8/8 hard checks pass; 14
+misclassifications listed as findings, none fixed; live section NOT EXECUTED.
+
 | | |
 |---|---|
 | Objective | The §11.2 confusion matrix |

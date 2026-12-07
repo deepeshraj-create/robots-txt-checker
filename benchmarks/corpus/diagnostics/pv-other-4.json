@@ -1,0 +1,20 @@
+{
+  "basis": "Kasada header family",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-kpsdk-ct header",
+  "group": "provider",
+  "headers": [
+    [
+      "x-kpsdk-ct",
+      "synthetic"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-other-4",
+  "provider": "kasada",
+  "status": 200
+}

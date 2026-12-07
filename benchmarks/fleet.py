@@ -38,12 +38,14 @@ import threading
 import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from http import HTTPStatus
 from pathlib import Path
 from typing import Final, Literal
 
 __all__ = [
     "FIRST_ADDRESS",
     "MODES",
+    "CannedResponse",
     "Endpoint",
     "EndpointSpec",
     "Fleet",
@@ -74,6 +76,8 @@ type Mode = Literal[
     "redirect",
     "redirect_private",
     "redirect_metadata",
+    "canned",
+    "drop",
 ]
 
 MODES: Final[tuple[Mode, ...]] = (
@@ -85,6 +89,8 @@ MODES: Final[tuple[Mode, ...]] = (
     "redirect",
     "redirect_private",
     "redirect_metadata",
+    "canned",
+    "drop",
 )
 
 PRIVATE_REDIRECT_TARGET: Final = "http://127.0.0.1:9/robots.txt"
@@ -132,6 +138,20 @@ def robots_body(size: int, *, seed: int = 0) -> bytes:
 
 
 @dataclass(frozen=True, slots=True)
+class CannedResponse:
+    """A fixed answer for ``canned`` mode: a synthetic diagnostics sample (Stage 10 P4).
+
+    Served only for ``GET``/``HEAD /robots.txt``, like every other mode;
+    anything else is still a logged 404. Headers are written as given, after
+    ``Content-Length`` and ``Connection: close``, which the fleet sets itself.
+    """
+
+    status: int
+    headers: tuple[tuple[str, str], ...] = ()
+    body: bytes = b""
+
+
+@dataclass(frozen=True, slots=True)
 class EndpointSpec:
     """What one fleet member serves, before it is bound."""
 
@@ -140,6 +160,8 @@ class EndpointSpec:
     """Body size for ``valid`` (bytes)."""
     redirect_to: int | None = None
     """For ``redirect``: the index of the fleet member to redirect to."""
+    canned: CannedResponse | None = None
+    """For ``canned``: the response to serve."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -286,9 +308,31 @@ _REASONS: Final = {
 }
 
 
+def _reason(status: int) -> str:
+    try:
+        return _REASONS.get(status) or HTTPStatus(status).phrase
+    except ValueError:
+        return "Unknown"
+
+
+def _canned(response: CannedResponse, *, head: bool) -> bytes:
+    body = b"" if head else response.body
+    lines = [
+        f"HTTP/1.1 {response.status} {_reason(response.status)}",
+        f"Content-Length: {len(body)}",
+        "Connection: close",
+    ]
+    for name, value in response.headers:
+        if name.lower() in ("content-length", "connection") or "\r" in value or "\n" in value:
+            msg = f"a canned response may not set {name!r} or a multi-line value"
+            raise ValueError(msg)
+        lines.append(f"{name}: {value}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + body
+
+
 def _response(status: int, body: bytes, *, location: str | None = None) -> bytes:
     headers = [
-        f"HTTP/1.1 {status} {_REASONS[status]}",
+        f"HTTP/1.1 {status} {_reason(status)}",
         "Content-Type: text/plain; charset=utf-8",
         f"Content-Length: {len(body)}",
         "Connection: close",
@@ -467,6 +511,16 @@ class Fleet:
             return _response(403, b"Forbidden\n")
         if mode == "server_error":
             return _response(500, b"Internal Server Error\n")
+        if mode == "drop":
+            # The request is read and logged, then the connection is closed with
+            # no answer at all: a no-answer case the ladder may escalate past
+            # (P4's positive control, so "no escalation after a refusal" cannot
+            # pass merely because nothing ever escalates).
+            return b""
+        if mode == "canned":
+            if member.spec.canned is None:
+                return _response(500, b"canned member without a response\n")
+            return _canned(member.spec.canned, head=method == "HEAD")
         return _response(302, body, location=member.location)
 
 

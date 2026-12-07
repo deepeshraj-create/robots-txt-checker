@@ -1,0 +1,24 @@
+{
+  "basis": "Cloudflare JS challenge page: cType 'non-interactive', jsch script",
+  "body": "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><noscript>Enable JavaScript and cookies to continue</noscript><script>window._cf_chl_opt={cType: 'non-interactive',cRay: '8f00000000000000'};</script><script src=\"/cdn-cgi/challenge-platform/h/b/orchestrate/jsch/v1\"></script></body></html>",
+  "challenge": "js_challenge",
+  "description": "body only, 503",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "cf-ray",
+      "8f00000000000000-SYN"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-js-3",
+  "provider": "cloudflare",
+  "status": 503
+}

@@ -1,0 +1,24 @@
+{
+  "basis": "CloudFront headers",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-amz-cf-id and x-amz-cf-pop",
+  "group": "provider",
+  "headers": [
+    [
+      "x-amz-cf-id",
+      "SYNTHETIC1=="
+    ],
+    [
+      "x-amz-cf-pop",
+      "SYN50-C2"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudfront-5",
+  "provider": "aws_cloudfront",
+  "status": 200
+}

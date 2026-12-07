@@ -1,0 +1,28 @@
+{
+  "basis": "Cloudflare managed challenge page: cType 'managed', challenge-platform script",
+  "body": "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><noscript>Enable JavaScript and cookies to continue</noscript><script>window._cf_chl_opt={cType: 'managed',cRay: '8f00000000000000'};</script><script src=\"/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1\"></script></body></html>",
+  "challenge": "managed_challenge",
+  "description": "header and body, 503",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "cf-ray",
+      "8f00000000000000-SYN"
+    ],
+    [
+      "cf-mitigated",
+      "challenge"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-managed-2",
+  "provider": "cloudflare",
+  "status": 503
+}

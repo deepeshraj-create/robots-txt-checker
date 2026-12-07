@@ -1,0 +1,20 @@
+{
+  "basis": "CloudFront request id",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-amz-cf-id",
+  "group": "provider",
+  "headers": [
+    [
+      "x-amz-cf-id",
+      "SYNTHETIC0000000000000000000000000000000000000000000000=="
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-cloudfront-1",
+  "provider": "aws_cloudfront",
+  "status": 200
+}

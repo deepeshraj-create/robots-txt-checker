@@ -1,0 +1,20 @@
+{
+  "basis": "Akamai Bot Manager cookie",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "_abck cookie",
+  "group": "provider",
+  "headers": [
+    [
+      "set-cookie",
+      "_abck=synthetic; path=/; Secure"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-akamai-4",
+  "provider": "akamai",
+  "status": 200
+}

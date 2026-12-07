@@ -1,0 +1,20 @@
+{
+  "basis": "Fastly request id header (documented, not in our table)",
+  "body": "User-agent: *\nDisallow: /admin/\n",
+  "challenge": "none",
+  "description": "x-fastly-request-id only",
+  "group": "provider",
+  "headers": [
+    [
+      "x-fastly-request-id",
+      "0000000000000000000000000000000000000000"
+    ],
+    [
+      "content-type",
+      "text/plain; charset=utf-8"
+    ]
+  ],
+  "id": "pv-fastly-5",
+  "provider": "fastly",
+  "status": 200
+}

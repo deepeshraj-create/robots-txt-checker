@@ -1,0 +1,24 @@
+{
+  "basis": "an ordinary answer from behind Cloudflare",
+  "body": "<!DOCTYPE html><html><head><title>404 Not Found</title></head><body><h1>Not Found</h1></body></html>",
+  "challenge": "none",
+  "description": "404 page served by Cloudflare",
+  "group": "challenge",
+  "headers": [
+    [
+      "server",
+      "cloudflare"
+    ],
+    [
+      "cf-ray",
+      "8f00000000000000-SYN"
+    ],
+    [
+      "content-type",
+      "text/html; charset=UTF-8"
+    ]
+  ],
+  "id": "ch-none-3",
+  "provider": "cloudflare",
+  "status": 404
+}

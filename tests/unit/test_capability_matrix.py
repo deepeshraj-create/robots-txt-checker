@@ -32,18 +32,14 @@ TESTS = Path(__file__).resolve().parents[1]
 CAPABILITY_ID = re.compile(r"\bCF-(\d{2})\b")
 DEFECT_ID = re.compile(r"\bR-(\d{2})\b")
 
-NOT_YET: Final[dict[str, str]] = {
-    "R-10": (
-        "Stage 10: the adapter benchmark must not assume a browser is better. LIMITATIONS 2.3 "
-        "carries the honest Camoufox entry already."
-    ),
-}
+NOT_YET: Final[dict[str, str]] = {}
 """Ids with no test yet, each with the reason.
 
-Emptied at Gate 6 except R-10, which is a property of the Stage 10 adapter
-benchmark and cannot be tested before that benchmark exists; the Gate 6 report
-names it. An entry here is a statement that the capability is not covered, not
-a way to make this file pass.
+Emptied at Gate 6 except R-10, which was a property of the Stage 10 adapter
+benchmark; it left in Stage 10 (issue 44) once
+``tests/benchmarks/test_adapter_benchmark.py`` tested that the benchmark's
+verdict never assumes a browser is better. An entry here is a statement that
+the capability is not covered, not a way to make this file pass.
 """
 
 SKIP_DIRS: Final = frozenset({"__pycache__", "fixtures"})

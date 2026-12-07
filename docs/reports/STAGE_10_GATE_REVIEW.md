@@ -4,11 +4,14 @@ Date: 2026-12-07. Branch `master`, reviewed on HEAD `ed369b1` (P6). Every criter
 readiness report §9 list (`docs/STAGE_10_READINESS_REPORT.md`), judged under the A9 thresholds
 (§13.2). Fixture and offline only; no live site or archive was contacted.
 
+**Updated 2026-12-08** (see the addendum at the end): issue 44 resolved in `b296b77`; criterion 7
+is now MET. The verdict is unchanged.
+
 ## Verdict: **BLOCKED — not passed**
 
 The Stage 10 gate is **not passed**. Under A9 T3, a §8 target that is NOT MET leaves the gate
 unpassed on that criterion "until the user decides: accept it as a limitation, or approve separate
-work". Three things wait on a user decision:
+work". Two things wait on a user decision:
 
 1. **T1 (time) NOT MET**: queued path, Mix A, 307.7 s in one of three runs (287.7 s and 291.5 s in
    the others).
@@ -16,10 +19,10 @@ work". Three things wait on a user decision:
    six runs. The queued path stays at 196,579,328 to 209,276,928 bytes. A9's T2 says "in each run"
    and, unlike T1, does not limit itself to the queued path; this review reads it over both paths.
    If the user reads T2 as the queued path only (like T1), T2 is MET on the same figures.
-3. **Criterion 7 (full suite passes) NOT MET**: one failing test,
-   `tests/unit/test_capability_matrix.py::test_nothing_on_the_not_yet_list_is_actually_covered`
-   (R-10 covered but still listed as not yet). The fix, removing R-10 from `NOT_YET`, needs the
-   user's approval (O10). Issue 44.
+
+Resolved since the review: **criterion 7** was a third blocker at the review (one failing test,
+`tests/unit/test_capability_matrix.py::test_nothing_on_the_not_yet_list_is_actually_covered`,
+issue 44). The user approved the fix; it is committed as `b296b77` and the full suite passes.
 
 No mandatory criterion was failed by a safety control: no-crawl, SSRF, escalation and confirmation
 checks all pass.
@@ -36,7 +39,8 @@ checks all pass.
 | P5 | Committed | `6e39b46` (`b9ba1c6`) |
 | P6 | Committed | `ed369b1` (`6e39b46`) |
 | P7a, P7b, P7c | **NOT EXECUTED** (not authorised): no live site, no live archive | — |
-| P8 | This review; committed with it | — |
+| P8 | This review | `c4fdf1f` (`ed369b1`) |
+| Issue 44 fix | Test only, approved 2026-12-08 | `b296b77` (`c4fdf1f`) |
 
 ## Criteria (readiness report §9)
 
@@ -48,7 +52,7 @@ checks all pass.
 | 4 | No-crawl report: zero bait, sitemap and subresource hits | **MET** | 11/11 checks; the only non-`/robots.txt` requests are the listed harness self-check (urllib), verified against the published request log |
 | 5 | Performance report against the §8 targets | **Report MET; targets NOT MET** | T1 NOT MET, T2 NOT MET, T6 pass (see above; issue 43) |
 | 6 | Security summary: SSRF, pip-audit, bandit, upload tests, accepted risks; clean or exceptions documented | **MET** | 7/7 checks, re-run in P8: 662 security test cases passed; bandit `src` 0 results; bandit `benchmarks` findings all documented; pip-audit 133 packages, 0 vulnerabilities (the one A10 online run, P3) |
-| 7 | Full test suite, no-crawl suite, type checks, lint, import contracts and security checks pass | **NOT MET** | 1 failed, 3,525 passed (issue 44); everything else passes (table below) |
+| 7 | Full test suite, no-crawl suite, type checks, lint, import contracts and security checks pass | **MET** (2026-12-08) | Full suite 3,526 passed, 0 failed, 3 skipped after `b296b77`; at the review 1 failed, 3,525 passed (issue 44, resolved); everything else passes (table below) |
 | 8 | No fabricated figures; mock results labelled; live labelled and dated | **MET** | Every report is "Result class: fixture"; no live row exists; the P6 T2 scope correction and re-derivation are disclosed in the report |
 | 9 | All ten §12 commands in `tasks.ps1` and the `Makefile`; `Makefile` UNVERIFIED | **MET (Makefile UNVERIFIED)** | `tests/benchmarks/test_task_parity.py` passes; `make` is not installed on this host |
 | 10 | No escalation after `challenge_detected`, `access_denied` or `rate_limited` in any benchmark run | **MET** | Cloudflare: 28 stopped samples, 0 attempts after a stop; positive control escalated only past `connection_failure`. P5 and P6 run single adapters (no ladder) |
@@ -68,7 +72,7 @@ A9 thresholds: T1 NOT MET; T2 NOT MET; T3 applied; T4, T5, T7 reported only; T6 
 | `lint-imports` | 4 kept, 0 broken |
 | `scripts/export_openapi.py --check` | up to date |
 | `alembic upgrade head` (scratch SQLite) | 3 migrations to `65f9f365e9b2` |
-| `pytest --cov --cov-fail-under=85` | **1 failed**, 3,525 passed, 3 skipped; coverage 94.42% |
+| `pytest --cov --cov-fail-under=85` | **1 failed**, 3,525 passed, 3 skipped; coverage 94.42%. Re-run 2026-12-08 after `b296b77`: 3,526 passed, 0 failed, 3 skipped; coverage 94.39% |
 | `coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
 | `pytest -m nocrawl` | 623 passed, 2 skipped |
 | `pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox) |
@@ -108,7 +112,7 @@ A9 thresholds: T1 NOT MET; T2 NOT MET; T3 applied; T4, T5, T7 reported only; T6 
 | 41 sdist includes `.import_linter_cache/` | **OPEN**, not fixed |
 | 42 curl_cffi gzip `oversize` | OPEN; fix proposed, not applied (production code) |
 | 43 §8 targets not met | OPEN; profiling proposed, nothing changed (A12) |
-| 44 R-10 ledger test fails | OPEN; the `NOT_YET` change needs approval (O10) |
+| 44 R-10 ledger test fails | **RESOLVED** 2026-12-08 in `b296b77` (approved) |
 | 12, 21 CI never run | OPEN (no remote) |
 | 19 Camoufox does not launch | OPEN (external cause) |
 | 29 live archive | DEFERRED (P7 not authorised) |
@@ -121,7 +125,26 @@ The full register is `docs/PROGRESS.md` "Open issues".
 
 1. T1: accept as a limitation, or approve profiling and a fix (issue 43).
 2. T2: confirm its scope (both paths, NOT MET; or the queued path, MET), then as for T1.
-3. Issue 44: approve removing R-10 from `NOT_YET` (a test-only change), after which criterion 7
-   can be re-run.
+3. ~~Issue 44: approve removing R-10 from `NOT_YET` (a test-only change), after which criterion 7
+   can be re-run.~~ **Done 2026-12-08:** approved and committed as `b296b77`; criterion 7 MET.
 4. Issues 42 and 43: separate production approvals.
 5. P7a–P7c: still not authorised.
+
+## Addendum (2026-12-08)
+
+Issue 44 is **RESOLVED** by `b296b77` (parent `c4fdf1f`; one file,
+`tests/unit/test_capability_matrix.py`, test only). R-10 was removed from `NOT_YET` after its
+coverage was checked as genuine: AUDIT §8 asks for honest reporting and for an adapter benchmark
+that does not assume browsers are better; `tests/benchmarks/test_adapter_benchmark.py` tests the
+second, and a mutation check showed it (a `verdict` that assumes a browser is better, or judges
+one that never ran, fails those tests). The referenced-id set did not change (46 CF and 13 R ids).
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit/test_capability_matrix.py` | 52 passed |
+| `uv run pytest --cov --cov-fail-under=85` | 3,526 passed, 0 failed, 3 skipped; coverage 94.39% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+
+**Criterion 7 is MET.** The verdict stays **BLOCKED, not passed**: T1 NOT MET; T2 NOT MET under
+the currently applied reading of A9 (both paths); P7a–P7c NOT EXECUTED; Gates 6–8 formally
+unresolved; issues 6 and 41 OPEN; issues 42 and 43 unchanged.

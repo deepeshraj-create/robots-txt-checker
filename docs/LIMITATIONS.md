@@ -8,8 +8,8 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 10 P8 (gate review), 2026-12-07, on HEAD `ed369b1`. Before that:
-Stage 10 P6, committed as `ed369b1`; Stage 10 P5, committed as `6e39b46`; Stage 10 P4, committed as `b9ba1c6`; Stage 10 P3, committed as `a306a1e`; Stage 10 P2, committed as `77c56c1`; Stage 10 P1, committed as `6952380`. Before that: the Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user
+Last updated: 2026-12-08, issue 44 resolved (`b296b77`), on HEAD `b296b77`. Before that:
+Stage 10 P8 (gate review), committed as `c4fdf1f`; Stage 10 P6, committed as `ed369b1`; Stage 10 P5, committed as `6e39b46`; Stage 10 P4, committed as `b9ba1c6`; Stage 10 P3, committed as `a306a1e`; Stage 10 P2, committed as `77c56c1`; Stage 10 P1, committed as `6952380`. Before that: the Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user
 accepted Stage 9 with the limitations below.
 
 ---
@@ -735,6 +735,7 @@ by name).
   the report.
 - **One run per adapter, one host, Windows.** Latency on loopback says nothing about real
   networks. AUDIT R-10 stays in `NOT_YET` (changing the ledger test needs approval, O10).
+  *(2026-12-08: R-10 left `NOT_YET` in `b296b77`, approved; issue 44 resolved.)*
 - **Finding: curl_cffi reports a small gzipped robots.txt as `oversize`** (issue 42, open, not
   fixed).
 
@@ -761,10 +762,13 @@ by name).
 ### 2.36 The Stage 10 gate is not passed (P8, 2026-12-07)
 
 `docs/reports/STAGE_10_GATE_REVIEW.md`: **BLOCKED**, waiting on the user for T1 and T2 (§2.35,
-A9 T3) and for issue 44: the full suite has one failing test, the capability ledger's
-`test_nothing_on_the_not_yet_list_is_actually_covered` (R-10 is now named by the P5 adapter
-benchmark test but still listed in `NOT_YET`; the change needs approval, O10). Live validation
-(P7a–P7c) NOT EXECUTED. Gates 6–8 stay formally unresolved (O1).
+A9 T3; T2 NOT MET under the applied reading, both paths). Live validation (P7a–P7c) NOT
+EXECUTED. Gates 6–8 stay formally unresolved (O1).
+
+*History:* at the review (2026-12-07) issue 44 also blocked the gate: the full suite had one
+failing test, the capability ledger's `test_nothing_on_the_not_yet_list_is_actually_covered`.
+Resolved 2026-12-08 in `b296b77` (R-10 removed from `NOT_YET`, approved): 3,526 passed, 0
+failed, 3 skipped; coverage 94.39%, `domain/robots` 98%.
 
 ---
 

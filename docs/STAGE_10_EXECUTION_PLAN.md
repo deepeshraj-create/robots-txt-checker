@@ -227,7 +227,9 @@ None of P7 is authorised by approving the rest of this plan.
 **Status (2026-12-07): review written and committed; the gate is BLOCKED, not passed.**
 `docs/reports/STAGE_10_GATE_REVIEW.md`: the five §11 reports exist and pass their checks; T1 and
 T2 NOT MET (user decision, T3); the full suite has one failing ledger test (issue 44, approval
-O10); P7a–P7c NOT EXECUTED.
+O10); P7a–P7c NOT EXECUTED. **Update 2026-12-08:** issue 44 resolved in `b296b77` (approved);
+the full suite passes (3,526 passed, 0 failed, 3 skipped; coverage 94.39%, `domain/robots`
+98%), so criterion 7 is MET. The gate stays **BLOCKED, not passed**, on T1 and T2 alone.
 
 | | |
 |---|---|

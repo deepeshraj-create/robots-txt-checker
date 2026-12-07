@@ -13,7 +13,8 @@ source of truth for where the rebuild stands.
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
   phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed as `ed369b1`; P8 gate review committed (see
-  "Stage 10 P8"): **the Stage 10 gate is BLOCKED, not passed** (T1 and T2 NOT MET; issue 44).** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  "Stage 10 P8"): **the Stage 10 gate is BLOCKED, not passed** (T1 and T2 NOT MET). Issue 44
+  resolved 2026-12-08 in `b296b77`; the full suite passes.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -545,6 +546,16 @@ failure is issue 44. It came in with the P5 commit `6e39b46`, whose gates ran
 **Gate verdict: BLOCKED, not passed.** T1 NOT MET; T2 NOT MET (read over both paths; MET if the
 user limits it to the queued path, like T1); criterion 7 NOT MET (issue 44). P7a–P7c NOT
 EXECUTED. Issues 6 and 41 OPEN.
+
+**Addendum (2026-12-08): issue 44 resolved.** On the user's approval, R-10 was removed from
+`NOT_YET` in `tests/unit/test_capability_matrix.py`, committed as `b296b77` (one file, test only).
+Evidence: a mutation check (a `verdict` that assumes a browser is better, or judges one that
+never ran, fails the P5 tests); the referenced-id set unchanged (46 CF and 13 R ids);
+`uv run pytest --cov --cov-fail-under=85`: 3,526 passed, 0 failed, 3 skipped, coverage 94.39%;
+`domain/robots` 98%. **Criterion 7 is MET.** The gate stays **BLOCKED, not passed**: T1 NOT MET,
+T2 NOT MET under the applied reading of A9 (both paths), both waiting on the user (T3).
+P7a–P7c NOT EXECUTED; Gates 6–8 formally unresolved; issues 6 and 41 OPEN; issues 42 and 43
+unchanged.
 
 ---
 
@@ -2246,8 +2257,13 @@ and has no caller yet.
    done:** profile one queued Mix A run and one synchronous run (time per job: fetch, parse,
    analysis, SQLite writes; memory held across origins in `AnalyseRun`), then propose the
    specific change with a regression benchmark. Politeness stays as it is.
-44. **The capability ledger test fails on R-10** (found in Stage 10 P8, 2026-12-07; open, **not
-   fixed**: needs approval, O10). `tests/unit/test_capability_matrix.py::
+44. ~~**The capability ledger test fails on R-10**~~ **RESOLVED 2026-12-08 in `b296b77`** (the
+   user approved the proposed fix). Resolution evidence: a mutation check (a `verdict` that
+   assumes a browser is better, or judges one that never ran, fails the P5 tests); `uv run pytest
+   --cov --cov-fail-under=85`: 3,526 passed, 0 failed, 3 skipped, coverage 94.39%; `uv run
+   coverage report --include="*/domain/robots/*" --fail-under=95`: 98%. The original entry, kept:
+   *Found in Stage 10 P8, 2026-12-07; open, **not fixed**: needs approval, O10.*
+   `tests/unit/test_capability_matrix.py::
    test_nothing_on_the_not_yet_list_is_actually_covered` fails with "covered but still listed as
    not yet: ['R-10']": `tests/benchmarks/test_adapter_benchmark.py` (added in P5, `6e39b46`)
    names AUDIT R-10, and its tests assert the R-10 property (the verdict never calls a browser

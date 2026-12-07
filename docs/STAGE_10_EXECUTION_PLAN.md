@@ -224,6 +224,11 @@ None of P7 is authorised by approving the rest of this plan.
 
 ## P8. Stage 10 gate
 
+**Status (2026-12-07): review written and committed; the gate is BLOCKED, not passed.**
+`docs/reports/STAGE_10_GATE_REVIEW.md`: the five §11 reports exist and pass their checks; T1 and
+T2 NOT MET (user decision, T3); the full suite has one failing ledger test (issue 44, approval
+O10); P7a–P7c NOT EXECUTED.
+
 | | |
 |---|---|
 | Objective | The §9 row 10 gate and the §14 conditions that concern Stage 10 |

@@ -8,8 +8,8 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 10 P6 (performance), 2026-12-07, on HEAD `6e39b46`. Before that:
-Stage 10 P5, committed as `6e39b46`; Stage 10 P4, committed as `b9ba1c6`; Stage 10 P3, committed as `a306a1e`; Stage 10 P2, committed as `77c56c1`; Stage 10 P1, committed as `6952380`. Before that: the Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user
+Last updated: Stage 10 P8 (gate review), 2026-12-07, on HEAD `ed369b1`. Before that:
+Stage 10 P6, committed as `ed369b1`; Stage 10 P5, committed as `6e39b46`; Stage 10 P4, committed as `b9ba1c6`; Stage 10 P3, committed as `a306a1e`; Stage 10 P2, committed as `77c56c1`; Stage 10 P1, committed as `6952380`. Before that: the Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user
 accepted Stage 9 with the limitations below.
 
 ---
@@ -202,6 +202,11 @@ still no benchmark harness and no measured figure; Stage 10 owns them.
 measurement. Its smoke run proves the harness, not performance. **The §8 targets are still
 unmeasured.** P6 measures them with the approved datasets (`docs/STAGE_10_READINESS_REPORT.md`
 §13).
+
+**Stage 10 P6 (2026-12-07, `ed369b1`): measured, and NOT MET.** `python -m benchmarks
+performance` (fixture, 1,000 distinct loopback hosts): T1 queued Mix A 307.7, 287.7, 291.5 s;
+T2 the synchronous path 686,940,160–762,621,952 bytes. Details in §2.35 and
+`docs/reports/PERFORMANCE.md`. The entry stays: the targets are measured but not met.
 
 ### 2.9 One known flaky test
 
@@ -752,6 +757,14 @@ by name).
 - **Exports (T7, reported only)** of 1,000 origins: JSON 566,180,623 bytes in 119.2 s; CSV (zip)
   12,804,393 bytes in 119.2 s; XLSX 41,802,841 bytes in 219.1 s; TXT 345,653 bytes in 76.2 s.
 - SQLite only (PostgreSQL not measured); one Windows host; Linux memory UNVERIFIED.
+
+### 2.36 The Stage 10 gate is not passed (P8, 2026-12-07)
+
+`docs/reports/STAGE_10_GATE_REVIEW.md`: **BLOCKED**, waiting on the user for T1 and T2 (§2.35,
+A9 T3) and for issue 44: the full suite has one failing test, the capability ledger's
+`test_nothing_on_the_not_yet_list_is_actually_covered` (R-10 is now named by the P5 adapter
+benchmark test but still listed in `NOT_YET`; the change needs approval, O10). Live validation
+(P7a–P7c) NOT EXECUTED. Gates 6–8 stay formally unresolved (O1).
 
 ---
 

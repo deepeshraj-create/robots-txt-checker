@@ -12,7 +12,8 @@ source of truth for where the rebuild stands.
   P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
-  phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed (see "Stage 10 P6").** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed as `ed369b1`; P8 gate review committed (see
+  "Stage 10 P8"): **the Stage 10 gate is BLOCKED, not passed** (T1 and T2 NOT MET; issue 44).** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -516,6 +517,34 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P8 — gate review (2026-12-07)
+
+Part of the continuous execution authorised on 2026-12-07. Started on `ed369b1`. No production
+code, test, migration or dependency changed: documents only.
+
+**What was done:**
+- The full validation re-run (benchmark plan B6), one command per gate with its exit code:
+  `docs/reports/evidence/p8_gates.txt` (raw logs in `var/bench/p8-gates/`).
+- The five §11 reports checked against their raw evidence: the no-crawl request log (every
+  non-`/robots.txt` request is the listed harness self-check), the 85 Cloudflare rows, the 705
+  adapter rows (successes 140 / 120 / 70 as reported), the 12 performance runs and 4 exports
+  (files read back), pip-audit (133 packages, 0 vulnerabilities).
+- `docs/reports/STAGE_10_GATE_REVIEW.md`: every readiness-report §9 criterion with its evidence.
+
+**Results:** ruff, format (326 files), mypy --strict (272 files), lint-imports (4 kept), OpenAPI
+check, Alembic upgrade to head, `domain/robots` coverage 98%, nocrawl 623 passed / 2 skipped,
+nocrawl+browser 23 passed / 21 skipped, nocrawl+camoufox 21 skipped (launch error), benchmarks
+211 passed / 1 skipped, security summary 7/7, bandit `src` 0 — all pass.
+`pytest --cov --cov-fail-under=85`: **1 failed**, 3,525 passed, 3 skipped, coverage 94.42%. The
+failure is issue 44. It came in with the P5 commit `6e39b46`, whose gates ran
+`tests/benchmarks` only and not the full suite; that was a gap in the P5 verification.
+
+**Gate verdict: BLOCKED, not passed.** T1 NOT MET; T2 NOT MET (read over both paths; MET if the
+user limits it to the queued path, like T1); criterion 7 NOT MET (issue 44). P7a–P7c NOT
+EXECUTED. Issues 6 and 41 OPEN.
 
 ---
 
@@ -2217,6 +2246,15 @@ and has no caller yet.
    done:** profile one queued Mix A run and one synchronous run (time per job: fetch, parse,
    analysis, SQLite writes; memory held across origins in `AnalyseRun`), then propose the
    specific change with a regression benchmark. Politeness stays as it is.
+44. **The capability ledger test fails on R-10** (found in Stage 10 P8, 2026-12-07; open, **not
+   fixed**: needs approval, O10). `tests/unit/test_capability_matrix.py::
+   test_nothing_on_the_not_yet_list_is_actually_covered` fails with "covered but still listed as
+   not yet: ['R-10']": `tests/benchmarks/test_adapter_benchmark.py` (added in P5, `6e39b46`)
+   names AUDIT R-10, and its tests assert the R-10 property (the verdict never calls a browser
+   justified without measured value, and gives none for a browser that did not run), while
+   `NOT_YET` still lists R-10. The default suite has failed since `6e39b46`. **Proposed fix:**
+   remove the R-10 entry from `NOT_YET` (and the sentence about it in that file's docstring),
+   a test-only change; then re-run the full suite.
 
 ---
 

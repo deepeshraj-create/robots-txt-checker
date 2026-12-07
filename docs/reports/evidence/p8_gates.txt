@@ -1,0 +1,26 @@
+Stage 10 P8 / benchmark plan B6: full validation re-run, 2026-12-07 (UTC 16:00-16:25), on HEAD ed369b1
+(commit + the untracked docs/ISSUE_6_PROVIDER_RANGE_DESIGN.md only). Windows 11, Python 3.12.4.
+Raw logs: var/bench/p8-gates/ (git-ignored). Script: one command per gate, output and exit code kept.
+
+gate                command                                                                  exit  seconds  result
+ruff_check          uv run ruff check .                                                      0     0        All checks passed!
+ruff_format         uv run ruff format --check .                                             0     0        326 files already formatted
+mypy                uv run mypy --strict src tests scripts benchmarks                        0     1        no issues found in 272 source files
+lint_imports        uv run lint-imports                                                      0     1        Contracts: 4 kept, 0 broken.
+openapi_check       uv run python scripts/export_openapi.py --check                          0     4        docs\api\openapi.json is up to date.
+alembic_upgrade     ROBOTS_INTEL__DATABASE__URL=<scratch sqlite> uv run alembic upgrade head 0     2        initial schema -> history snapshots -> analysis projections (head 65f9f365e9b2)
+pytest_cov          uv run pytest --cov --cov-fail-under=85                                  1     605      1 failed, 3525 passed, 3 skipped, 92 deselected, 24 subtests passed; coverage 94.42% (85% reached)
+cov_domain_robots   uv run coverage report --include="*/domain/robots/*" --fail-under=95     0     1        98%
+nocrawl             uv run pytest -m nocrawl                                                 0     89       623 passed, 2 skipped, 2996 deselected
+nocrawl_browser     uv run pytest -m "nocrawl and browser"                                   0     67       23 passed, 21 skipped (Camoufox: spawn UNKNOWN, issue 19)
+nocrawl_camoufox    uv run pytest -m "nocrawl and camoufox" -rs                              0     28       21 skipped, each with the reason "camoufox will not launch here: Error: BrowserType.launch: spawn UNKNOWN"
+benchmarks_all      uv run pytest tests/benchmarks -m "slow or not slow"                     0     20       211 passed, 1 skipped (the non-Windows memory report)
+security_rerun      uv run python -m benchmarks security --evidence-dir <scratch>            0     77       all 7 checks pass; security test cases 662 passed, 0 failed; pip-audit read from the P3 evidence (A10: one online run), not re-run
+bandit_src          uv run bandit -q -r src -f json                                          0     2        0 results
+
+The one failure:
+FAILED tests/unit/test_capability_matrix.py::test_nothing_on_the_not_yet_list_is_actually_covered
+E       AssertionError: covered but still listed as not yet: ['R-10']
+Cause: tests/benchmarks/test_adapter_benchmark.py (added in P5, 6e39b46) names "AUDIT R-10" in its docstring,
+so the ledger counts R-10 as covered while NOT_YET still lists it. Removing R-10 from NOT_YET needs the
+user's approval (O10); not changed. PROGRESS issue 44.

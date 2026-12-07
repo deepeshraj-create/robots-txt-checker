@@ -4,9 +4,14 @@
 
 .DESCRIPTION
     Every command CI runs, runnable locally with the same arguments, so a red
-    build is reproducible without reading the workflow. There is no Makefile:
-    the host here is Windows, and a second copy of these commands in a second
-    syntax is a second thing to keep in step.
+    build is reproducible without reading the workflow.
+
+    The ten command names of the specification's section 12 (setup, lint,
+    typecheck, test, test-nocrawl, e2e, bench, run, migrate, package) are
+    exposed here and in the Makefile, which runs the same commands on a host
+    with make (Stage 10, approval A11 option (c)). The older names (install,
+    types, nocrawl, browser, serve) are kept. tests/benchmarks/test_task_parity.py
+    checks that the two files stay in step.
 
     Each task prints the command before running it, so the transcript of a
     session is itself the evidence of what was run.
@@ -49,11 +54,24 @@ function Show-Help {
     Write-Host @'
 Usage: ./tasks.ps1 <task> [extra args]
 
+The section 12 commands (the Makefile has the same ones):
+  setup         uv sync --all-extras (from the committed uv.lock)
+  lint          ruff check
+  typecheck     mypy --strict over src, scripts, tests, migrations and benchmarks
+  test          pytest (live/browser/camoufox deselected)
+  test-nocrawl  pytest -m nocrawl - the scope harness
+  e2e           pytest tests/e2e, the browser E2E included
+  bench         python -m benchmarks - the fixture-only benchmark harness
+  run           uvicorn, bound to 127.0.0.1, no reload
+  migrate       alembic upgrade head
+  package       uv build - wheel and sdist into dist/
+
+Also:
   install     uv sync --all-extras (from the committed uv.lock)
   lock        Re-resolve and update uv.lock
   lint        ruff check
   format      ruff format
-  types       mypy --strict
+  types       mypy --strict (the same as typecheck)
   imports     lint-imports (the four layering contracts)
   test        pytest (live/browser/camoufox deselected)
   nocrawl     pytest -m nocrawl - the scope harness
@@ -76,16 +94,25 @@ Usage: ./tasks.ps1 <task> [extra args]
 switch ($Task.ToLowerInvariant()) {
     'help' { Show-Help }
 
+    'setup' { Invoke-Step 'uv sync' { uv sync --all-extras } }
     'install' { Invoke-Step 'uv sync' { uv sync --all-extras } }
     'lock' { Invoke-Step 'uv lock' { uv lock } }
 
     'lint' { Invoke-Step 'ruff check' { uv run ruff check @Rest . } }
     'format' { Invoke-Step 'ruff format' { uv run ruff format @Rest . } }
-    'types' { Invoke-Step 'mypy --strict' { uv run mypy --strict src scripts tests migrations } }
+    'typecheck' { Invoke-Step 'mypy --strict' { uv run mypy --strict src scripts tests migrations benchmarks } }
+    'types' { Invoke-Step 'mypy --strict' { uv run mypy --strict src scripts tests migrations benchmarks } }
     'imports' { Invoke-Step 'lint-imports' { uv run lint-imports } }
 
     'test' { Invoke-Step 'pytest' { uv run pytest @Rest } }
+    'test-nocrawl' { Invoke-Step 'pytest -m nocrawl' { uv run pytest -m nocrawl -v @Rest } }
     'nocrawl' { Invoke-Step 'pytest -m nocrawl' { uv run pytest -m nocrawl -v @Rest } }
+    'e2e' {
+        # "browser or not browser" names the browser marker, so tests/conftest.py
+        # does not deselect the Chromium dashboard workflow.
+        Invoke-Step 'pytest tests/e2e' { uv run pytest tests/e2e -m 'browser or not browser' -v @Rest }
+    }
+    'bench' { Invoke-Step 'python -m benchmarks' { uv run python -m benchmarks @Rest } }
     'browser' {
         Invoke-Step 'pytest -m "nocrawl and browser"' { uv run pytest -m 'nocrawl and browser' -v @Rest }
         Invoke-Step 'pytest -m browser' { uv run pytest -m browser -v @Rest }
@@ -118,12 +145,20 @@ switch ($Task.ToLowerInvariant()) {
     }
 
     'smoke' { Invoke-Step 'smoke_check' { uv run python scripts/smoke_check.py @Rest } }
+    'run' {
+        Invoke-Step 'uvicorn' {
+            uv run uvicorn robots_intel.interfaces.api.app:create_app --factory `
+                --host 127.0.0.1 --port 8000 @Rest
+        }
+    }
     'serve' {
         Invoke-Step 'uvicorn' {
             uv run uvicorn robots_intel.interfaces.api.app:create_app --factory `
                 --host 127.0.0.1 --port 8000 --reload @Rest
         }
     }
+
+    'package' { Invoke-Step 'uv build' { uv build @Rest } }
 
     'audit' {
         Invoke-Step 'pip-audit' {
@@ -138,7 +173,7 @@ switch ($Task.ToLowerInvariant()) {
         # CI's order: the cheap checks first, so a failure surfaces fast.
         Invoke-Step 'ruff check' { uv run ruff check . }
         Invoke-Step 'ruff format --check' { uv run ruff format --check . }
-        Invoke-Step 'mypy --strict' { uv run mypy --strict src scripts tests migrations }
+        Invoke-Step 'mypy --strict' { uv run mypy --strict src scripts tests migrations benchmarks }
         Invoke-Step 'lint-imports' { uv run lint-imports }
         Invoke-Step 'export_openapi --check' { uv run python scripts/export_openapi.py --check }
         Invoke-Step 'pytest -m nocrawl' { uv run pytest -m nocrawl -q }
@@ -162,7 +197,7 @@ switch ($Task.ToLowerInvariant()) {
                 Write-Host "removing $($_.FullName)"
                 Remove-Item -LiteralPath $_.FullName -Force
             }
-        Get-ChildItem -Path 'src', 'tests', 'scripts' -Filter '__pycache__' -Recurse -Directory `
+        Get-ChildItem -Path 'src', 'tests', 'scripts', 'benchmarks' -Filter '__pycache__' -Recurse -Directory `
             -ErrorAction SilentlyContinue |
             ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
     }

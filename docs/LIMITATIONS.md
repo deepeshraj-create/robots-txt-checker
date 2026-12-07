@@ -8,8 +8,9 @@ Every entry says what the limitation is, why it exists, and how it would be
 resolved. An entry is removed only when the thing is actually proven, with the
 command that proved it recorded in `docs/PROGRESS.md`.
 
-Last updated: Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user accepted Stage 9 with
-the limitations below.
+Last updated: Stage 10 P1 (benchmark foundation), 2026-12-07, uncommitted on HEAD `b850b78`,
+awaiting review. Before that: the Stage 9 closing review, 2026-12-07, on HEAD `200de55`. The user
+accepted Stage 9 with the limitations below.
 
 ---
 
@@ -195,6 +196,12 @@ is claimed.
 **Stage 9 (2026-12-07):** the job worker now runs queued origins concurrently (Stage 9a), and
 exports are built inside the request (§2.26). The end-to-end test analyses one origin. There is
 still no benchmark harness and no measured figure; Stage 10 owns them.
+
+**Stage 10 P1 (2026-12-07, uncommitted, awaiting review):** the benchmark **harness** now exists
+(`benchmarks/`, ADR 0026), with a fixture fleet, the fixture-only guard and process-tree memory
+measurement. Its smoke run proves the harness, not performance. **The §8 targets are still
+unmeasured.** P6 measures them with the approved datasets (`docs/STAGE_10_READINESS_REPORT.md`
+§13).
 
 ### 2.9 One known flaky test
 
@@ -596,13 +603,58 @@ item, and none is claimed done anywhere:
   report, exposed as `trace <url>`. `robots-intel` has `analyse`, `version` and `adapters` only.
 - **No benchmark harness.** `benchmarks/` holds a README only. The four §11 reports (adapter
   benchmark, Cloudflare validation, no-crawl validation, performance) and the security summary are
-  Stage 10.
+  Stage 10. *Stage 10 P1 (2026-12-07, uncommitted): the harness exists (§2.30). The five reports
+  do not yet.*
 - **No `Makefile`.** Brief §12 asks for a `Makefile` and a `tasks.ps1` with the same commands;
-  only `tasks.ps1` exists, and it has no `e2e`, `bench`, `run` or `package` target.
+  only `tasks.ps1` exists, and it has no `e2e`, `bench`, `run` or `package` target. *Correction
+  (Stage 10 planning): `tasks.ps1` also lacked `setup`, `typecheck` and `test-nocrawl` under those
+  names (it had `install`, `types`, `nocrawl`). Stage 10 P1 (2026-12-07, uncommitted): all ten §12
+  names are now in both `tasks.ps1` and a new `Makefile` (approval A11 option (c)), and the old
+  names are kept. Running the `Makefile` is **unverified**: `make` is not installed on this host
+  (§2.30).*
 - **CI builds no wheel or Docker image** and runs no migration down-and-up check. There is no
-  `Dockerfile`. CI has never run at all (§2.2).
+  `Dockerfile`. CI has never run at all (§2.2). *Stage 10 P1: `package` (`uv build`) builds the
+  wheel and sdist locally; there is still no Docker image and no CI build job.*
 - **No `docs/SETUP.md` and no `docs/COMMANDS.md`** (brief §13 items 6 and 18). Stage 11 (release).
 - **`vulture` is a dev dependency but no gate runs it.** "No dead code" (brief §8) is unchecked.
+
+### 2.30 The Stage 10 benchmark harness: what it can and cannot show (P1, 2026-12-07)
+
+Uncommitted, awaiting review. [ADR 0026](adr/0026-benchmark-harness-isolation-and-memory.md).
+
+**Peak RSS:**
+- **On Windows, RSS means the process working set.** The harness reads the OS-tracked
+  `PeakWorkingSetSize`. Treating that as RSS is an interpretation, and every report states it.
+- **A tree peak RSS is stated only for a one-process tree.** One process is shown by a Windows Job
+  Object's `TotalProcesses`. Any tree of two or more processes (every browser run) is **NOT
+  MEASURED**, and no other measure is substituted.
+- **The venv launcher would make every run a two-process tree.** The harness therefore starts the
+  base interpreter with `__PYVENV_LAUNCHER__`. That is a CPython implementation detail; if it ever
+  stops working, the result becomes NOT MEASURED, never a wrong figure.
+- **Linux process-tree accounting is designed, not implemented.** Off Windows the tree peak RSS is
+  NOT MEASURED.
+- **"500 MB" is not defined in bytes** by the brief. The stricter 500,000,000 bytes will be used,
+  with raw bytes reported.
+
+**Other limits:**
+- **The 100 ms samples are a timeline only.** They can miss short-lived processes and short
+  peaks, which is why they decide nothing.
+- **p99 is exploratory and low-confidence** at the approved sample sizes (about 130–260).
+- **Fixture latency is near zero.** Throughput from the fleet is an upper bound for real networks.
+- **The CLI binary is not benchmarked against the fleet.** It builds its own container, which
+  cannot take the fixture-only guard. The synchronous path is `AnalyseRun` in a child process,
+  called as the CLI calls it.
+- **Running the `Makefile` is unverified.** `make` is not installed on this host; only a static
+  parity test checks it.
+- **`tasks.ps1` cannot pass every argument through.** PowerShell's `CmdletBinding` takes
+  single-dash flags (`-p`, `-k`) and ambiguous prefixes (`--out`) as its own parameters. This
+  predates Stage 10. Use `uv run pytest …` directly for such flags.
+- **The sdist includes `.import_linter_cache/`.** `package` (`uv build`) builds a wheel and sdist
+  offline, and the sdist picks up that cache directory. The hatch build configuration has no
+  sdist excludes. That is packaging configuration, not P1 scope, so it is recorded here and not
+  changed. Tracked as packaging issue 41 in `docs/PROGRESS.md`.
+- **The smoke benchmark proves the harness and its safeguards, not performance.** No §8 figure
+  is claimed from it.
 
 ---
 

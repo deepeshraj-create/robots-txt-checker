@@ -8,8 +8,9 @@ source of truth for where the rebuild stands.
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
 - **Current stage:** **Stage 9 ACCEPTED by the user on 2026-12-07**, with the limitations and
-  outstanding issues in the "Stage 9 closing review" section. Issue 6 stays open. **Stage 10 is
-  not started and not authorised.** *(Earlier text, kept:)* Stage 9 in progress under the user's
+  outstanding issues in the "Stage 9 closing review" section. Issue 6 stays open. **Stage 10:
+  P0 register approved; P1 accepted 2026-12-07, uncommitted, commit awaiting approval (see
+  "Stage 10 P1"). P2 not started and not authorised.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -513,6 +514,45 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P1 — benchmark foundation (2026-12-07; accepted by the user, uncommitted)
+
+Authorised: the user's approval of the revised P0 register (`docs/STAGE_10_READINESS_REPORT.md`
+§13) and "P1 only". Started on `master` at `b850b782900c905a85e4989f9c50bdf7f39ddbd7`. **Accepted by
+the user on 2026-12-07 with the documented limitations. Not yet committed (commit awaits
+explicit approval). P2 not started and not authorised. Issue 6 stays OPEN.** Still UNVERIFIED:
+running the `Makefile`; Linux memory measurement. NOT MEASURED: browser process-tree RSS. Packaging
+issue: open issue 41 (sdist includes `.import_linter_cache/`).
+
+**What was built** (details: [ADR 0026](adr/0026-benchmark-harness-isolation-and-memory.md)):
+- `benchmarks/`: `fleet.py` (loopback fleet from `127.0.1.1`, manifest of exact pairs),
+  `isolation.py` (`FixtureOnlyGuard`, `BenchmarkContainer`, settings and input checks),
+  `memory.py` (Windows Job Object, tree peak RSS only when `TotalProcesses == 1`), `timing.py`,
+  `results.py`, `run_platform.py`, `smoke.py`, `__main__.py`.
+- `tests/benchmarks/`: isolation (71), memory, timing/results, smoke (`slow`), task parity (14).
+- `Makefile` (new) and `tasks.ps1`: all ten §12 commands (A11 option (c)).
+- Config/docs: `pyproject.toml` (mypy files, isort first-party), CI mypy step, `CLAUDE.md`,
+  `benchmarks/README.md`, `docs/LIMITATIONS.md` §2.8, §2.29, new §2.30.
+
+**Results (this host, Windows 11, Python 3.12.4):**
+
+| Check | Result |
+|---|---|
+| `uv run pytest --cov --cov-fail-under=85 -q` | **3427 passed, 3 skipped**, 92 deselected; coverage **94.42%**; exit 0 (15 min 58 s) |
+| Parser gate `coverage report --include=*/domain/robots/* --fail-under=95` | **98%**, exit 0 |
+| `tests/benchmarks` | 98 passed, 1 skipped (non-Windows report) |
+| `./tasks.ps1 test-nocrawl` | 623 passed, 2 skipped |
+| `./tasks.ps1 e2e` | 39 passed (Chromium dashboard included) |
+| `./tasks.ps1 bench` (10 origins) | all 8 checks PASS; tree peak RSS **MEASURED 123,809,792 bytes**, `TotalProcesses` 1 |
+| ruff, format, mypy (262 files), lint-imports (4 kept), OpenAPI, bandit (src, benchmarks) | clean |
+| `setup`, `lint`, `typecheck`, `migrate` (scratch DB), `package` (offline, scratch dir), `run` (`/healthz` 200 on 8765) | ok |
+| `git diff HEAD -- src migrations uv.lock tests/{fixtures,unit,integration,nocrawl,e2e,regression,live} tests/conftest.py` | **empty** |
+
+The smoke run proves the harness and its safeguards; **it is not a performance figure** and does
+not judge §8. **Not verified:** running the `Makefile` (`make` not installed; static parity test
+only); Linux memory measurement (designed, reports NOT MEASURED).
 
 ---
 
@@ -1939,6 +1979,11 @@ and has no caller yet.
        under that load with coverage tracing;
      - before that, 30/30 repeats idle, 30/30 under CPU load, and the whole file 20/20 idle;
      - the full suite with coverage: **3315 passed, 0 failed, 2 skipped**; 94.36%.
+41. **Packaging: the sdist includes `.import_linter_cache/`** (found in Stage 10 P1, 2026-12-07;
+   open). `uv build` (the `package` command) builds the sdist with that cache directory in it,
+   because the hatch build configuration has no sdist excludes. The wheel is not affected.
+   Fixing it is a packaging-configuration change outside P1 scope, so it is recorded here and in
+   `docs/LIMITATIONS.md` §2.30, not changed. It needs its own approval.
 
 ---
 

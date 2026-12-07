@@ -1,1 +1,50 @@
-Performance and parity harnesses land in Stage 10. Numbers here are measured, never estimated.
+# Benchmarks (Stage 10)
+
+Numbers here are measured, never estimated. Every result is a **fixture** result: the harness
+reaches only its own loopback fleet, and nothing in it makes a live request.
+
+```powershell
+./tasks.ps1 bench                                # = uv run python -m benchmarks smoke
+uv run python -m benchmarks smoke --origins 10 --evidence-dir var/bench
+```
+
+`make bench` runs the same thing on a host with `make` (unverified on the Windows host this was
+written on).
+
+## What exists (Stage 10 P1)
+
+| Module | What it does |
+|---|---|
+| `fleet.py` | One asyncio process serving each origin on its own loopback address (`127.0.1.1` upward), and writing a manifest of the exact `(address, port)` pairs |
+| `isolation.py` | `FixtureOnlyGuard` (allows only manifest pairs), `BenchmarkContainer` (puts that guard on every request path), and the settings and input checks |
+| `memory.py` | The platform's process tree in a Windows Job Object: `TotalProcesses`, `PeakWorkingSetSize`, CPU time. Tree peak RSS is stated only for a one-process tree; otherwise NOT MEASURED |
+| `timing.py` | Nearest-rank median and p95 (primary); p99 labelled exploratory and low-confidence |
+| `results.py` | Evidence directory, host metadata, JSON Lines; fixture results only |
+| `run_platform.py` | The platform under test as its own process: `AnalyseRun` through `BenchmarkContainer` |
+| `smoke.py`, `__main__.py` | The smoke benchmark and the `bench` command |
+
+The smoke benchmark proves that the harness works and that its safeguards hold. **It is not a
+performance figure.** The adapter benchmark (P5) and the performance benchmark (P6) come in their
+own phases.
+
+## Where the evidence goes
+
+`var/bench/<UTC time>-<name>/` (git-ignored) holds:
+- `summary.json`: the command, commit, host, checks and memory report;
+- `fleet_manifest.json`;
+- `fleet_requests.jsonl`: every request the fleet saw;
+- `memory_samples.jsonl`: the 100 ms timeline, which is not a peak;
+- `platform_result.json`;
+- the platform's and the fleet's stdout and stderr.
+
+## The rules
+
+- [ADR 0026](../docs/adr/0026-benchmark-harness-isolation-and-memory.md)
+- `docs/STAGE_10_BENCHMARK_PLAN.md` §N (isolation) and §M (memory)
+
+**Summary:**
+- `allow_private_addresses` is never used.
+- Production SSRF code is unchanged.
+- The §8 500 MB target is judged only on a one-process tree's OS-tracked peak RSS, otherwise
+  NOT MEASURED.
+- No live run without approvals A1a–A1c.

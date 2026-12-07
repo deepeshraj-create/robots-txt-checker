@@ -74,6 +74,10 @@ line-length = 110
 target-version = "py312"
 src = ["src", "tests"]
 
+[tool.ruff.lint.isort]
+# The Stage 10 benchmark harness lives at the repository root, beside src/ and tests/.
+known-first-party = ["benchmarks"]
+
 [tool.ruff.lint]
 select = [
     "E", "W",      # pycodestyle
@@ -132,7 +136,7 @@ disallow_any_generics = true
 no_implicit_reexport = true
 show_error_codes = true
 pretty = true
-files = ["src", "tests", "scripts"]
+files = ["src", "tests", "scripts", "benchmarks"]
 
 [[tool.mypy.overrides]]
 module = ["curl_cffi.*", "camoufox.*", "protego.*", "openpyxl.*"]

@@ -42,7 +42,7 @@ jobs:
       - name: ruff format --check
         run: uv run ruff format --check .
       - name: mypy --strict
-        run: uv run mypy --strict src scripts tests migrations
+        run: uv run mypy --strict src scripts tests migrations benchmarks
       - name: Layering contracts
         run: uv run lint-imports
       - name: The committed OpenAPI document is current

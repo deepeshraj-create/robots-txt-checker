@@ -202,7 +202,7 @@ the host is Windows; they work unchanged in bash.
 
 ```powershell
 uv sync --all-extras                       # install, from the committed uv.lock
-uv run mypy --strict src tests scripts     # types
+uv run mypy --strict src tests scripts benchmarks   # types
 uv run ruff check .                        # lint
 uv run ruff format --check .               # formatting
 uv run lint-imports                        # layering contracts
@@ -219,7 +219,20 @@ uv run robots-intel adapters               # which rungs are usable here, and wh
 uv run robots-intel adapters --selftest    # plus the browser JavaScript self-test, on loopback only
 uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
+uv run python -m benchmarks smoke          # the fixture-only benchmark harness (Stage 10, ADR 0026)
 ```
+
+The specification's §12 command names (`setup`, `lint`, `typecheck`, `test`, `test-nocrawl`,
+`e2e`, `bench`, `run`, `migrate`, `package`) are exposed by both `./tasks.ps1 <name>` and
+`make <name>`, which run the same commands (`tests/benchmarks/test_task_parity.py`). `make` is
+not installed on the Windows host, so the `Makefile` is unexecuted here. Pass extra arguments
+through `tasks.ps1` only as `--long-options`: PowerShell takes a single-dash `-p` or an
+ambiguous prefix like `--out` as one of its own parameters.
+
+The benchmark reaches only its own loopback fleet: `benchmarks/isolation.py` `FixtureOnlyGuard`
+allows the fleet manifest's exact `(address, port)` pairs and nothing else, and
+`allow_private_addresses` stays off. Peak RSS is stated only for a one-process tree counted by a
+Windows Job Object; anything else is NOT MEASURED (ADR 0026).
 
 Markers: `live` (real network), `browser`, `camoufox`, `nocrawl`, `slow`.
 `live`, `browser` and `camoufox` are **not** run by default and never in the

@@ -220,6 +220,7 @@ uv run robots-intel adapters --selftest    # plus the browser JavaScript self-te
 uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
 uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
 uv run python -m benchmarks smoke          # the fixture-only benchmark harness (Stage 10, ADR 0026)
+uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md   # §11.3 report (Stage 10 P2)
 ```
 
 The specification's §12 command names (`setup`, `lint`, `typecheck`, `test`, `test-nocrawl`,

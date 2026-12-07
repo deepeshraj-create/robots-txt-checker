@@ -120,6 +120,9 @@ commit awaiting approval.** Results are in
 
 ## P2. No-crawl validation report (test only)
 
+**Status (2026-12-07): implemented, uncommitted, awaiting the user's review.** Report:
+`docs/reports/NO_CRAWL_VALIDATION.md`. P3 not started.
+
 | | |
 |---|---|
 | Objective | The §11.3 report from request logs |

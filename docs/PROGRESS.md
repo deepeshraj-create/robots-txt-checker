@@ -9,8 +9,9 @@ source of truth for where the rebuild stands.
   and `<workspace>\robots_checker_web`
 - **Current stage:** **Stage 9 ACCEPTED by the user on 2026-12-07**, with the limitations and
   outstanding issues in the "Stage 9 closing review" section. Issue 6 stays open. **Stage 10:
-  P0 register approved; P1 accepted 2026-12-07, uncommitted, commit awaiting approval (see
-  "Stage 10 P1"). P2 not started and not authorised.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  P0 register approved; P1 accepted and committed as `6952380`. P2–P6 and P8 authorised
+  2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 implemented, uncommitted, awaiting
+  review (see "Stage 10 P2"). P3 not started.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -514,6 +515,49 @@ Note what the two browser lines do *not* claim: Playwright's says a browser star
 build; Camoufox's says it did not, and why.
 
 ---
+
+---
+
+### Stage 10 P2 — no-crawl validation report (2026-12-07; uncommitted, awaiting review)
+
+Authorised by the user on 2026-12-07 (P2, P3, P4, P5, P6, P8, one phase at a time, each stopping
+for review; P7a–P7c not authorised). Started on `master` at `6952380`. **Nothing committed. P3 not
+started. Issues 6 and 41 stay OPEN.**
+
+**What was built:**
+- `tests/fixtures/request_log.py` (new): an opt-in pytest plugin, loaded only by name
+  (`-p tests.fixtures.request_log --request-log PATH`). One JSON line per test: node id, adapter,
+  markers, outcome, first line of any skip reason, and every request each `FixtureServer`
+  received.
+- `tests/fixtures/server.py`: `RequestLog.history` (never cleared, so a test that clears its log
+  cannot hide earlier requests) and `SERVER_STARTED_HOOKS` (empty unless the plugin is loaded).
+  No assertion changed.
+- `benchmarks/nocrawl.py` (new) and `python -m benchmarks nocrawl`: runs `-m nocrawl` and
+  `-m "nocrawl and browser"` with the plugin, classifies every path (root `/robots.txt`,
+  non-root robots, sitemap, sub-resource, bait), separates the harness's own `urllib` requests,
+  and writes the report and raw log.
+- `tests/benchmarks/test_nocrawl_report.py` (new): the gate fails on any out-of-scope platform
+  request, a harness request outside the listed self-check, a failed test, or a log with no
+  platform request; skips stay skipped; the plugin is exercised end to end.
+- `docs/reports/NO_CRAWL_VALIDATION.md` and `NO_CRAWL_VALIDATION.requests.jsonl` (generated).
+- Docs: `benchmarks/README.md`, `CLAUDE.md`, `docs/LIMITATIONS.md` §2.31, execution plan,
+  requirement matrix S10-3.
+
+**Results:**
+
+| Check | Result |
+|---|---|
+| `uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md` | **Gate PASSED**, 11/11 checks; 669 tests (646 passed, 23 skipped, 0 failed); platform requests: 117, all `/robots.txt`; bait, sitemap, sub-resource, non-root robots: **0**; harness self-check: 13 bait requests, attributed |
+| Job `-m nocrawl` | 623 passed, 2 skipped, exit 0 |
+| Job `-m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox "spawn UNKNOWN"), exit 0 |
+| `uv run pytest --cov --cov-fail-under=85 -q` | **3456 passed, 3 skipped**; coverage 94.42%; exit 0 |
+| Parser gate (95%) | exit 0 |
+| ruff, format, mypy (261 files), lint-imports (4 kept), bandit (benchmarks) | clean |
+| `git diff HEAD -- src migrations uv.lock` | empty |
+
+**Not shown by this report:** Camoufox (21 skipped rows, issue 19); any live site (P7 NOT
+EXECUTED). The report records "working tree clean: False" because it was generated before the P2
+tooling was committed.
 
 ---
 

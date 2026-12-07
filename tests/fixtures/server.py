@@ -30,6 +30,7 @@ __all__ = [
     "BAIT_PATHS",
     "ROBOTS_BODIES",
     "ROOT_MODES",
+    "SERVER_STARTED_HOOKS",
     "FixtureServer",
     "RequestLog",
     "RequestRecord",
@@ -114,17 +115,29 @@ class RequestLog:
     """Every request the server received, in order."""
 
     entries: list[RequestRecord] = field(default_factory=list)
+    _history: list[RequestRecord] = field(default_factory=list, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def record(self, method: str, path: str, headers: Iterable[tuple[str, str]] = ()) -> None:
+        entry = RequestRecord(
+            method=method,
+            path=path,
+            headers={name.lower(): value for name, value in headers},
+        )
         with self._lock:
-            self.entries.append(
-                RequestRecord(
-                    method=method,
-                    path=path,
-                    headers={name.lower(): value for name, value in headers},
-                )
-            )
+            self.entries.append(entry)
+            self._history.append(entry)
+
+    @property
+    def history(self) -> tuple[RequestRecord, ...]:
+        """Every request ever received, including those a test has cleared.
+
+        ``clear()`` empties ``entries`` so a test can assert on what came
+        after; the no-crawl validation report (Stage 10 P2) must still count
+        what came before, so this is never cleared.
+        """
+        with self._lock:
+            return tuple(self._history)
 
     @property
     def paths(self) -> tuple[str, ...]:
@@ -414,6 +427,12 @@ class _Server(ThreadingHTTPServer):
         super().handle_error(request, client_address)  # type: ignore[arg-type]
 
 
+SERVER_STARTED_HOOKS: list[Callable[[FixtureServer], None]] = []
+"""Called with each server once it is listening. Empty unless a test-only
+plugin registers itself: ``tests/fixtures/request_log.py`` uses it to write
+every server's request log for the no-crawl validation report (Stage 10 P2)."""
+
+
 @dataclass
 class FixtureServer:
     """A threaded HTTP server on an ephemeral loopback port."""
@@ -451,6 +470,8 @@ class FixtureServer:
             daemon=True,
         )
         self._thread.start()
+        for hook in tuple(SERVER_STARTED_HOOKS):
+            hook(self)
         return self
 
     def stop(self) -> None:

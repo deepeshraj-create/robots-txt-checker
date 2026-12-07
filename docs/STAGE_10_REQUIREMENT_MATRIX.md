@@ -79,7 +79,7 @@ runs"; dataset sizes for the live samples; an accuracy target for the Cloudflare
 |---|---|
 | 1. Reference | §11.3; §13 deliverable 13; §9 row 10 "no-crawl validation"; §4; §10 "No-crawling test suite" |
 | 2. Requirement | Quoted: "request logs summary proving only permitted resources were requested." |
-| 3. Implementation | **Harness implemented; report missing.** `tests/nocrawl/` (6 files). `FixtureServer` records every request (`record`, `paths`, `bait_hits` in `tests/fixtures/server.py`). |
+| 3. Implementation | **P2 (2026-12-07, uncommitted): report generated** — `docs/reports/NO_CRAWL_VALIDATION.md` plus `NO_CRAWL_VALIDATION.requests.jsonl`, by `python -m benchmarks nocrawl`; gate PASSED (0 bait, sitemap, sub-resource hits; Camoufox rows skipped). *Before P2:* **Harness implemented; report missing.** `tests/nocrawl/` (6 files). `FixtureServer` records every request (`record`, `paths`, `bait_hits` in `tests/fixtures/server.py`). |
 | 4. Verification | VERIFIED: `-m nocrawl` gave 623 passed, 2 skipped on `200de55` this session. The summary report does not exist. |
 | 5. Evidence | `tests/nocrawl/test_per_adapter_scope.py`, `test_network_level_scope.py`, `test_retrieval_policy.py`, `test_probe_sends_no_request.py`, `test_discovery_scope.py`, `test_history_scope.py`, `test_tree_contains_no_crawler.py` |
 | 6. Files | `tests/nocrawl/*`, `tests/fixtures/server.py`, `benchmarks/` or `scripts/` (report generator) |

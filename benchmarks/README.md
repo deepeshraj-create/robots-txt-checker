@@ -6,6 +6,7 @@ reaches only its own loopback fleet, and nothing in it makes a live request.
 ```powershell
 ./tasks.ps1 bench                                # = uv run python -m benchmarks smoke
 uv run python -m benchmarks smoke --origins 10 --evidence-dir var/bench
+uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md   # §11.3 (P2)
 ```
 
 `make bench` runs the same thing on a host with `make` (unverified on the Windows host this was
@@ -22,6 +23,7 @@ written on).
 | `results.py` | Evidence directory, host metadata, JSON Lines; fixture results only |
 | `run_platform.py` | The platform under test as its own process: `AnalyseRun` through `BenchmarkContainer` |
 | `smoke.py`, `__main__.py` | The smoke benchmark and the `bench` command |
+| `nocrawl.py` | The §11.3 no-crawling report (P2): runs `-m nocrawl` and `-m "nocrawl and browser"` with the test-only plugin `tests/fixtures/request_log.py`, and summarises every fixture server's request log |
 
 The smoke benchmark proves that the harness works and that its safeguards hold. **It is not a
 performance figure.** The adapter benchmark (P5) and the performance benchmark (P6) come in their

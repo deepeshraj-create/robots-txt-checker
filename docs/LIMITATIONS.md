@@ -660,6 +660,16 @@ Uncommitted, awaiting review. [ADR 0026](adr/0026-benchmark-harness-isolation-an
   offline, and the sdist picks up that cache directory. The hatch build configuration has no
   sdist excludes. That is packaging configuration, not P1 scope, so it is recorded here and not
   changed. Tracked as packaging issue 41 in `docs/PROGRESS.md`.
+
+  **Resolved 2026-12-08 in `776026e` (Stage 11, issue 41).**
+  - **Cause:** hatchling reads only the root `.gitignore`, not the nested one Grimp writes.
+  - **Fix:** `pyproject.toml` `[tool.hatch.build.targets.sdist]` now excludes
+    `/.import_linter_cache`. The sdist no longer contains it, and the wheel is byte-identical to
+    the pre-fix build.
+  - **Regression test:** `tests/integration/test_sdist_contents.py` guards the fix.
+
+  **What stays true:** a local build reads the working tree. Any file that is untracked and not
+  ignored still goes into a local sdist, so release artefacts must be built from a clean clone.
 - **The smoke benchmark proves the harness and its safeguards, not performance.** No §8 figure
   is claimed from it.
 

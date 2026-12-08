@@ -20,7 +20,10 @@ source of truth for where the rebuild stands.
   **Stage 10 closure (2026-12-08):** Gates 6–8 accepted by the user with their limitations
   recorded; P7a–P7c accepted as "Not executed"; performance and security addenda written; every
   Stage 10 criterion is met on HEAD (see "Stage 10 closure"). **Stage 10 acceptance itself awaits
-  the user's decision. Stage 11 not started.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  the user's decision.** **Stage 11 started 2026-12-08 on the user's instruction:** the
+  release-readiness audit is done, and issue 41 (sdist packaging) is resolved in `776026e`. No
+  other Stage 11 task has started; see "Stage 11 — Issue 41". *(Earlier: Stage 11 not started.)*
+  *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -88,7 +91,7 @@ source of truth for where the rebuild stands.
 | 8 | Analysis engine | 8a–8d committed; Gate 8 passed; **accepted by the user 2026-12-08 with documented limitations**: Content-Signal `use` not parsed (issue 34 OPEN); bot catalogue unverified (issue 31 OPEN) |
 | 9 | Application (API, jobs, dashboard, reports) | ✅ **accepted 2026-12-07** with documented limitations — 9a `97e2e21`; 9b `e2ddcf3` (authenticated API); 9c `7b6b322` (exports); 9d `a0457e9` (dashboard); 9e `992ad5b`; Gate 9 ready with accepted limitations; after Gate 9: issue 40 test fix `3dc835a`, HTMX 2.0.11 `200de55`; closing review done 2026-12-07 and accepted by the user |
 | 10 | Validation (benchmarks, security, performance) | P0–P6 and P8 committed; Fix 1 `c70bee2`, Fix 2 `e4c57b9`; P7a–P7c "Not executed" (accepted); every gate criterion met on HEAD; **awaiting the user's formal acceptance** (see "Stage 10 closure") |
-| 11 | Release | ⬜ not started |
+| 11 | Release | In progress (started 2026-12-08): readiness audit done; issue 41 resolved in `776026e`; every other Stage 11 task not started |
 
 ---
 
@@ -562,6 +565,61 @@ never ran, fails the P5 tests); the referenced-id set unchanged (46 CF and 13 R 
 T2 NOT MET under the applied reading of A9 (both paths), both waiting on the user (T3).
 P7a–P7c NOT EXECUTED; Gates 6–8 formally unresolved; issues 6 and 41 OPEN; issues 42 and 43
 unchanged.
+
+---
+
+### Stage 11 — Issue 41: the sdist excludes the import-linter cache (2026-12-08)
+
+Stage 11 began on the user's instruction. Stage 10's formal acceptance is still the user's
+decision. Issue 41 was the first Stage 11 task. Each step was approved separately: the fix, then
+tightening the test's skip rule, then the commit.
+
+**Root cause.** Grimp (import-linter's engine) writes `.import_linter_cache/` with its own nested
+`.gitignore` (`*`). Git honours that file, so the directory never appears in `git status`.
+Hatchling 1.33.0 reads only the root `.gitignore` (`builders/config.py`, `vcs_exclusion_files`),
+and the root file does not list the directory, so the sdist carried four cache files. The wheel
+was not affected: it packages only `src/robots_intel`.
+
+**Fix, committed `776026e`:**
+- `pyproject.toml`: `[tool.hatch.build.targets.sdist] exclude = ["/.import_linter_cache"]`. The
+  wheel configuration is unchanged.
+- `tests/integration/test_sdist_contents.py` (new, 17 tests):
+  - **Six `slow` tests** build the sdist and wheel with `uv build --offline` into a temporary
+    directory. They assert:
+    - no development caches, `var/`, `.env` or `.coverage` in the sdist;
+    - the whole package, its data, the migrations and the build inputs present;
+    - the wheel holds exactly the package and its metadata.
+  - **Eleven tests of `classify_build_failure`**:
+    - the build test skips only when `uv` is absent, or when uv's own error names a package
+      missing from its cache while resolving `build-system.requires` offline;
+    - any other failed build fails;
+    - generic "offline" or "network" wording alone is not a skip.
+
+**Verified by:**
+
+| Check | Result |
+|---|---|
+| `uv run pytest tests/integration/test_sdist_contents.py -v` | 17 passed |
+| Mutation check: original `pyproject.toml` restored temporarily | The test failed, listing the 4 leaked cache files; the fix restored and checked byte for byte. Run on the test's first version; the later change touched only the skip rule |
+| sdist built into a scratch directory, before and after | `.import_linter_cache/` removed (4 files); nothing else removed; package, `bots.yaml`, templates, HTMX, `migrations/` (3 revisions), `alembic.ini` and `.env.example` present |
+| Wheel, before and after | 175 entries, 0 differing by SHA-256: byte-identical |
+| The built wheel installed into a scratch environment with the locked dependencies | Imports from site-packages; package data present; `robots-intel version` exit 0; `/healthz`, `/dashboard` and `/api/v1/runs` answered 200 on 127.0.0.1 |
+| `uv run pytest --cov --cov-fail-under=85` | **3,572 passed, 0 failed, 3 skipped**; 94.49% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox, issue 19) |
+| `uv run pytest tests/benchmarks -m "slow or not slow"` | 211 passed, 1 skipped |
+| ruff check, ruff format, `mypy --strict`, lint-imports, OpenAPI `--check`, alembic `upgrade head` (scratch DB), bandit `src` | All clean: 333 files formatted; 275 files typed; 4 contracts kept |
+
+**What stays open:**
+- **Untracked files still go into a local sdist.** A local build reads the working tree, so any
+  file that is untracked and not ignored goes into it. The untracked Issue 6 draft did, in this
+  session's scratch builds. Release artefacts must therefore be built from a clean clone.
+- **The wheel was installed beside the locked dependencies, not into an empty environment.** An
+  offline install from bare pins could not obtain `cffi==2.1.1` from the cache. A truly empty
+  install needs network approval.
+- **A wheel-only install has no `migrations/`.** `/readyz` reports `migrations_at_head: false`.
+  This is a separate release finding, not issue 41.
 
 ---
 
@@ -2355,8 +2413,20 @@ and has no caller yet.
        under that load with coverage tracing;
      - before that, 30/30 repeats idle, 30/30 under CPU load, and the whole file 20/20 idle;
      - the full suite with coverage: **3315 passed, 0 failed, 2 skipped**; 94.36%.
-41. **Packaging: the sdist includes `.import_linter_cache/`** (found in Stage 10 P1, 2026-12-07;
-   open). `uv build` (the `package` command) builds the sdist with that cache directory in it,
+41. ~~**Packaging: the sdist includes `.import_linter_cache/`**~~ **RESOLVED 2026-12-08 in
+   `776026e`** (Stage 11, approved by the user). Resolution and evidence: "Stage 11 — Issue 41"
+   above.
+   - **Root cause:** Grimp (import-linter's engine) writes the cache with its own nested
+     `.gitignore`. Git honours it, but hatchling reads only the root `.gitignore`, so the
+     directory went into the sdist.
+   - **Fix:** `exclude = ["/.import_linter_cache"]` in `[tool.hatch.build.targets.sdist]` in
+     `pyproject.toml`.
+   - **Regression test:** `tests/integration/test_sdist_contents.py`.
+   - **Effect:** the sdist no longer contains the cache, and the wheel is byte-identical to the
+     pre-fix build.
+
+   The original entry, kept: *Packaging: the sdist includes `.import_linter_cache/`* (found in
+   Stage 10 P1, 2026-12-07; open). `uv build` (the `package` command) builds the sdist with that cache directory in it,
    because the hatch build configuration has no sdist excludes. The wheel is not affected.
    Fixing it is a packaging-configuration change outside P1 scope, so it is recorded here and in
    `docs/LIMITATIONS.md` §2.30, not changed. It needs its own approval.

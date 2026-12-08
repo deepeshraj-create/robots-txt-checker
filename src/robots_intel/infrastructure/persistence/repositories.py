@@ -26,7 +26,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import datetime
 from typing import Any, Final
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from robots_intel.application.ports.repositories import (
@@ -717,55 +717,72 @@ class SqlAnalysisRepository:
 
         A reanalysis under a newer parser must not leave a rule from the old
         analysis behind, and patching row by row is how that happens.
+
+        The rows are written with one bulk ``INSERT`` per table rather than one
+        ORM object each (T1, Stage 10): a large robots.txt has thousands of
+        rules, and building, tracking and flushing an object per rule was most
+        of a run's time. The values are the same; the statements run in the
+        caller's transaction, so a rollback still leaves nothing behind.
         """
+        # Pending rows of this transaction first (the origin the projection
+        # belongs to): the bulk statements below do not go through the flush.
+        await self._session.flush()
         for table in (OriginGroupRow, OriginRuleRow, OriginBotPolicyRow, OriginFindingRow):
             await self._session.execute(delete(table).where(table.origin_id == origin_id))
-        self._session.add_all(
-            OriginGroupRow(
-                origin_id=origin_id,
-                analysis_profile=projection.profile,
-                group_index=group.group_index,
-                start_line=group.start_line,
-                tokens=list(group.tokens),
-                rule_count=group.rule_count,
-                crawl_delays=[[line, value] for line, value in group.crawl_delays],
-                merged_from=list(group.merged_from),
-            )
+        profile = projection.profile
+        groups = [
+            {
+                "origin_id": origin_id,
+                "analysis_profile": profile,
+                "group_index": group.group_index,
+                "start_line": group.start_line,
+                "tokens": list(group.tokens),
+                "rule_count": group.rule_count,
+                "crawl_delays": [[line, value] for line, value in group.crawl_delays],
+                "merged_from": list(group.merged_from),
+            }
             for group in projection.groups
-        )
-        self._session.add_all(
-            OriginRuleRow(
-                origin_id=origin_id,
-                analysis_profile=projection.profile,
-                **{
-                    **dataclasses.asdict(rule),
-                    "applies_to": list(rule.applies_to),
-                    "conflicts_with_lines": list(rule.conflicts_with_lines),
-                },
-            )
+        ]
+        rules = [
+            {
+                "origin_id": origin_id,
+                "analysis_profile": profile,
+                **dataclasses.asdict(rule),
+                "applies_to": list(rule.applies_to),
+                "conflicts_with_lines": list(rule.conflicts_with_lines),
+            }
             for rule in projection.rules
-        )
-        self._session.add_all(
-            OriginBotPolicyRow(
-                origin_id=origin_id,
-                analysis_profile=projection.profile,
-                **{**dataclasses.asdict(bot), "group_lines": list(bot.group_lines)},
-            )
+        ]
+        bots = [
+            {
+                "origin_id": origin_id,
+                "analysis_profile": profile,
+                **dataclasses.asdict(bot),
+                "group_lines": list(bot.group_lines),
+            }
             for bot in projection.bots
-        )
-        self._session.add_all(
-            OriginFindingRow(
-                origin_id=origin_id,
-                analysis_profile=projection.profile,
-                code=finding.code,
-                severity=finding.severity,
-                message=finding.message,
-                line=finding.line,
-                lines=list(finding.lines),
-            )
+        ]
+        findings = [
+            {
+                "origin_id": origin_id,
+                "analysis_profile": profile,
+                "code": finding.code,
+                "severity": finding.severity,
+                "message": finding.message,
+                "line": finding.line,
+                "lines": list(finding.lines),
+            }
             for finding in projection.findings
-        )
-        await self._session.flush()
+        ]
+        # In this order, so ``id`` (which orders findings on read) follows the projection's order.
+        for table, rows in (
+            (OriginGroupRow, groups),
+            (OriginRuleRow, rules),
+            (OriginBotPolicyRow, bots),
+            (OriginFindingRow, findings),
+        ):
+            if rows:
+                await self._session.execute(insert(table), rows)
 
     async def get_origin_projection(self, origin_id: str) -> AnalysisProjection | None:
         groups = (

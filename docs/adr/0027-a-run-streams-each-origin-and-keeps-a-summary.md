@@ -1,7 +1,8 @@
 # ADR 0027: A run hands each origin on as it is stored, and keeps only a summary
 
 - **Status:** implemented on 2026-12-08 as Stage 10 Fix 2, on the user's approval of Option D
-  from the Fix 2 investigation; **not committed**, awaiting the user's review.
+  from the Fix 2 investigation; **committed** on 2026-12-08 as `e4c57b9` (parent `c70bee2`), with
+  the user's approval.
 - **Authorised by:** the user's approval of Fix 2, Option D (2026-12-08), which fixed three
   choices: compact, non-retaining execution is the default; `retain_analyses=True` is the explicit
   opt-in; the CLI's output, including the JSON report byte for byte, is unchanged.

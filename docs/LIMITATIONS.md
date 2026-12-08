@@ -764,12 +764,20 @@ by name).
 **Update (2026-12-08): both targets met in a re-run, on the same host and fixtures.** The figures
 above are the P6 record and stay as they were.
 - **Fix 1 (`c70bee2`, bulk projection insert):** queued Mix A 162.4, 159.6 and 161.2 s.
-- **Fix 2 (ADR 0027, uncommitted at the time of writing; a run keeps summaries, not analyses):**
+- **Fix 2 (ADR 0027, committed as `e4c57b9`; a run keeps summaries, not analyses):**
   - queued Mix A 163.7, 163.7 and 165.2 s: **T1 MET**;
   - all 12 runs under 500,000,000 bytes, synchronous 155,484,160–158,871,552: **T2 MET**;
   - T6 pass.
 
-Evidence: `docs/reports/FIX2_SYNC_MEMORY.md`. What stays unproven:
+Evidence: `docs/reports/FIX2_SYNC_MEMORY.md`. The official §11.4 verdict is
+`docs/reports/PERFORMANCE_ADDENDUM_FIX2.md` (2026-12-08). Its summary is
+`docs/reports/evidence/performance_summary_fix2.json`.
+
+The harness recorded the run against `c70bee2` with an unclean tree. The Fix 2 changes were
+present in the working tree, and were committed unchanged afterwards. No clean-commit re-run was
+made; the addendum's §1 explains why none is required.
+
+What stays unproven:
 - one host, one fixture network, so a real network's time is longer;
 - memory with discovery and history switched on (NOT MEASURED);
 - Linux memory (UNVERIFIED);
@@ -785,6 +793,22 @@ EXECUTED. Gates 6–8 stay formally unresolved (O1).
 failing test, the capability ledger's `test_nothing_on_the_not_yet_list_is_actually_covered`.
 Resolved 2026-12-08 in `b296b77` (R-10 removed from `NOT_YET`, approved): 3,526 passed, 0
 failed, 3 skipped; coverage 94.39%, `domain/robots` 98%.
+
+**Update (2026-12-08, Stage 10 closure): the blockers above are cleared. Stage 10 acceptance
+itself is still the user's decision.**
+
+- **T1 and T2 are MET** (§2.35; `docs/reports/PERFORMANCE_ADDENDUM_FIX2.md`).
+- **Gates 6, 7 and 8 were accepted by the user** on 2026-12-08, with their limitations recorded,
+  not resolved. Each stays open:
+  - Issue 6: provider IP ranges, §2.29;
+  - Issue 29: live archive, §2.16e;
+  - Issue 31: bot catalogue, §2.19;
+  - Issue 34: Content-Signal `use`, §2.22a.
+- **Live validation (P7a, P7b, P7c) is accepted as "Not executed".** No live test was run. Every
+  live figure stays NOT MEASURED.
+- **The `Makefile` stays UNVERIFIED** (A11 option (c)). `make` is not installed on this host. The
+  evidence is `tests/benchmarks/test_task_parity.py` and a verified `tasks.ps1`.
+- **The final check results** are in `docs/PROGRESS.md` under "Stage 10 closure".
 
 ---
 

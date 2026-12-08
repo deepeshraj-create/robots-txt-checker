@@ -13,11 +13,14 @@ source of truth for where the rebuild stands.
   2026-12-07, one phase at a time; P7a–P7c NOT authorised. P2 committed as `77c56c1`. On
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
   phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed as `ed369b1`; P8 gate review committed (see
-  "Stage 10 P8"): **the Stage 10 gate is BLOCKED, not passed** (T1 and T2 NOT MET). Issue 44
+  "Stage 10 P8"): at P8 **the Stage 10 gate was BLOCKED, not passed** (T1 and T2 NOT MET). Issue 44
   resolved 2026-12-08 in `b296b77`; the full suite passes. Fix 1 (bulk projection insert)
   committed 2026-12-08 as `c70bee2`: T1 MET. Fix 2 (a run streams each origin and keeps a
-  summary, ADR 0027) implemented 2026-12-08, **uncommitted, awaiting review**: T2 MET in the
-  re-run benchmark. The gate review itself has not been re-run; see "Stage 10 Fix 1 and Fix 2".** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  summary, ADR 0027) committed 2026-12-08 as `e4c57b9`: T2 MET in the re-run benchmark.
+  **Stage 10 closure (2026-12-08):** Gates 6–8 accepted by the user with their limitations
+  recorded; P7a–P7c accepted as "Not executed"; performance and security addenda written; every
+  Stage 10 criterion is met on HEAD (see "Stage 10 closure"). **Stage 10 acceptance itself awaits
+  the user's decision. Stage 11 not started.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -80,11 +83,11 @@ source of truth for where the rebuild stands.
 | 4 | Foundation (uv, config, DB, CI, fixture server, no-crawl harness) | ✅ complete — Gate 4 passed |
 | 5a | Thin slice | ✅ complete — Gate 5a passed |
 | 5b | Adapters | ✅ complete — Gate 5b passed |
-| 6 | Master Agent | ✅ complete — 6a–6e committed; Gate 6 passed, awaiting review |
-| 7 | Discovery + history | ✅ complete — 7a–7e committed; Gate 7 passed, awaiting review |
-| 8 | Analysis engine | ✅ complete — 8a–8d committed; Gate 8 passed, awaiting review |
+| 6 | Master Agent | 6a–6e committed; Gate 6 passed; **accepted by the user 2026-12-08 with documented limitations**: provider IP-range lists NOT implemented (issue 6 OPEN); fixtures only (`docs/REVIEW_GATES_6_7_8.md` §13) |
+| 7 | Discovery + history | 7a–7e committed; Gate 7 passed; **accepted by the user 2026-12-08 with documented limitations**: no live archive run (issue 29 DEFERRED); cassettes recorded once |
+| 8 | Analysis engine | 8a–8d committed; Gate 8 passed; **accepted by the user 2026-12-08 with documented limitations**: Content-Signal `use` not parsed (issue 34 OPEN); bot catalogue unverified (issue 31 OPEN) |
 | 9 | Application (API, jobs, dashboard, reports) | ✅ **accepted 2026-12-07** with documented limitations — 9a `97e2e21`; 9b `e2ddcf3` (authenticated API); 9c `7b6b322` (exports); 9d `a0457e9` (dashboard); 9e `992ad5b`; Gate 9 ready with accepted limitations; after Gate 9: issue 40 test fix `3dc835a`, HTMX 2.0.11 `200de55`; closing review done 2026-12-07 and accepted by the user |
-| 10 | Validation (benchmarks, security, performance) | ⬜ not started |
+| 10 | Validation (benchmarks, security, performance) | P0–P6 and P8 committed; Fix 1 `c70bee2`, Fix 2 `e4c57b9`; P7a–P7c "Not executed" (accepted); every gate criterion met on HEAD; **awaiting the user's formal acceptance** (see "Stage 10 closure") |
 | 11 | Release | ⬜ not started |
 
 ---
@@ -562,6 +565,70 @@ unchanged.
 
 ---
 
+### Stage 10 closure — documentation, evidence and final checks (2026-12-08)
+
+Approved by the user on 2026-12-08. The approval covers documentation and evidence only. No
+production code, migration, dependency, test or historical benchmark evidence changed. Run on HEAD
+`e4c57b9`.
+
+**User decisions recorded:**
+
+| Id | Decision |
+|---|---|
+| U1–U3 | Gates 6, 7 and 8 accepted, with every outstanding limitation and issue documented (`docs/REVIEW_GATES_6_7_8.md` §13). Issues 6, 31 and 34 stay OPEN; issue 29 stays DEFERRED |
+| U4 | P7a, P7b and P7c accepted as "Not executed". No live test was run |
+| U5 | A separate Fix 2 performance addendum. The 2.5-hour clean re-run was **not** made: no Stage 10 criterion requires a clean working tree (addendum §1) |
+| U6 | The security summary updated with the latest bandit and pip-audit results, as a dated addendum. The P3 body is kept |
+| U7 | `Makefile` stays UNVERIFIED under A11 (c). The evidence is the parity test plus a verified `tasks.ps1`. No new environment dependency |
+| U8 | Issue 43 and the stale "uncommitted" references to Fix 2 corrected |
+
+**Files written:**
+
+| File | Change |
+|---|---|
+| `docs/reports/PERFORMANCE_ADDENDUM_FIX2.md` | New: the current §11.4 verdict (T1 MET, T2 MET, T6 pass), with provenance |
+| `docs/reports/evidence/performance_summary_fix2.json` | Byte-identical copy of the git-ignored `var/bench/fix2/fix2_summary.json` (SHA-256 `341c9b1e…444646`) |
+| `docs/reports/SECURITY_SUMMARY.md` | Dated addendum appended: bandit 16 of 16 documented (B311 `performance.py:92` new since P3; two locations moved); pip-audit 133 audited, 0 vulnerable |
+| `docs/reports/evidence/bandit_benchmarks_20261208.json` | New: raw bandit output |
+| `docs/reports/evidence/pip_audit_20261208.json` | New: raw pip-audit output |
+| `docs/reports/evidence/pip_audit_20261208.meta.json` | New: its metadata |
+| `docs/reports/STAGE_10_GATE_REVIEW.md` | Addendum 2 appended; the P8 body is unchanged |
+| `docs/REVIEW_GATES_6_7_8.md` | §13 appended: the gate acceptance |
+| `docs/reports/FIX2_SYNC_MEMORY.md` | The "uncommitted" provenance line corrected |
+| `docs/adr/0027-…md` | Status set to committed |
+| `docs/LIMITATIONS.md` | §2.35 and §2.36 updated |
+| `docs/PROGRESS.md` | This section; the status line and table; the Fix 2 section; issues 6, 29, 31, 34, 41, 42 and 43 |
+
+**Final checks on HEAD.** Raw logs are in a scratch directory outside the tree.
+
+| Command | Result |
+|---|---|
+| `uv run ruff check .` | All checks passed |
+| `uv run ruff format --check .` | 332 files already formatted |
+| `uv run mypy --strict src tests scripts benchmarks` | Success, 274 source files |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date |
+| `ROBOTS_INTEL__DATABASE__URL=<scratch sqlite> uv run alembic upgrade head` | 3 migrations to `65f9f365e9b2` |
+| `uv run bandit -q -c pyproject.toml -r src` | exit 0, no issues |
+| `uv run pytest --cov --cov-fail-under=85` | **3,555 passed, 0 failed, 3 skipped**; coverage 94.49% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 98% |
+| `uv run pytest -m nocrawl` | 623 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox, issue 19) |
+| `uv run pytest tests/benchmarks -m "slow or not slow"` | 211 passed, 1 skipped |
+
+**Not re-run:** `python -m benchmarks security`, because it writes a new `var/bench` directory.
+Its P8 run passed 7/7, and bandit and pip-audit were re-run directly (see the addendum).
+
+**Evidence integrity:**
+- the untracked `docs/ISSUE_6_PROVIDER_RANGE_DESIGN.md` is unchanged and not staged;
+- the P6 evidence is byte-identical to `ed369b1`;
+- the 665 files under `var/bench/` have unchanged SHA-256 values.
+
+**Status:** every Stage 10 criterion is met on HEAD. **Stage 10 acceptance is the user's
+decision.** Stage 11 has not started.
+
+---
+
 ### Stage 10 Fix 1 and Fix 2 — T1 and T2 (2026-12-08)
 
 Both were investigated first (fixture only, scratch scripts outside the tree), then approved one at
@@ -576,7 +643,7 @@ same transaction. That write was 59% of a run's time.
   took 162.4, 159.6 and 161.2 s: **T1 MET**. T2 was still NOT MET (synchronous
   678,879,232–753,422,336 bytes).
 
-**Fix 2, uncommitted, awaiting review (ADR 0027).** `AnalyseRun` hands each origin to a consumer
+**Fix 2, committed `e4c57b9` (ADR 0027).** `AnalyseRun` hands each origin to a consumer
 once it is committed and keeps an `OriginSummary`, not the analysis. `retain_analyses=True` is the
 opt-in. The CLI buffers its summary and spools its report (`ReportStream`), byte-identical to
 before. `benchmarks/run_platform.py` runs as the CLI does.
@@ -595,7 +662,9 @@ before. `benchmarks/run_platform.py` runs as the CLI does.
 
 The gate review (`docs/reports/STAGE_10_GATE_REVIEW.md`) and the P6 evidence are historical and
 **not** modified. Whether the gate can now pass is the user's decision: P7a–P7c are still NOT
-EXECUTED, Gates 6–8 are formally unresolved, and issues 6 and 41 are OPEN.
+EXECUTED, Gates 6–8 are formally unresolved, and issues 6 and 41 are OPEN. *(Superseded by "Stage
+10 closure" above: the gates were accepted and P7 was accepted as "Not executed" on
+2026-12-08.)*
 
 ---
 
@@ -2015,6 +2084,12 @@ and has no caller yet.
    without it, and `docs/LIMITATIONS.md` did not record it until now (§2.29).
    **User decision (2026-12-07):** this issue stays OPEN. It is a missed Stage 6 requirement, and it
    needs its own design decision and ADR before anything is implemented.
+   **Stage 10 closure (2026-12-08): still OPEN.**
+   - Gate 6 was accepted by the user with this gap recorded, not resolved
+     (`docs/REVIEW_GATES_6_7_8.md` §13).
+   - A draft design, `docs/ISSUE_6_PROVIDER_RANGE_DESIGN.md`, exists untracked. It is not reviewed,
+     has no ADR, and is not committed.
+   - Nothing is implemented beyond the port.
 7. **`parser.js` carries a ReDoS risk and global mutable state** (R-01, R-02). The port must use a
    linear-time matcher with an adversarial-pattern time-bound test. Do not translate the regex
    approach.
@@ -2173,6 +2248,10 @@ and has no caller yet.
    and is never sent to an archive. A single opt-in live run of `robots-intel analyse example.com
    --history` would join the two; it is not part of any gate, and it is not run by default or in CI
    (`docs/LIMITATIONS.md` §2.16e).
+   **Stage 10 closure (2026-12-08): still DEFERRED.**
+   - Gate 7 was accepted by the user with this gap recorded.
+   - The live archive run would be part of P7b (A2), which the user accepted as "Not executed".
+   - No live request was made.
 
 30. **Coverage misses API route lines after the first `await` under `httpx.ASGITransport`.** In
    `tests/integration/test_history_run.py` the history routes run and their responses are
@@ -2190,6 +2269,9 @@ and has no caller yet.
 31. **The bot catalogue is unverified.** All 20 entries are `verified: false`: tokens, operators,
    purposes, URLs and crawl-delay support were written from knowledge, not checked against each
    operator's page (`docs/LIMITATIONS.md` §2.19). Resolve entry by entry and date each.
+   **Stage 10 closure (2026-12-08): still OPEN.** Gate 8 was accepted by the user with all 20
+   entries still `verified: false`, which §7.5 permits for an unverified entry. No entry has been
+   checked.
 
 32. **Rule-analysis speed is measured on generated files only** (`docs/LIMITATIONS.md` §2.21).
    `conflicts_with` is quadratic in output for thousands of identical opposite pairs, by design.
@@ -2203,6 +2285,9 @@ and has no caller yet.
 34. **Content-Signal `use` is not parsed** (proposed 2026-12-06, review §3.3). Brief §7.5 asks for
    search / ai-input / ai-train / use; `ContentSignals` keeps `use=` only in `raw_values`
    (`docs/LIMITATIONS.md` §2.22a). Small additive domain change; awaiting approval.
+   **Stage 10 closure (2026-12-08): still OPEN, not implemented.** Gate 8 was accepted by the user
+   with this gap recorded: "§7.5 full" is met except this field. The fix still needs its own
+   approval.
 
 35. ~~The Camoufox rung sent Camoufox's generated Firefox User-Agent, not ours.~~ **Fixed in
    `11139ca`:** the leash sets the configured User-Agent explicitly on every intercepted request
@@ -2275,6 +2360,8 @@ and has no caller yet.
    because the hatch build configuration has no sdist excludes. The wheel is not affected.
    Fixing it is a packaging-configuration change outside P1 scope, so it is recorded here and in
    `docs/LIMITATIONS.md` §2.30, not changed. It needs its own approval.
+   **Stage 10 closure (2026-12-08): still OPEN, not fixed.** It is not a Stage 10 criterion. It is
+   a Stage 11 release blocker (§13 item 16: "no … caches"), and the first proposed Stage 11 task.
 42. **curl_cffi reports a small gzipped robots.txt as `oversize`** (found in Stage 10 P5,
    2026-12-07; open, **not fixed**: a production change needing approval). Evidence: the adapter
    benchmark's `gzipped` scenario, 20/20 measured fetches `oversize` with HTTP 200 and validity
@@ -2288,7 +2375,17 @@ and has no caller yet.
    fix:** compare the declared length only when the response has no `Content-Encoding` (or drop the
    comparison, as the HTTP adapter does), with a regression test first: a curl_cffi fetch of the
    `gzip` fixture is `success`, not truncated.
-43. **The §8 performance targets are not met** (found in Stage 10 P6, 2026-12-07; open, **not
+   **Stage 10 closure (2026-12-08): still OPEN, not fixed.** It is not a Stage 10 criterion. It is
+   a Stage 11 release risk; the fix is production code and needs its own separate approval.
+43. ~~**The §8 performance targets are not met**~~ **RESOLVED 2026-12-08** by Fix 1 (`c70bee2`,
+   T1) and Fix 2 (`e4c57b9`, T2), each approved by the user. Resolution evidence:
+   `docs/reports/PERFORMANCE_ADDENDUM_FIX2.md`:
+   - T1: queued Mix A 163.7, 163.7 and 165.2 s;
+   - T2: all 12 runs under 500,000,000 bytes, highest 191,995,904;
+   - T6 pass.
+   The cause was measured before each fix (`docs/reports/FIX2_SYNC_MEMORY.md`; "Stage 10 Fix 1 and
+   Fix 2" above). The P6 record (`docs/reports/PERFORMANCE.md`) is unchanged. The original entry,
+   kept: *The §8 performance targets are not met* (found in Stage 10 P6, 2026-12-07; open, **not
    fixed**: production work, A12). Evidence: `docs/reports/PERFORMANCE.md`. T1: the queued path
    took 307.7 s for 1,000 origins in one of three runs (287.7 s and 291.5 s in the others). T2:
    the synchronous path (`AnalyseRun`) peaks at 686,940,160 to 762,621,952 bytes, over

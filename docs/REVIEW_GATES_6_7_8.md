@@ -489,3 +489,24 @@ written and are not edited; where this table differs from §9, this table is the
 | 38 | **OPEN** (new, 9a) | Queued path runs no discovery of additional origins and no history (ADR 0021) | New |
 | 39 | **OPEN** (new, 9a) | Breaker and rate-limiter state are per process (ADR 0021) | New |
 | R-10 | **DEFERRED** to Stage 10 | `test_capability_matrix.py` `NOT_YET` holds only R-10 | No |
+
+## 13. Addendum — Gates 6, 7 and 8 accepted by the user (2026-12-08, HEAD `e4c57b9`)
+
+**The user accepted Gates 6, 7 and 8 on 2026-12-08**, "with all outstanding limitations and
+issues explicitly documented". This is the user's decision O1 left open (readiness report
+§13.1). Everything above is unchanged.
+
+The acceptance covers each gate's own criterion from the brief's §9. It does **not** mark any
+incomplete function as implemented or validated. Each gap below stays OPEN or DEFERRED in
+`docs/PROGRESS.md` "Open issues".
+
+| Gate | Criterion (§9) | Why it is met | Accepted with these gaps open | Validation class |
+|---|---|---|---|---|
+| 6 Master Agent (§7.4) | Every inventory capability has a passing regression test | 59 of 59 audited ids (46 CF, 13 R) tested; R-10 since `b296b77` (`test_capability_matrix.py`, 52 passed) | **Issue 6:** provider IP-range lists not implemented. Only the port exists; the design is in an untracked draft, with no ADR. Managed-block marker strings unverified (LIMITATIONS §2.11). Real-world signature accuracy unmeasured | Fixtures only; no live provider response |
+| 7 Discovery + History (§7.2, §7.6) | Recorded responses, never live in CI | Cassettes replayed; `live` deselected by default and in CI (`tests/conftest.py`) | **Issue 29:** no end-to-end run with `--history` against a real archive (LIMITATIONS §2.16e). Recording freshness (§2.16d). Passive DNS not built (no key; within the brief) | Cassettes recorded live once, 2026-12-05; nothing live since |
+| 8 Analysis (§7.5 full) | `domain/robots` ≥ 95%; RFC and Google fixtures; property tests | `domain/robots` 98%; fixture and property tests in the passing full suite | **Issue 34:** Content-Signal `use` is not parsed into a field (§2.22a), so "§7.5 full" is met except this. **Issue 31:** all 20 bot catalogue entries `verified: false` (§2.19) | Fixtures only; protego is a second implementation, not ground truth |
+
+**Not part of this acceptance:**
+- Stage 10 acceptance itself;
+- any live validation (P7a, P7b and P7c are accepted as "Not executed");
+- any change to the open issues' status.

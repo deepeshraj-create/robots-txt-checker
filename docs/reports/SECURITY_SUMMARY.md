@@ -117,3 +117,92 @@ or exceptions documented"). A finding without an exception fails the check.
   its listed tests prove it; the list is reviewable and a missing test shows as a GAP.
 - Browser-adapter tests need Chromium; Camoufox's own tests skip on this host (issue 19).
 - pip-audit is one point in time and audits Python packages only (not the vendored HTMX).
+
+## Addendum (2026-12-08): bandit and pip-audit re-run on HEAD `e4c57b9`
+
+This addendum updates §11.5 with bandit and pip-audit results run on 2026-12-08, on HEAD
+`e4c57b918f31d8a696d36d5763162f89b6995e9e`.
+
+- **The body above is unchanged.** It is the P3 record, generated at `77c56c1`.
+- **Not re-run:** the security test mapping (662 cases). The P8 re-run of
+  `python -m benchmarks security` passed 7/7 (`docs/reports/evidence/p8_gates.txt`). Since then,
+  the tests ran inside the full suite: 3,554 passed, 3 skipped (Fix 2 validation).
+
+### bandit
+
+| Tree | Command | Issues | By severity | Lines of code | `# nosec` | Evidence |
+|---|---|---|---|---|---|---|
+| `src` | `uv run bandit -q -c pyproject.toml -r src -f json` | 0 | - | 27364 | 0 | exit code 0 |
+| `benchmarks` | `uv run bandit -q -r benchmarks -f json` | 16 | {'LOW': 14, 'MEDIUM': 2} | 6023 | 0 | `docs/reports/evidence/bandit_benchmarks_20261208.json` |
+
+- **bandit version:** 1.9.4.
+- **Run time:** 2026-12-08T06:07:28Z (`src`) and 06:07:30Z (`benchmarks`).
+- **Exit code:** the `benchmarks` run exits 1 because it has findings. That is expected, as in P3.
+
+**What changed since the P3 table: 15 findings became 16.**
+
+- **One new finding:** B311 at `benchmarks/performance.py:92`.
+  - It arrived with the P6 benchmark (`ed369b1`), after this report was generated (`a306a1e`).
+  - Its exception was added to `benchmarks/security.py` in the same commit, so the P8 re-run
+    counted it as documented. Only this committed table did not list it.
+- **No new finding in `src`.**
+- **Two P3 locations have moved** because `benchmarks/security.py` grew. These are the same
+  findings, not new ones:
+  - B314 moved from `security.py:350` to `:354`;
+  - B603 moved from `security.py:428` to `:432`.
+
+**All 16 findings on HEAD,** each with the exception text from `benchmarks/security.py`:
+
+| Finding | Severity | Location | Exception |
+|---|---|---|---|
+| B404 | LOW | `benchmarks/memory.py:44` | The harness starts the platform as a child process to measure its tree; argv is fixed. |
+| B603 | LOW | `benchmarks/memory.py:239` | Fixed argv built by the harness (the interpreter and a module name), never from input. |
+| B603 | LOW | `benchmarks/memory.py:455` | Fixed argv built by the harness (the interpreter and a module name), never from input. |
+| B404 | LOW | `benchmarks/nocrawl.py:29` | Runs pytest as a child process; argv is fixed. |
+| B603 | LOW | `benchmarks/nocrawl.py:386` | Fixed argv: this interpreter, pytest and constant marker expressions. |
+| **B311** | LOW | **`benchmarks/performance.py:92`** | Seeded `random` builds the fixed benchmark dataset (sizes, mix); not security. |
+| B404 | LOW | `benchmarks/results.py:18` | Reads `git rev-parse` and `git status` for the evidence metadata. |
+| B607 | LOW | `benchmarks/results.py:52` | `git` is found on PATH on purpose: the developer's own git. |
+| B603 | LOW | `benchmarks/results.py:52` | Fixed `git` argv; no input reaches it. |
+| B404 | LOW | `benchmarks/security.py:23` | Runs pytest and bandit as child processes; argv is fixed. |
+| B405 | LOW | `benchmarks/security.py:25` | Parses the JUnit XML that pytest wrote moments before in this run's own directory. |
+| B104 | MEDIUM | `benchmarks/security.py:98` | A string naming 0.0.0.0 as an address the SSRF guard must refuse; nothing binds to it. |
+| B314 | MEDIUM | `benchmarks/security.py:354` | Same file as B405: the harness's own pytest output, not untrusted XML. |
+| B603 | LOW | `benchmarks/security.py:432` | Fixed argv: this interpreter with pytest or bandit and constant paths. |
+| B404 | LOW | `benchmarks/smoke.py:25` | Starts the loopback fixture fleet as a child process; argv is fixed. |
+| B603 | LOW | `benchmarks/smoke.py:56` | Fixed argv: this interpreter and the fleet module. |
+
+**Assessment.**
+- **B311 is not a risk.** `random.Random(f"{seed}-{mix}")` builds the seeded, reproducible
+  benchmark dataset and has no security role.
+- **Nothing is suppressed.** No `# nosec` was added, and no code changed.
+- **Verdict:** `bandit_src_clean` PASS; `bandit_benchmarks_clean_or_exceptions_documented` PASS
+  (16 of 16 findings have an exception).
+
+### pip-audit (A10 scope, re-run)
+
+| Field | Value |
+|---|---|
+| Status | **clean**: 133 dependencies audited, 0 vulnerable |
+| Date (UTC) | 2026-12-08T05:58:41Z to 05:59:02Z |
+| Exit code | 0 |
+| Command | `uv run pip-audit --strict --no-deps --disable-pip -r requirements.audit.txt -f json --desc on --progress-spinner off`, the same flags as P3 |
+| Requirements | `uv export --frozen --format requirements-txt --all-extras --no-emit-project --no-hashes`: 138 pinned lines, 133 audited after environment markers |
+| Service | pypi (pip-audit 2.10.1 default) |
+| Raw output | `docs/reports/evidence/pip_audit_20261208.json`, with `pip_audit_20261208.meta.json` |
+
+**Notes on the run.**
+- **Where it wrote:** the export and the output were written to a scratch directory outside the
+  repository, then copied unchanged into `docs/reports/evidence/`. The P3 files (`pip_audit.json`,
+  `pip_audit.meta.json`) are kept as they were.
+- **Same dependency set as P3:** `uv.lock` and `pyproject.toml` are unchanged since `77c56c1`.
+  Only the vulnerability database is newer.
+- **What it sent:** package names and versions only. It installed nothing (`--no-deps
+  --disable-pip`). pip-audit printed its standard advice to hash pinned dependencies; this is a
+  warning, not a finding.
+
+### Result on HEAD
+
+- **Unchanged checks:** every P3 check stands.
+- **bandit and pip-audit:** re-run on HEAD and clean, or with documented exceptions.
+- **Accepted risks and limitations:** unchanged.

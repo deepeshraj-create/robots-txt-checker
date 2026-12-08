@@ -1,0 +1,13 @@
+{
+  "command": "uv run pip-audit --strict --no-deps --disable-pip -r <scratch>/requirements.audit.txt -f json --desc on --progress-spinner off -o <scratch>/pip_audit_fresh.json",
+  "export_command": "uv export --frozen --format requirements-txt --all-extras --no-emit-project --no-hashes -o <scratch>/requirements.audit.txt",
+  "scratch": "a session scratch directory outside the repository, so the run wrote nothing into the tree",
+  "date_utc": "2026-12-08T05:58:41Z",
+  "finished_utc": "2026-12-08T05:59:02Z",
+  "exit_code": 0,
+  "service": "pypi (pip-audit 2.10.1 default)",
+  "requirements": "export of uv.lock at commit e4c57b9, all extras, project excluded, 138 pinned lines; 133 audited after environment markers. uv.lock and pyproject.toml are unchanged since 77c56c1 (git diff --stat 77c56c1 e4c57b9 -- uv.lock pyproject.toml is empty)",
+  "approval": "A10 scope, re-confirmed by the user on 2026-12-08: package names and versions sent to the vulnerability service; nothing installed",
+  "raw_output": "docs/reports/evidence/pip_audit_20261208.json",
+  "note": "Copied unchanged from the scratch directory. The P3 run's files (pip_audit.json, pip_audit.meta.json) are kept as they were."
+}

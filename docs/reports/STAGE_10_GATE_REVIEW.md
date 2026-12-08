@@ -148,3 +148,31 @@ one that never ran, fails those tests). The referenced-id set did not change (46
 **Criterion 7 is MET.** The verdict stays **BLOCKED, not passed**: T1 NOT MET; T2 NOT MET under
 the currently applied reading of A9 (both paths); P7a–P7c NOT EXECUTED; Gates 6–8 formally
 unresolved; issues 6 and 41 OPEN; issues 42 and 43 unchanged.
+
+## Addendum 2 (2026-12-08): closure review on HEAD `e4c57b9`
+
+The verdict and tables above are the P8 record at `ed369b1` and are not changed. This addendum
+records what changed since then, judged under the same criteria (readiness report §9) and
+thresholds (§13.2).
+
+| # | Criterion | P8 result | Now | Evidence |
+|---|---|---|---|---|
+| 1 | Five §11 reports from actual runs | MET | MET | Plus `PERFORMANCE_ADDENDUM_FIX2.md` (§11.4) and the `SECURITY_SUMMARY.md` addendum (§11.5) |
+| 2 | Adapter report | MET with gaps | Unchanged | — |
+| 3 | Cloudflare report; live labelled or "Not executed" | MET | MET; live **"Not executed"** accepted by the user, 2026-12-08 | — |
+| 4 | No-crawl report | MET | MET | `only_robots_txt_requested` also holds in all 12 Fix 2 runs |
+| 5 | Performance against §8 | Report MET; targets NOT MET | **MET** | T1: 163.7, 163.7, 165.2 s. T2: all 12 runs under 500,000,000 bytes, highest 191,995,904. T6 pass. `PERFORMANCE_ADDENDUM_FIX2.md` |
+| 6 | Security summary | MET | MET, refreshed | bandit `benchmarks` 16 findings, 16 documented (B311 at `performance.py:92` added in P6); `src` 0; pip-audit 133 audited, 0 vulnerable (2026-12-08) |
+| 7 | Full suite, no-crawl, types, lint, contracts, security | MET | **MET** on HEAD | Full suite: 3,555 passed, 0 failed, 3 skipped; 94.49% coverage; `domain/robots` 98%. No-crawl: 623 passed, 2 skipped. Browser no-crawl: 23 passed, 21 skipped. Benchmarks: 211 passed, 1 skipped. ruff, format, mypy, lint-imports (4 kept), OpenAPI, alembic and bandit `src` clean (`docs/PROGRESS.md` "Stage 10 closure") |
+| 8 | No fabricated figures; live labelled | MET | MET | Every new figure is "Result class: fixture" |
+| 9 | §12 commands; `Makefile` UNVERIFIED | MET (UNVERIFIED) | Unchanged. The user retained the parity-test evidence under A11 (c) on 2026-12-08 | `tests/benchmarks/test_task_parity.py` |
+| 10 | No escalation after a stop | MET | MET | — |
+
+**Changes since P8:**
+- **T3:** no §8 target is NOT MET or NOT MEASURED any more, so nothing waits on a T3 decision.
+- **Gates 6–8:** accepted by the user on 2026-12-08, with limitations recorded
+  (`docs/REVIEW_GATES_6_7_8.md` §13).
+- **Issue 43:** resolved by `c70bee2` and `e4c57b9`.
+- **Still OPEN:** issues 6, 29 (deferred), 31, 34, 41 and 42.
+
+**Stage 10 acceptance is the user's decision.** This addendum does not mark Stage 10 accepted.

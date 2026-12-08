@@ -6,7 +6,9 @@ This is the evidence for Fix 2 (ADR 0027): a run hands each origin to its consum
 stored, and keeps only a compact summary. The full analyses are kept only when the caller asks for
 them.
 
-- **Code base:** commit `c70bee2` (Fix 1) plus the uncommitted Fix 2 changes.
+- **Code base:** commit `c70bee2` (Fix 1) plus the Fix 2 changes, uncommitted when measured and
+  committed unchanged afterwards as `e4c57b9` (2026-12-08). The provenance check and the official
+  §11.4 verdict are in `docs/reports/PERFORMANCE_ADDENDUM_FIX2.md`.
 - **Data:** fixture only, 1,000 origins on 1,000 distinct loopback hosts, seed 20261207, default
   politeness, HTTP adapter only. No live site.
 - **Memory measure:** peak RSS of a one-process tree counted by a Windows Job Object

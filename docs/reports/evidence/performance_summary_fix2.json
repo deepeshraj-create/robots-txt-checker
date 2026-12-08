@@ -1,0 +1,1009 @@
+{
+  "result_class": "fixture",
+  "metadata": {
+    "result_class": "fixture",
+    "date_utc": "2026-12-08T03:40:01+00:00",
+    "command": [
+      "python",
+      "-m",
+      "benchmarks",
+      "performance",
+      "--evidence-dir",
+      "var/bench/fix2",
+      "--summary",
+      "var/bench/fix2/fix2_summary.json"
+    ],
+    "commit": "c70bee21f58383e338e98920f1bb1de677929f14",
+    "working_tree_clean": false,
+    "host": {
+      "os": "Windows-11-10.0.26300-SP0",
+      "machine": "AMD64",
+      "processor": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+      "cpu_count": 16,
+      "memory_total_bytes": 16831942656
+    },
+    "python": {
+      "version": "3.12.4",
+      "implementation": "CPython"
+    },
+    "packages": {
+      "robots-intel": "0.1.0",
+      "httpx": "0.29.0",
+      "sqlalchemy": "2.1.9",
+      "fastapi": "0.165.1",
+      "uvicorn": "0.55.0"
+    }
+  },
+  "dataset": {
+    "origins": 1000,
+    "seed": 20261207,
+    "size_bands": [
+      [
+        0.6,
+        200,
+        2047
+      ],
+      [
+        0.3,
+        2048,
+        32767
+      ],
+      [
+        0.1,
+        32768,
+        262143
+      ]
+    ],
+    "mix_b": [
+      [
+        "valid",
+        0.85
+      ],
+      [
+        "missing",
+        0.05
+      ],
+      [
+        "forbidden",
+        0.05
+      ],
+      [
+        "server_error",
+        0.03
+      ],
+      [
+        "slow",
+        0.02
+      ]
+    ]
+  },
+  "runs": [
+    {
+      "label": "queued-A-1",
+      "path": "queued",
+      "mix": "A",
+      "wall_seconds": 163.68700000000536,
+      "origins_per_second": 6.109220646721898,
+      "run_state": "completed",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 1000,
+        "failed_count": 0,
+        "server_started_at": "2026-12-08T03:00:27.491840Z",
+        "server_finished_at": "2026-12-08T03:03:09.572842Z"
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 2,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 187924480,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 25628,
+            "role": "root",
+            "peak_working_set_bytes": 187924480,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 168992768,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 128.875,
+        "cpu_kernel_seconds": 18.875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1577,
+        "sampled_max_working_set_sum_bytes": 179478528,
+        "returncode": 0,
+        "process_wall_seconds": 168.6516288999992
+      },
+      "error": null
+    },
+    {
+      "label": "queued-A-2",
+      "path": "queued",
+      "mix": "A",
+      "wall_seconds": 163.71899999998277,
+      "origins_per_second": 6.108026557700116,
+      "run_state": "completed",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 1000,
+        "failed_count": 0,
+        "server_started_at": "2026-12-08T03:03:14.917017Z",
+        "server_finished_at": "2026-12-08T03:05:57.630849Z"
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 186720256,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 12720,
+            "role": "root",
+            "peak_working_set_bytes": 186720256,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 168607744,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 128.890625,
+        "cpu_kernel_seconds": 18.875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1572,
+        "sampled_max_working_set_sum_bytes": 182276096,
+        "returncode": 0,
+        "process_wall_seconds": 168.03641309999512
+      },
+      "error": null
+    },
+    {
+      "label": "queued-A-3",
+      "path": "queued",
+      "mix": "A",
+      "wall_seconds": 165.15600000001723,
+      "origins_per_second": 6.054881445420667,
+      "run_state": "completed",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 1000,
+        "failed_count": 0,
+        "server_started_at": "2026-12-08T03:06:03.350092Z",
+        "server_finished_at": "2026-12-08T03:08:47.445915Z"
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 190750720,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 29124,
+            "role": "root",
+            "peak_working_set_bytes": 190750720,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 171704320,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 129.1875,
+        "cpu_kernel_seconds": 18.703125,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1584,
+        "sampled_max_working_set_sum_bytes": 180199424,
+        "returncode": 0,
+        "process_wall_seconds": 169.4385476000025
+      },
+      "error": null
+    },
+    {
+      "label": "queued-B-1",
+      "path": "queued",
+      "mix": "B",
+      "wall_seconds": 152.375,
+      "origins_per_second": 6.562756357670222,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 870,
+        "failed_count": 130,
+        "server_started_at": "2026-12-08T03:08:53.112093Z",
+        "server_finished_at": "2026-12-08T03:11:24.491196Z"
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 4,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 189087744,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 28272,
+            "role": "root",
+            "peak_working_set_bytes": 189087744,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 170512384,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 119.203125,
+        "cpu_kernel_seconds": 17.296875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1466,
+        "sampled_max_working_set_sum_bytes": 189005824,
+        "returncode": 0,
+        "process_wall_seconds": 156.59507509999094
+      },
+      "error": null
+    },
+    {
+      "label": "queued-B-2",
+      "path": "queued",
+      "mix": "B",
+      "wall_seconds": 149.28099999998813,
+      "origins_per_second": 6.698776133600924,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 870,
+        "failed_count": 130,
+        "server_started_at": "2026-12-08T03:11:29.901403Z",
+        "server_finished_at": "2026-12-08T03:13:58.190297Z"
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 3,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 187809792,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 16348,
+            "role": "root",
+            "peak_working_set_bytes": 187809792,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 168452096,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 117.71875,
+        "cpu_kernel_seconds": 17.578125,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1438,
+        "sampled_max_working_set_sum_bytes": 177278976,
+        "returncode": 0,
+        "process_wall_seconds": 153.5272868000029
+      },
+      "error": null
+    },
+    {
+      "label": "queued-B-3",
+      "path": "queued",
+      "mix": "B",
+      "wall_seconds": 157.06299999999464,
+      "origins_per_second": 6.366871892170875,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "origin_count": 1000,
+        "completed_count": 870,
+        "failed_count": 130,
+        "server_started_at": "2026-12-08T03:14:03.673822Z",
+        "server_finished_at": "2026-12-08T03:16:39.827750Z"
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 3,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {
+        "jobs": 1000,
+        "states": {
+          "done": 1000
+        },
+        "attempts": {
+          "1": 1000
+        },
+        "jobs_whose_claims_differ_from_requests": 0
+      },
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 191995904,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 31588,
+            "role": "root",
+            "peak_working_set_bytes": 191995904,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 172564480,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 119.84375,
+        "cpu_kernel_seconds": 16.59375,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1507,
+        "sampled_max_working_set_sum_bytes": 185982976,
+        "returncode": 0,
+        "process_wall_seconds": 161.20204209999065
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-A-1",
+      "path": "synchronous",
+      "mix": "A",
+      "wall_seconds": 129.8780842,
+      "origins_per_second": 7.699528416665697,
+      "run_state": "completed",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 132.90599999998813
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 155484160,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 10412,
+            "role": "root",
+            "peak_working_set_bytes": 155484160,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 137023488,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 111.0625,
+        "cpu_kernel_seconds": 11.828125,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1245,
+        "sampled_max_working_set_sum_bytes": 152813568,
+        "returncode": 0,
+        "process_wall_seconds": 132.9275815000001
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-A-2",
+      "path": "synchronous",
+      "mix": "A",
+      "wall_seconds": 131.4930383,
+      "origins_per_second": 7.604965349713119,
+      "run_state": "completed",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 134.51600000000326
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 156516352,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 33616,
+            "role": "root",
+            "peak_working_set_bytes": 156516352,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 138952704,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 112.625,
+        "cpu_kernel_seconds": 12.03125,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1261,
+        "sampled_max_working_set_sum_bytes": 154501120,
+        "returncode": 0,
+        "process_wall_seconds": 134.51233100000536
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-A-3",
+      "path": "synchronous",
+      "mix": "A",
+      "wall_seconds": 130.858835,
+      "origins_per_second": 7.64182257927025,
+      "run_state": "completed",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 133.93700000000536
+      },
+      "retrieval_statuses": {
+        "success": 1000
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 156848128,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 32900,
+            "role": "root",
+            "peak_working_set_bytes": 156848128,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 138072064,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 112.21875,
+        "cpu_kernel_seconds": 11.984375,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1256,
+        "sampled_max_working_set_sum_bytes": 153673728,
+        "returncode": 0,
+        "process_wall_seconds": 133.92326519999187
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-B-1",
+      "path": "synchronous",
+      "mix": "B",
+      "wall_seconds": 154.6862873,
+      "origins_per_second": 6.464697145782488,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 157.78200000000652
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 157937664,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 30388,
+            "role": "root",
+            "peak_working_set_bytes": 157937664,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 139218944,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 107.484375,
+        "cpu_kernel_seconds": 11.625,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1473,
+        "sampled_max_working_set_sum_bytes": 152956928,
+        "returncode": 0,
+        "process_wall_seconds": 157.78613750002114
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-B-2",
+      "path": "synchronous",
+      "mix": "B",
+      "wall_seconds": 145.2371896,
+      "origins_per_second": 6.88528883514006,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 148.18799999999464
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 157982720,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 10940,
+            "role": "root",
+            "peak_working_set_bytes": 157982720,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 139321344,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 100.046875,
+        "cpu_kernel_seconds": 10.1875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1381,
+        "sampled_max_working_set_sum_bytes": 153563136,
+        "returncode": 0,
+        "process_wall_seconds": 148.20354579997365
+      },
+      "error": null
+    },
+    {
+      "label": "synchronous-B-3",
+      "path": "synchronous",
+      "mix": "B",
+      "wall_seconds": 147.1516943,
+      "origins_per_second": 6.795708365826135,
+      "run_state": "completed_with_failures",
+      "counts": {
+        "analysed": 1000,
+        "process_wall_seconds": 150.09400000001187
+      },
+      "retrieval_statuses": {
+        "access_denied": 50,
+        "not_found": 50,
+        "server_error": 30,
+        "success": 870
+      },
+      "concurrency": {
+        "requests": 1000,
+        "unfinished": 0,
+        "peak_in_flight": 1,
+        "max_in_flight_per_host": 1,
+        "hosts": 1000,
+        "max_requests_per_host": 1,
+        "min_spacing_seconds_same_host": null,
+        "paths": {
+          "/robots.txt": 1000
+        }
+      },
+      "jobs": {},
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 158871552,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 28604,
+            "role": "root",
+            "peak_working_set_bytes": 158871552,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 140079104,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 101.609375,
+        "cpu_kernel_seconds": 10.734375,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1396,
+        "sampled_max_working_set_sum_bytes": 153366528,
+        "returncode": 0,
+        "process_wall_seconds": 150.09121410001535
+      },
+      "error": null
+    }
+  ],
+  "exports": [
+    {
+      "format": "json",
+      "seconds": 115.332542,
+      "size_bytes": 566180558,
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 137216000,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 30728,
+            "role": "root",
+            "peak_working_set_bytes": 137216000,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 122355712,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 108.796875,
+        "cpu_kernel_seconds": 3.1875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1095,
+        "sampled_max_working_set_sum_bytes": 131936256,
+        "returncode": 0,
+        "process_wall_seconds": 118.22206460000598
+      }
+    },
+    {
+      "format": "csv",
+      "seconds": 118.3299615,
+      "size_bytes": 12804684,
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 122982400,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 30324,
+            "role": "root",
+            "peak_working_set_bytes": 122982400,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 105951232,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 112.734375,
+        "cpu_kernel_seconds": 2.515625,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 1122,
+        "sampled_max_working_set_sum_bytes": 121937920,
+        "returncode": 0,
+        "process_wall_seconds": 121.18711329999496
+      }
+    },
+    {
+      "format": "xlsx",
+      "seconds": 220.9546692,
+      "size_bytes": 41803407,
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 135659520,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 31048,
+            "role": "root",
+            "peak_working_set_bytes": 135659520,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 624013312,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 208.09375,
+        "cpu_kernel_seconds": 5.171875,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 2073,
+        "sampled_max_working_set_sum_bytes": 135266304,
+        "returncode": 0,
+        "process_wall_seconds": 223.7818460999988
+      }
+    },
+    {
+      "format": "txt",
+      "seconds": 76.3482766,
+      "size_bytes": 345653,
+      "memory": {
+        "platform": "win32",
+        "method": "Windows Job Object (breakaway disallowed); TotalProcesses from job accounting; PeakWorkingSetSize per process (the working set is Windows' counterpart of RSS)",
+        "sampling_interval_seconds": 0.1,
+        "total_processes": 1,
+        "tree_peak_rss_bytes": 122576896,
+        "tree_peak_rss_status": "MEASURED",
+        "tree_peak_rss_reason": "TotalProcesses == 1 (job accounting): the tree was one process; its PeakWorkingSetSize",
+        "per_process_peaks": [
+          {
+            "pid": 20280,
+            "role": "root",
+            "peak_working_set_bytes": 122576896,
+            "source": "PeakWorkingSetSize, read after the run"
+          }
+        ],
+        "per_process_peaks_note": "each process's own peak; never summed into a tree figure",
+        "job_peak_commit_bytes": 105578496,
+        "job_peak_commit_note": "committed private memory (commit, not RSS); never compared with an RSS target",
+        "cpu_user_seconds": 73.96875,
+        "cpu_kernel_seconds": 1.8125,
+        "root_peak_read_after_exit": true,
+        "samples_note": "sampled observation every interval: not a peak and not a bound",
+        "samples_count": 737,
+        "sampled_max_working_set_sum_bytes": 122445824,
+        "returncode": 0,
+        "process_wall_seconds": 79.36699249999947
+      }
+    }
+  ],
+  "export_source": "queued-A-1",
+  "targets": {
+    "T1_time": {
+      "verdict": "MET",
+      "detail": "all under 300 s: 163.7 s, 163.7 s, 165.2 s"
+    },
+    "T2_memory": {
+      "verdict": "MET",
+      "detail": "all 12 runs under 500,000,000 bytes; highest 191,995,904"
+    }
+  },
+  "invariants": {
+    "peak_jobs_within_global_concurrency": true,
+    "at_most_one_request_in_flight_per_host": true,
+    "no_job_handed_to_two_workers": true,
+    "only_robots_txt_requested": true,
+    "every_request_answered": true
+  },
+  "invariants_pass": true
+}

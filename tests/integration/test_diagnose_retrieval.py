@@ -143,7 +143,7 @@ async def test_cf_45_a_refused_connection_is_probed_for_real(local_container: Co
     origin = f"http://127.0.0.1:{_closed_port()}"
     plan = plan_origins([origin])
     options = local_container.analysis_options(agents=("*",), probe_paths=("/",))
-    result = await local_container.analyse_run()(plan, options)
+    result = await local_container.analyse_run()(plan, options, retain_analyses=True)
     analysis = result.analyses[0]
     assert analysis.retrieval_status is RetrievalStatus.CONNECTION_FAILURE
     assert analysis.diagnosis is not None
@@ -166,7 +166,7 @@ async def test_cf_45_a_challenge_is_diagnosed_end_to_end_without_leaving_robots_
     with FixtureServer(root_mode="challenge") as server:
         plan = plan_origins([server.origin])
         options = local_container.analysis_options(agents=("*",), probe_paths=("/",))
-        result = await local_container.analyse_run()(plan, options)
+        result = await local_container.analyse_run()(plan, options, retain_analyses=True)
         paths = server.log.paths
     assert set(paths) == {"/robots.txt"}
 
@@ -191,7 +191,7 @@ async def test_a_success_is_diagnosed_without_a_root_cause(
 ) -> None:
     plan = plan_origins([fixture_server.origin])
     options = local_container.analysis_options(agents=("*",), probe_paths=("/",))
-    result = await local_container.analyse_run()(plan, options)
+    result = await local_container.analyse_run()(plan, options, retain_analyses=True)
     analysis = result.analyses[0]
     assert analysis.diagnosis is not None
     assert analysis.diagnosis.diagnosis.root_cause is None
@@ -210,7 +210,7 @@ async def test_cf_43_the_report_is_recomputed_from_storage_and_goes_with_the_run
     with FixtureServer(root_mode="challenge") as server:
         plan = plan_origins([server.origin])
         options = local_container.analysis_options(agents=("*",), probe_paths=("/",))
-        result = await local_container.analyse_run()(plan, options)
+        result = await local_container.analyse_run()(plan, options, retain_analyses=True)
         requests_during_run = len(server.log.paths)
         (origin_id,) = result.origin_ids.values()
 
@@ -260,6 +260,6 @@ async def test_r_12_a_run_writes_nothing_into_the_source_tree(
     before = snapshot()
     plan = plan_origins([fixture_server.origin])
     options = local_container.analysis_options(agents=("*",), probe_paths=("/",))
-    await local_container.analyse_run()(plan, options)
+    await local_container.analyse_run()(plan, options, retain_analyses=True)
     assert snapshot() == before
     assert ROOT.as_posix() not in local_settings.database.url

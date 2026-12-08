@@ -57,26 +57,27 @@ async def run(
             await connection.run_sync(Base.metadata.create_all)
         plan = plan_origins(origins, source="benchmark")
         watch = Stopwatch()
+        # As the CLI calls it: no analysis kept once it is stored (Stage 10 T2).
         result = await container.analyse_run()(plan, container.analysis_options())
         elapsed = watch.seconds
     finally:
         await container.aclose()
 
-    statuses = Counter(str(analysis.retrieval_status) for analysis in result.analyses)
+    statuses = Counter(str(summary.retrieval_status) for summary in result.summaries)
     return {
         "path": "synchronous (AnalyseRun in-process through BenchmarkContainer)",
         "run_state": str(result.state),
         "origins": len(origins),
-        "analysed": len(result.analyses),
+        "analysed": len(result.summaries),
         "wall_seconds_in_use_case": elapsed,
         "retrieval_status_counts": dict(sorted(statuses.items())),
         "per_origin": [
             {
-                "origin": analysis.resource.origin.key,
-                "retrieval_status": str(analysis.retrieval_status),
-                "stop_reason": analysis.stop_reason,
+                "origin": summary.origin_key,
+                "retrieval_status": str(summary.retrieval_status),
+                "stop_reason": summary.stop_reason,
             }
-            for analysis in result.analyses
+            for summary in result.summaries
         ],
         "settings": {
             "allow_private_addresses": settings.retrieval.allow_private_addresses,

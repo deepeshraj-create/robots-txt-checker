@@ -52,7 +52,7 @@ async def test_one_origin_is_analysed_end_to_end_with_exactly_one_request(
 ) -> None:
     """The Stage 5a gate, stated as one test."""
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
 
     assert fixture_server.log.paths == ("/robots.txt",)
     assert fixture_server.log.bait_hits() == ()
@@ -72,7 +72,7 @@ async def test_the_rules_are_parsed_and_matched_for_each_agent(
     """The fixture file disallows ``/admin`` and allows ``/admin/public``, so a
     correct longest-match with Allow winning ties is visible in the verdicts."""
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     analysis = result.analyses[0]
 
     assert analysis.parse is not None
@@ -87,7 +87,7 @@ async def test_a_sitemap_declaration_is_reported_and_never_requested(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     parse = result.analyses[0].parse
     assert parse is not None
     assert [sitemap.url for sitemap in parse.sitemaps] == ["https://example.test/sitemap.xml"]
@@ -103,7 +103,7 @@ async def test_the_run_the_origin_and_the_attempt_are_all_stored(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     origin_id = result.origin_ids[plan.resources[0].origin.key]
 
     async with local_container.unit_of_work() as uow:
@@ -128,7 +128,7 @@ async def test_the_raw_bytes_are_stored_content_addressed(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     body = result.analyses[0].execution.body
     assert body is not None
 
@@ -147,7 +147,7 @@ async def test_a_stored_attempt_can_be_reanalysed_without_refetching(
     log shows the origin was not asked a second time.
     """
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     origin_id = result.origin_ids[plan.resources[0].origin.key]
 
     async with local_container.unit_of_work() as uow:
@@ -167,7 +167,7 @@ async def test_the_parse_is_cached_by_raw_digest_and_parser_version(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([fixture_server.origin])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     analysis = result.analyses[0]
     assert analysis.parse is not None
     assert analysis.execution.body is not None
@@ -186,7 +186,7 @@ async def test_rejected_inputs_are_stored_against_the_run(
 ) -> None:
     """A 500-row file that yields 480 results has to account for the other 20."""
     plan = plan_origins([fixture_server.origin, "not a url at all", "Domain"])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
 
     async with local_container.unit_of_work() as uow:
         rejected = await uow.runs.list_rejected_inputs(result.run_id)
@@ -203,7 +203,7 @@ async def test_the_resource_is_recorded_as_the_authoritative_one(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([f"{fixture_server.origin}/products/42?page=3"])
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     origin_id = result.origin_ids[plan.resources[0].origin.key]
 
     async with local_container.unit_of_work() as uow:
@@ -265,7 +265,7 @@ async def test_each_outcome_keeps_its_axes_separate(
 ) -> None:
     for server in server_in(mode):
         plan = plan_origins([server.origin])
-        result = await local_container.analyse_run()(plan, options(local_container))
+        result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         analysis = result.analyses[0]
 
         assert analysis.retrieval_status is retrieval, mode
@@ -281,7 +281,7 @@ async def test_an_unreadable_origin_is_never_reported_as_permission_to_crawl(
     up to a permissive file, which is the mistake with real consequences."""
     for server in server_in("challenge"):
         plan = plan_origins([server.origin])
-        result = await local_container.analyse_run()(plan, options(local_container))
+        result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         analysis = result.analyses[0]
 
         assert analysis.readable is False
@@ -302,7 +302,7 @@ async def test_a_404_means_the_rules_are_absent_not_that_they_were_read(
     having read the origin's own rules."""
     for server in server_in("missing"):
         plan = plan_origins([server.origin])
-        result = await local_container.analyse_run()(plan, options(local_container))
+        result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         analysis = result.analyses[0]
         assert analysis.policy_status is EffectivePolicyStatus.FULL_ALLOW
         assert analysis.readable is False
@@ -314,7 +314,7 @@ async def test_a_redirect_to_a_homepage_blocks_the_origin_and_fetches_nothing(
 ) -> None:
     for server in server_in("redirect-homepage"):
         plan = plan_origins([server.origin])
-        result = await local_container.analyse_run()(plan, options(local_container))
+        result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         analysis = result.analyses[0]
         assert analysis.retrieval_status is RetrievalStatus.BLOCKED_BY_POLICY
         assert analysis.policy_status is EffectivePolicyStatus.UNKNOWN
@@ -334,7 +334,7 @@ async def test_a_run_of_several_origins_requests_one_robots_txt_from_each(
             for third in server_in("challenge"):
                 plan = plan_origins([first.origin, second.origin, third.origin])
                 run = local_container.analyse_run()
-                result = await run(plan, options(local_container))
+                result = await run(plan, options(local_container), retain_analyses=True)
 
                 assert len(result.analyses) == 3
                 for server in (first, second, third):
@@ -353,7 +353,7 @@ async def test_a_duplicate_origin_costs_one_request_not_two(
     plan = plan_origins(
         [fixture_server.origin, f"{fixture_server.origin}/", f"{fixture_server.origin}/login"]
     )
-    result = await local_container.analyse_run()(plan, options(local_container))
+    result = await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
 
     assert plan.origin_count == 1
     assert len(plan.duplicates) == 2

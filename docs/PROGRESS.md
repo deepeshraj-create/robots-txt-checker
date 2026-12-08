@@ -14,7 +14,10 @@ source of truth for where the rebuild stands.
   2026-12-07 the user authorised P3, P4, P5, P6 and P8 as one continuous execution, one commit per
   phase. P3 committed as `a306a1e`; P4 committed as `b9ba1c6`; P5 committed as `6e39b46`; P6 committed as `ed369b1`; P8 gate review committed (see
   "Stage 10 P8"): **the Stage 10 gate is BLOCKED, not passed** (T1 and T2 NOT MET). Issue 44
-  resolved 2026-12-08 in `b296b77`; the full suite passes.** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
+  resolved 2026-12-08 in `b296b77`; the full suite passes. Fix 1 (bulk projection insert)
+  committed 2026-12-08 as `c70bee2`: T1 MET. Fix 2 (a run streams each origin and keeps a
+  summary, ADR 0027) implemented 2026-12-08, **uncommitted, awaiting review**: T2 MET in the
+  re-run benchmark. The gate review itself has not been re-run; see "Stage 10 Fix 1 and Fix 2".** *(Earlier: Stage 10 not started and not authorised.)* *(Earlier text, kept:)* Stage 9 in progress under the user's
   full Stage 9 authorisation
   (2026-12-07: 9b–9e autonomously, five decisions recorded in ADR 0022; Stage 10 not authorised).
   **Stage 9b committed** as `e2ddcf3`; **Stage 9c** committed as `7b6b322`; **Stage 9d** committed as `a0457e9`; **Stage 9e** committed as `992ad5b`; **Gate 9: READY FOR STAGE 10 with accepted limitations** — see their sections. Stage 10 not started. **After Gate 9:** HTMX 2.0.11 is vendored (ADR 0025). After the user's review and approval it was committed on 2026-12-07 as `200de55`; the issue 40 test-only fix was committed separately as `3dc835a`. The Stage 9 closing review (2026-12-07) is recorded in its own section below; the user accepted Stage 9 the same day. Earlier: Stage 9a **committed** as `97e2e21` (2026-12-06), awaiting the user's review. **Before it,** Stage 8 **complete** — 8a–8d committed, **Gate 8 passed** (2026-12-05),
@@ -556,6 +559,43 @@ never ran, fails the P5 tests); the referenced-id set unchanged (46 CF and 13 R 
 T2 NOT MET under the applied reading of A9 (both paths), both waiting on the user (T3).
 P7a–P7c NOT EXECUTED; Gates 6–8 formally unresolved; issues 6 and 41 OPEN; issues 42 and 43
 unchanged.
+
+---
+
+### Stage 10 Fix 1 and Fix 2 — T1 and T2 (2026-12-08)
+
+Both were investigated first (fixture only, scratch scripts outside the tree), then approved one at
+a time.
+
+**Fix 1, committed `c70bee2`.** `SqlAnalysisRepository.put_origin_projection` writes the four
+projection tables with one bulk `insert()` each instead of one ORM object per row. Same rows,
+same transaction. That write was 59% of a run's time.
+- **Verified by:** `uv run pytest --cov --cov-fail-under=85`: 3,531 passed, 3 skipped, 94.40%;
+  `domain/robots` 98%; nocrawl 623 passed; ruff, format, mypy --strict and lint-imports clean.
+- **Benchmark:** `python -m benchmarks performance --evidence-dir var/bench/fix1`. Queued Mix A
+  took 162.4, 159.6 and 161.2 s: **T1 MET**. T2 was still NOT MET (synchronous
+  678,879,232–753,422,336 bytes).
+
+**Fix 2, uncommitted, awaiting review (ADR 0027).** `AnalyseRun` hands each origin to a consumer
+once it is committed and keeps an `OriginSummary`, not the analysis. `retain_analyses=True` is the
+opt-in. The CLI buffers its summary and spools its report (`ReportStream`), byte-identical to
+before. `benchmarks/run_platform.py` runs as the CLI does.
+- **Verified by:** `uv run pytest --cov --cov-fail-under=85`: 3,554 passed, 3 skipped, 94%;
+  `domain/robots` 98%; `pytest -m nocrawl` 623 passed, 2 skipped; queued-run tests 12 passed;
+  ruff, format, mypy --strict and lint-imports (4 contracts) clean.
+- **Benchmark:** `python -m benchmarks performance --evidence-dir var/bench/fix2 --summary
+  var/bench/fix2/fix2_summary.json`:
+  - **T1 MET:** 163.7, 163.7, 165.2 s.
+  - **T2 MET:** all 12 runs under 500,000,000 bytes; synchronous 155,484,160–158,871,552; highest
+    191,995,904, queued.
+  - **T6 pass.**
+- **CLI `--output`, 1,000 Mix A** (scratch measurement): 5,510,934,528 bytes before, 184,795,136
+  after.
+- **Evidence:** `docs/reports/FIX2_SYNC_MEMORY.md`.
+
+The gate review (`docs/reports/STAGE_10_GATE_REVIEW.md`) and the P6 evidence are historical and
+**not** modified. Whether the gate can now pass is the user's decision: P7a–P7c are still NOT
+EXECUTED, Gates 6–8 are formally unresolved, and issues 6 and 41 are OPEN.
 
 ---
 

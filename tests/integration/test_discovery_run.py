@@ -21,7 +21,7 @@ ON = DiscoveryOptions(enabled=True)
 async def test_discovery_is_off_by_default_and_adds_nothing(local_container: Container) -> None:
     with FixtureServer(root_mode="discovery") as server:
         result = await local_container.analyse_run()(
-            plan_origins([server.origin]), local_container.analysis_options()
+            plan_origins([server.origin]), local_container.analysis_options(), retain_analyses=True
         )
         assert server.log.paths == ("/robots.txt",)
     assert len(result.analyses) == 1
@@ -39,7 +39,10 @@ async def test_evidenced_hosts_are_recorded_and_the_confident_one_is_analysed(
 ) -> None:
     with FixtureServer(root_mode="discovery") as server:
         result = await local_container.analyse_run()(
-            plan_origins([server.origin]), local_container.analysis_options(), discovery=ON
+            plan_origins([server.origin]),
+            local_container.analysis_options(),
+            discovery=ON,
+            retain_analyses=True,
         )
         paths = server.log.paths
         bait = server.log.bait_hits()
@@ -73,7 +76,10 @@ async def test_evidenced_hosts_are_recorded_and_the_confident_one_is_analysed(
 async def test_discovery_is_persisted_with_the_origin(local_container: Container) -> None:
     with FixtureServer(root_mode="discovery") as server:
         result = await local_container.analyse_run()(
-            plan_origins([server.origin]), local_container.analysis_options(), discovery=ON
+            plan_origins([server.origin]),
+            local_container.analysis_options(),
+            discovery=ON,
+            retain_analyses=True,
         )
         port = server.port
 
@@ -105,7 +111,10 @@ async def test_discovery_is_persisted_with_the_origin(local_container: Container
 async def test_the_report_carries_discovery(local_container: Container) -> None:
     with FixtureServer(root_mode="discovery") as server:
         result = await local_container.analyse_run()(
-            plan_origins([server.origin]), local_container.analysis_options(), discovery=ON
+            plan_origins([server.origin]),
+            local_container.analysis_options(),
+            discovery=ON,
+            retain_analyses=True,
         )
     report = build_report(result, generated_at="2026-12-05T00:00:00+00:00")
     first, extra = report["origins"]
@@ -124,6 +133,7 @@ async def test_a_failing_additional_origin_does_not_fail_the_run(local_container
             plan_origins([server.origin]),
             local_container.analysis_options(),
             discovery=DiscoveryOptions(enabled=True, default_port_variant=True),
+            retain_analyses=True,
         )
     assert [a.resource.kind for a in result.analyses] == [ResourceKind.AUTHORITATIVE, ResourceKind.ADDITIONAL]
     assert result.analyses[1].resource.origin.key == "http://127.0.0.1"
@@ -134,7 +144,9 @@ async def test_a_failing_additional_origin_does_not_fail_the_run(local_container
 async def test_an_origin_already_in_the_input_is_not_analysed_twice(local_container: Container) -> None:
     with FixtureServer(root_mode="discovery") as server:
         plan = plan_origins([server.origin, f"http://localhost:{server.port}"])
-        result = await local_container.analyse_run()(plan, local_container.analysis_options(), discovery=ON)
+        result = await local_container.analyse_run()(
+            plan, local_container.analysis_options(), discovery=ON, retain_analyses=True
+        )
         assert server.log.paths == ("/robots.txt", "/robots.txt")
     assert all(a.resource.kind is ResourceKind.AUTHORITATIVE for a in result.analyses)
 
@@ -148,7 +160,10 @@ async def test_third_party_sources_are_not_asked_about_an_ip_origin(local_contai
     sources_on = DiscoveryOptions(enabled=True, certificate_transparency=True, common_crawl_index=True)
     with FixtureServer(root_mode="discovery") as server:
         result = await local_container.analyse_run()(
-            plan_origins([server.origin]), local_container.analysis_options(), discovery=sources_on
+            plan_origins([server.origin]),
+            local_container.analysis_options(),
+            discovery=sources_on,
+            retain_analyses=True,
         )
         paths = server.log.paths
         port = server.port

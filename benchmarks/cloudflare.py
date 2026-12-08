@@ -969,7 +969,8 @@ async def run_ladder(samples: Sequence[Sample], work: Path) -> list[LadderResult
             async with container.engine.begin() as connection:
                 await connection.run_sync(Base.metadata.create_all)
             plan = plan_origins(origins, source="benchmark")
-            result = await container.analyse_run()(plan, container.analysis_options())
+            # Every ladder's attempts and diagnosis are read below, so the analyses are kept.
+            result = await container.analyse_run()(plan, container.analysis_options(), retain_analyses=True)
         finally:
             await container.aclose()
         requests = fleet.requests

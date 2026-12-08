@@ -22,8 +22,14 @@ Two rules the shape obeys:
 
 from __future__ import annotations
 
+import contextlib
 import json
-from typing import Any, Final
+import shutil
+import tempfile
+from collections.abc import Iterator
+from pathlib import Path
+from types import TracebackType
+from typing import IO, Any, Final, Self
 
 from robots_intel.application.ports.retrieval import AdapterExecution
 from robots_intel.application.use_cases.analyse_origin import AgentAssessment, OriginAnalysis
@@ -42,6 +48,7 @@ __all__ = [
     "LIMITS_NOTE",
     "REPORT_VERSION",
     "SCHEMA_VERSION",
+    "ReportStream",
     "build_report",
     "catalogue_document",
     "origin_document",
@@ -83,7 +90,24 @@ def render_json(result: RunResult, *, generated_at: str, indent: int | None = 2)
 
 
 def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
-    """Build the report document for a finished run."""
+    """Build the report document for a finished run whose analyses were kept."""
+    return {
+        **_head(result, generated_at=generated_at),
+        "origins": [
+            _origin(
+                analysis,
+                result.origin_ids.get(analysis.resource.origin.key, ""),
+                result.discovery.get(analysis.resource.origin.key),
+                result.history.get(analysis.resource.origin.key),
+                result.history_changes.get(analysis.resource.origin.key),
+            )
+            for analysis in result.analyses
+        ],
+    }
+
+
+def _head(result: RunResult, *, generated_at: str) -> dict[str, Any]:
+    """Everything before ``origins``, which is the last key of the document."""
     return {
         "schema_version": SCHEMA_VERSION,
         "report_version": REPORT_VERSION,
@@ -94,7 +118,7 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
             "origin_count": result.plan.origin_count,
             "completed_count": result.completed,
             "failed_count": result.failed,
-            "readable_count": sum(1 for analysis in result.analyses if analysis.readable),
+            "readable_count": result.readable,
         },
         "inputs": {
             "rejected": [
@@ -118,17 +142,104 @@ def build_report(result: RunResult, *, generated_at: str) -> dict[str, Any]:
             ],
         },
         "bot_catalogue": _catalogue(result.catalogue),
-        "origins": [
-            _origin(
-                analysis,
-                result.origin_ids.get(analysis.resource.origin.key, ""),
-                result.discovery.get(analysis.resource.origin.key),
-                result.history.get(analysis.resource.origin.key),
-                result.history_changes.get(analysis.resource.origin.key),
-            )
-            for analysis in result.analyses
-        ],
     }
+
+
+class ReportStream:
+    """The same report as :func:`render_json`, built one origin at a time (Stage 10 T2).
+
+    A run hands each origin over as it is stored (``AnalyseRun``'s consumer);
+    its block is serialised at once into a temporary spool file and the
+    analysis is let go. :meth:`write` then writes the head, whose ``run``
+    counts are known only at the end, and copies the spool after it. The
+    result is byte-for-byte what ``render_json`` gives for the same run, with
+    or without ``indent``: each block is serialised by the same ``_origin`` and
+    indented to the depth ``json.dumps`` would give it inside the list. No more
+    than one origin's document is ever in memory.
+
+    The spool is an anonymous temporary file, removed when it is closed, and
+    :meth:`write_file` replaces its target only once the whole report is
+    written, so a failure leaves neither a spool nor a half-written report.
+    """
+
+    def __init__(self, *, indent: int | None = 2) -> None:
+        self._indent = indent
+        self._spool: IO[bytes] = tempfile.TemporaryFile()  # noqa: SIM115 - closed by close()
+        self._count = 0
+
+    def add(
+        self,
+        analysis: OriginAnalysis,
+        origin_id: str,
+        discovery: DiscoveryOutcome | None,
+        history: HistoryOutcome | None = None,
+        changes: HistoryChanges | None = None,
+    ) -> None:
+        document = _origin(analysis, origin_id, discovery, history, changes)
+        if self._indent is None:
+            text = json.dumps(document, ensure_ascii=False)
+            separator = ", "
+        else:
+            pad = "\n" + " " * (2 * self._indent)
+            text = pad[1:] + json.dumps(document, indent=self._indent, ensure_ascii=False).replace("\n", pad)
+            separator = ",\n"
+        self._spool.write(((separator if self._count else "") + text).encode("utf-8"))
+        self._count += 1
+
+    def write(self, result: RunResult, out: IO[bytes], *, generated_at: str) -> None:
+        """The whole report to ``out``: the head, then the spooled origins."""
+        head = _head(result, generated_at=generated_at)
+        self._spool.flush()
+        self._spool.seek(0)
+        if self._indent is None:
+            out.write((json.dumps(head, ensure_ascii=False)[:-1] + ', "origins": [').encode("utf-8"))
+            shutil.copyfileobj(self._spool, out)
+            out.write(b"]}")
+            return
+        level = " " * self._indent
+        # ``json.dumps`` of a non-empty dict with an indent ends with "\n}".
+        out.write((json.dumps(head, indent=self._indent, ensure_ascii=False)[:-2]).encode("utf-8"))
+        if not self._count:
+            out.write(f',\n{level}"origins": []\n}}'.encode())
+            return
+        out.write(f',\n{level}"origins": [\n'.encode())
+        shutil.copyfileobj(self._spool, out)
+        out.write(f"\n{level}]\n}}".encode())
+
+    def write_file(self, result: RunResult, target: Path, *, generated_at: str) -> None:
+        """Write the report beside ``target`` and rename it into place on success."""
+        with _atomic(target) as handle:
+            self.write(result, handle, generated_at=generated_at)
+
+    def close(self) -> None:
+        self._spool.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        self.close()
+
+
+@contextlib.contextmanager
+def _atomic(target: Path) -> Iterator[IO[bytes]]:
+    """As the exports write (``exports._atomic``): a temporary file beside ``target``, renamed on success."""
+    handle = tempfile.NamedTemporaryFile(  # noqa: SIM115 - closed below in every path
+        "wb", dir=target.parent, prefix=".partial-", delete=False
+    )
+    try:
+        yield handle
+        handle.close()
+        Path(handle.name).replace(target)
+    except BaseException:
+        handle.close()
+        Path(handle.name).unlink(missing_ok=True)
+        raise
 
 
 # --------------------------------------------------------------------------- #

@@ -51,7 +51,7 @@ async def test_a_run_stores_a_projection_that_agrees_with_its_analysis(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     analysis = result.analyses[0]
     origin_id = result.origin_ids[analysis.resource.origin.key]
@@ -80,7 +80,7 @@ async def test_the_cross_origin_question_is_answered_from_the_tables(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     analysis = result.analyses[0]
     origin_id = result.origin_ids[analysis.resource.origin.key]
@@ -104,7 +104,9 @@ async def test_the_cross_origin_question_is_answered_from_the_tables(
 async def test_an_unreadable_robots_txt_stores_no_projection(local_container: Container) -> None:
     """A 404 has no groups or rules; an empty projection would read as "a file with no rules"."""
     for server in server_in("missing"):
-        result = await local_container.analyse_run()(plan_origins([server.origin]), options(local_container))
+        result = await local_container.analyse_run()(
+            plan_origins([server.origin]), options(local_container), retain_analyses=True
+        )
         analysis = result.analyses[0]
         origin_id = result.origin_ids[analysis.resource.origin.key]
         async with local_container.unit_of_work() as uow:
@@ -137,7 +139,7 @@ async def test_a_projection_is_replaced_whole_never_patched(
 ) -> None:
     """A reanalysis must not leave a rule from the old analysis behind."""
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     origin_id = next(iter(result.origin_ids.values()))
     old = AnalysisProjection(
@@ -163,7 +165,7 @@ async def test_an_empty_projection_reads_back_as_none(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     origin_id = next(iter(result.origin_ids.values()))
     async with local_container.unit_of_work() as uow:
@@ -287,8 +289,8 @@ def _rich_projection(base: AnalysisProjection) -> AnalysisProjection:
 
 
 async def _two_origins(container: Container, origin: str) -> tuple[str, str, AnalysisProjection]:
-    first = await container.analyse_run()(plan_origins([origin]), options(container))
-    second = await container.analyse_run()(plan_origins([origin]), options(container))
+    first = await container.analyse_run()(plan_origins([origin]), options(container), retain_analyses=True)
+    second = await container.analyse_run()(plan_origins([origin]), options(container), retain_analyses=True)
     analysis = first.analyses[0]
     projection = project_analysis(analysis, profile=str(options(container).profile))
     assert projection is not None
@@ -332,7 +334,7 @@ async def test_the_projection_can_follow_its_origin_in_one_transaction(
 ) -> None:
     """The origin and its projection are written in one unit of work (``AnalyseRun._store``)."""
     first = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     analysis = first.analyses[0]
     projection = project_analysis(analysis, profile="rfc9309")
@@ -370,7 +372,7 @@ async def test_a_duplicate_rule_line_is_refused_and_the_old_projection_survives(
 ) -> None:
     """The uniqueness constraint still applies, and a failed replace rolls back whole."""
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     origin_id = next(iter(result.origin_ids.values()))
     async with local_container.unit_of_work() as uow:
@@ -387,7 +389,7 @@ async def test_a_rolled_back_projection_leaves_no_rows(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     result = await local_container.analyse_run()(
-        plan_origins([fixture_server.origin]), options(local_container)
+        plan_origins([fixture_server.origin]), options(local_container), retain_analyses=True
     )
     origin_id = next(iter(result.origin_ids.values()))
     async with local_container.unit_of_work() as uow:

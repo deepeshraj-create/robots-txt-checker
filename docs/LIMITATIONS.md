@@ -207,6 +207,8 @@ unmeasured.** P6 measures them with the approved datasets (`docs/STAGE_10_READIN
 performance` (fixture, 1,000 distinct loopback hosts): T1 queued Mix A 307.7, 287.7, 291.5 s;
 T2 the synchronous path 686,940,160–762,621,952 bytes. Details in §2.35 and
 `docs/reports/PERFORMANCE.md`. The entry stays: the targets are measured but not met.
+*Update 2026-12-08:* after Fix 1 and Fix 2, a re-run meets T1 and T2 (§2.35). The gate is
+re-assessed by the user, not here.
 
 ### 2.9 One known flaky test
 
@@ -758,6 +760,20 @@ by name).
 - **Exports (T7, reported only)** of 1,000 origins: JSON 566,180,623 bytes in 119.2 s; CSV (zip)
   12,804,393 bytes in 119.2 s; XLSX 41,802,841 bytes in 219.1 s; TXT 345,653 bytes in 76.2 s.
 - SQLite only (PostgreSQL not measured); one Windows host; Linux memory UNVERIFIED.
+
+**Update (2026-12-08): both targets met in a re-run, on the same host and fixtures.** The figures
+above are the P6 record and stay as they were.
+- **Fix 1 (`c70bee2`, bulk projection insert):** queued Mix A 162.4, 159.6 and 161.2 s.
+- **Fix 2 (ADR 0027, uncommitted at the time of writing; a run keeps summaries, not analyses):**
+  - queued Mix A 163.7, 163.7 and 165.2 s: **T1 MET**;
+  - all 12 runs under 500,000,000 bytes, synchronous 155,484,160–158,871,552: **T2 MET**;
+  - T6 pass.
+
+Evidence: `docs/reports/FIX2_SYNC_MEMORY.md`. What stays unproven:
+- one host, one fixture network, so a real network's time is longer;
+- memory with discovery and history switched on (NOT MEASURED);
+- Linux memory (UNVERIFIED);
+- the synchronous runs were 3–9% slower than in the Fix 1 run, cause NOT MEASURED.
 
 ### 2.36 The Stage 10 gate is not passed (P8, 2026-12-07)
 

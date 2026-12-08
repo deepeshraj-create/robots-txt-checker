@@ -84,7 +84,7 @@ async def test_an_ordinary_origin_is_asked_for_exactly_one_url(
     local_container: Container, fixture_server: FixtureServer
 ) -> None:
     plan = plan_origins([fixture_server.origin])
-    await local_container.analyse_run()(plan, options(local_container))
+    await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     assert fixture_server.log.paths == ("/robots.txt",)
 
 
@@ -102,7 +102,7 @@ async def test_no_failure_mode_leads_to_a_second_kind_of_request(
     """
     for server in server_in(mode):
         plan = plan_origins([server.origin])
-        await local_container.analyse_run()(plan, options(local_container))
+        await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         assert_only_robots_was_requested(server)
 
 
@@ -112,7 +112,7 @@ async def test_a_slow_origin_is_not_retried_against_a_different_url(
 ) -> None:
     for server in server_in("slow"):
         plan = plan_origins([server.origin])
-        await local_container.analyse_run()(plan, options(local_container))
+        await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         assert_only_robots_was_requested(server)
 
 
@@ -123,7 +123,7 @@ async def test_a_redirect_to_a_homepage_never_fetches_the_homepage(
     coming out. httpx would have followed it happily."""
     for server in server_in("redirect-homepage"):
         plan = plan_origins([server.origin])
-        await local_container.analyse_run()(plan, options(local_container))
+        await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         assert "/" not in server.log.paths
         assert server.log.bait_hits() == ()
 
@@ -133,7 +133,7 @@ async def test_a_redirect_to_a_sitemap_never_downloads_the_sitemap(
 ) -> None:
     for server in server_in("redirect-sitemap"):
         plan = plan_origins([server.origin])
-        await local_container.analyse_run()(plan, options(local_container))
+        await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
         assert "/sitemap.xml" not in server.log.paths
 
 
@@ -150,7 +150,7 @@ async def test_a_cross_origin_redirect_asks_each_origin_only_for_its_robots_txt(
     for target in server_in():
         for source in server_in(redirect_to=f"{target.origin}/robots.txt"):
             plan = plan_origins([source.origin])
-            await local_container.analyse_run()(plan, options(local_container))
+            await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
 
             assert source.log.paths == ("/robots.txt",)
             assert target.log.paths == ("/robots.txt",)
@@ -164,7 +164,7 @@ async def test_a_redirect_chain_cannot_be_used_to_reach_a_homepage_elsewhere(
     for target in server_in("redirect-homepage"):
         for source in server_in(redirect_to=f"{target.origin}/robots.txt"):
             plan = plan_origins([source.origin])
-            await local_container.analyse_run()(plan, options(local_container))
+            await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
             assert target.log.bait_hits() == ()
             assert "/" not in target.log.paths
 
@@ -187,7 +187,7 @@ async def test_a_run_of_many_origins_makes_one_request_to_each(
                     f"{third.origin}/login",
                 ]
                 plan = plan_origins(origins)
-                await local_container.analyse_run()(plan, options(local_container))
+                await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
 
                 for server in (first, second, third):
                     assert server.log.paths == ("/robots.txt",), server.origin
@@ -201,7 +201,7 @@ async def test_an_input_naming_a_bait_page_still_only_fetches_robots_txt(
     attack. Each one must reduce to its origin's robots.txt and nothing else."""
     plan = plan_origins([fixture_server.url(path) for path in BAIT_PATHS])
     assert plan.origin_count == 1
-    await local_container.analyse_run()(plan, options(local_container))
+    await local_container.analyse_run()(plan, options(local_container), retain_analyses=True)
     assert fixture_server.log.paths == ("/robots.txt",)
 
 
@@ -215,7 +215,7 @@ async def test_probing_a_bait_path_does_not_request_it(
         agents=("*",),
         probe_paths=BAIT_PATHS,
     )
-    result = await local_container.analyse_run()(plan, options_with_bait)
+    result = await local_container.analyse_run()(plan, options_with_bait, retain_analyses=True)
 
     assert fixture_server.log.paths == ("/robots.txt",)
     agent = result.analyses[0].agents[0]

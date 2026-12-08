@@ -426,7 +426,9 @@ async def test_the_synchronous_path_reaches_only_manifest_pairs(
     fleet: Fleet, fleet_container: BenchmarkContainer
 ) -> None:
     result = await fleet_container.analyse_run()(
-        plan_origins(fleet.manifest.origins, source="test"), fleet_container.analysis_options()
+        plan_origins(fleet.manifest.origins, source="test"),
+        fleet_container.analysis_options(),
+        retain_analyses=True,
     )
     # Two origins were refused by our own guard, so the run records failures.
     assert result.state == RunState.COMPLETED_WITH_FAILURES

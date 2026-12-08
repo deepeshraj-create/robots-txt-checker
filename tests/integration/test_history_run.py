@@ -71,6 +71,7 @@ async def run_with_history(
             plan_origins([server.origin]),
             container.analysis_options(agents=("*", "GPTBot")),
             history=HistoryOptions(enabled=enabled),
+            retain_analyses=True,
         )
         return result, list(server.log.paths)
 
@@ -128,6 +129,7 @@ async def test_the_real_collector_never_sends_a_loopback_origin_to_an_archive(
             plan_origins([server.origin]),
             local_container.analysis_options(),
             history=HistoryOptions(enabled=True, wayback=True, common_crawl=True),
+            retain_analyses=True,
         )
         assert list(server.log.paths) == ["/robots.txt"]
     (outcome,) = result.history.values()

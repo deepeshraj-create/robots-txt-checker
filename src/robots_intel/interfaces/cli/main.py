@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import sys
 from collections.abc import Sequence
 from dataclasses import replace
@@ -31,14 +32,14 @@ from typing import Final, TextIO
 
 from robots_intel.application.inputs import InputPlan, plan_origins
 from robots_intel.application.use_cases.analyse_origin import OriginAnalysis
-from robots_intel.application.use_cases.analyse_run import RunResult
+from robots_intel.application.use_cases.analyse_run import CompletedOrigin, RunResult
 from robots_intel.application.use_cases.collect_history import HistoryOptions, HistoryOutcome
 from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions, DiscoveryOutcome
 from robots_intel.application.use_cases.history_changes import HistoryChanges
 from robots_intel.config import Settings
 from robots_intel.domain.errors import ConfigurationError, DomainError
 from robots_intel.domain.status import AdapterName, DiscoveryStatus, HistoricalStatus, ParserProfile
-from robots_intel.infrastructure.reporting.json_report import render_json
+from robots_intel.infrastructure.reporting.json_report import ReportStream
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.infrastructure.retrieval.browser_selftest import run_browser_selftest
 from robots_intel.interfaces.composition import Container, build_container
@@ -339,26 +340,49 @@ async def _analyse(args: argparse.Namespace, settings: Settings) -> int:
         return EXIT_NO_INPUT
 
     container = build_container(settings)
-    try:
-        result = await container.analyse_run()(
-            plan,
-            container.analysis_options(
-                agents=tuple(args.agent) if args.agent else ("*",),
-                probe_paths=tuple(args.path) if args.path else None,
-                profile=ParserProfile(args.profile) if args.profile else None,
-            ),
-            discovery=_discovery_options(args, container),
-            history=_history_options(args, container),
-        )
-    except DomainError as error:
-        print(f"the run stopped: {error}", file=sys.stderr)
-        return EXIT_CONFIGURATION
-    finally:
-        await container.aclose()
+    # Each origin is described as it is stored and then let go (Stage 10 T2):
+    # its summary lines into a buffer, its report block into a spool file.
+    # Both are written only after the run, so a stopped run prints what it
+    # always did, and a report is never left half-written.
+    lines = io.StringIO()
+    spool_errors: list[OSError] = []
+    with ReportStream(indent=None if args.compact else 2) as report:
 
-    _write_report(args, result, container)
-    _print_summary(result, to_stderr=args.output == "-")
-    return EXIT_OK if all(analysis.readable for analysis in result.inputs) else EXIT_INCOMPLETE
+        def describe(done: CompletedOrigin) -> None:
+            _print_origin(done, lines)
+            if args.output and not spool_errors:
+                # A full disk must not stop the run half-way: it is raised
+                # after the run is closed, where a report error always surfaced.
+                try:
+                    report.add(
+                        done.analysis, done.origin_id, done.discovery, done.history, done.history_changes
+                    )
+                except OSError as error:
+                    spool_errors.append(error)
+
+        try:
+            result = await container.analyse_run()(
+                plan,
+                container.analysis_options(
+                    agents=tuple(args.agent) if args.agent else ("*",),
+                    probe_paths=tuple(args.path) if args.path else None,
+                    profile=ParserProfile(args.profile) if args.profile else None,
+                ),
+                discovery=_discovery_options(args, container),
+                history=_history_options(args, container),
+                consumer=describe,
+            )
+        except DomainError as error:
+            print(f"the run stopped: {error}", file=sys.stderr)
+            return EXIT_CONFIGURATION
+        finally:
+            await container.aclose()
+
+        if spool_errors:
+            raise spool_errors[0]
+        _write_report(args, result, container, report)
+    _print_summary(result, lines.getvalue(), to_stderr=args.output == "-")
+    return EXIT_OK if all(summary.readable for summary in result.input_summaries) else EXIT_INCOMPLETE
 
 
 def _discovery_options(args: argparse.Namespace, container: Container) -> DiscoveryOptions:
@@ -431,21 +455,19 @@ def _report_empty_plan(plan: InputPlan) -> None:
         print(f"  {rejected.provenance.describe()}: {rejected.reason}", file=sys.stderr)
 
 
-def _write_report(args: argparse.Namespace, result: RunResult, container: Container) -> None:
+def _write_report(
+    args: argparse.Namespace, result: RunResult, container: Container, report: ReportStream
+) -> None:
     if not args.output:
         return
-    payload = render_json(
-        result,
-        generated_at=container.clock.now().isoformat(),
-        indent=None if args.compact else 2,
-    )
+    generated_at = container.clock.now().isoformat()
     if args.output == "-":
-        sys.stdout.buffer.write(payload)
+        report.write(result, sys.stdout.buffer, generated_at=generated_at)
         sys.stdout.buffer.write(b"\n")
         return
     destination = Path(args.output)
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_bytes(payload)
+    report.write_file(result, destination, generated_at=generated_at)
     print(f"report written to {destination}", file=sys.stderr)
 
 
@@ -481,48 +503,50 @@ def _print_discovery(outcome: DiscoveryOutcome | None, stream: TextIO) -> None:
         print(f"      source {report.source}: {state}", file=stream)
 
 
-def _print_summary(result: RunResult, *, to_stderr: bool) -> None:
-    """One line per origin, then the totals.
+def _print_summary(result: RunResult, origins: str, *, to_stderr: bool) -> None:
+    """The run's line, one block per origin (``origins``, from :func:`_print_origin`), the totals."""
+    stream = sys.stderr if to_stderr else sys.stdout
+    print(f"run {result.run_id}: {result.plan.describe()}", file=stream)
+    stream.write(origins)
+    print(
+        f"{result.readable} of {len(result.summaries)} origin(s) had their rules read; state {result.state}",
+        file=stream,
+    )
+    for rejected in result.plan.rejected:
+        print(f"rejected {rejected.provenance.describe()}: {rejected.reason}", file=stream)
+
+
+def _print_origin(done: CompletedOrigin, stream: TextIO) -> None:
+    """One origin's lines of the summary.
 
     Each line carries the retrieval status *and* the effective policy, because
     either one alone is misleading: "404" does not say what a crawler should
     do, and "full_allow" does not say why.
     """
-    stream = sys.stderr if to_stderr else sys.stdout
-    print(f"run {result.run_id}: {result.plan.describe()}", file=stream)
-    for analysis in result.analyses:
-        verdicts = ", ".join(f"{agent.token}={agent.verdict}" for agent in analysis.agents)
-        detail = f" [{verdicts}]" if verdicts else ""
-        print(
-            f"  {analysis.resource.origin.key}: {analysis.retrieval_status}"
-            f" -> {analysis.policy_status}{detail}",
-            file=stream,
-        )
-        if analysis.escalated:
-            trail = " -> ".join(f"{attempt.adapter}:{attempt.status}" for attempt in analysis.attempts)
-            print(f"      escalated: {trail} ({analysis.stop_reason})", file=stream)
-        for skipped in analysis.skipped_adapters:
-            print(f"      {skipped.adapter} was not tried: {skipped.reason}", file=stream)
-        for warning in analysis.warnings:
-            where = f"line {warning.line}" if warning.line is not None else "file"
-            print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
-        _print_catalogue(analysis, stream)
-        _print_diagnosis(analysis, stream)
-        _print_discovery(result.discovery.get(analysis.resource.origin.key), stream)
-        key = analysis.resource.origin.key
-        _print_history(result.history.get(key), result.history_changes.get(key), stream)
-        if not analysis.readable:
-            print(
-                "      the rules were not read, so no verdict here is permission to crawl",
-                file=stream,
-            )
-    readable = sum(1 for analysis in result.analyses if analysis.readable)
+    analysis = done.analysis
+    verdicts = ", ".join(f"{agent.token}={agent.verdict}" for agent in analysis.agents)
+    detail = f" [{verdicts}]" if verdicts else ""
     print(
-        f"{readable} of {len(result.analyses)} origin(s) had their rules read; state {result.state}",
+        f"  {analysis.resource.origin.key}: {analysis.retrieval_status} -> {analysis.policy_status}{detail}",
         file=stream,
     )
-    for rejected in result.plan.rejected:
-        print(f"rejected {rejected.provenance.describe()}: {rejected.reason}", file=stream)
+    if analysis.escalated:
+        trail = " -> ".join(f"{attempt.adapter}:{attempt.status}" for attempt in analysis.attempts)
+        print(f"      escalated: {trail} ({analysis.stop_reason})", file=stream)
+    for skipped in analysis.skipped_adapters:
+        print(f"      {skipped.adapter} was not tried: {skipped.reason}", file=stream)
+    for warning in analysis.warnings:
+        where = f"line {warning.line}" if warning.line is not None else "file"
+        print(f"      {warning.severity} {warning.code} ({where}): {warning.message}", file=stream)
+    _print_catalogue(analysis, stream)
+    _print_diagnosis(analysis, stream)
+    _print_discovery(done.discovery, stream)
+    _print_history(done.history, done.history_changes, stream)
+    if not analysis.readable:
+        print(
+            "      the rules were not read, so no verdict here is permission to crawl",
+            file=stream,
+        )
 
 
 if __name__ == "__main__":  # pragma: no cover - module entry point

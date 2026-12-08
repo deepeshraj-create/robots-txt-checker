@@ -26,6 +26,7 @@ async def test_discovery_requests_only_root_robots_txt_files(local_container: Co
             plan_origins([server.origin]),
             local_container.analysis_options(),
             discovery=DiscoveryOptions(enabled=True, analyse_threshold=0.0),
+            retain_analyses=True,
         )
         assert set(server.log.paths) == {"/robots.txt"}
         assert "/sitemap.xml" not in server.log.paths
@@ -43,6 +44,7 @@ async def test_discovery_is_one_hop(local_container: Container) -> None:
             plan_origins([server.origin]),
             local_container.analysis_options(),
             discovery=DiscoveryOptions(enabled=True, analyse_threshold=0.0),
+            retain_analyses=True,
         )
     additional = [a for a in result.analyses if a.resource.kind is ResourceKind.ADDITIONAL]
     assert additional

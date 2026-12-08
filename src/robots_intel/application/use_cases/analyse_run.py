@@ -52,15 +52,77 @@ from robots_intel.application.use_cases.discover_hosts import (
 from robots_intel.application.use_cases.history_changes import ExplainHistory, HistoryChanges
 from robots_intel.domain.bots.models import BotCatalogue
 from robots_intel.domain.origins.models import RobotsResourceRef
-from robots_intel.domain.status import ResourceKind, RunState
+from robots_intel.domain.status import (
+    EffectivePolicyStatus,
+    ResourceKind,
+    RetrievalStatus,
+    RunState,
+)
 from robots_intel.domain.urls.models import InputProvenance
 
-__all__ = ["AnalyseRun", "RunResult"]
+__all__ = ["AnalyseRun", "CompletedOrigin", "OriginConsumer", "OriginSummary", "RunResult"]
+
+
+@dataclass(frozen=True, slots=True)
+class OriginSummary:
+    """What a run keeps about one origin once its analysis has been stored and handed on.
+
+    Small on purpose (Stage 10 T2): a run of 1,000 large robots.txt files used
+    to keep every parse and rule object alive until it returned, and these few
+    fields are all the run's own bookkeeping reads.
+    """
+
+    origin_key: str
+    kind: ResourceKind
+    origin_id: str
+    readable: bool
+    succeeded: bool
+    retrieval_status: RetrievalStatus
+    policy_status: EffectivePolicyStatus
+    stop_reason: str = ""
+
+    @classmethod
+    def of(cls, analysis: OriginAnalysis, origin_id: str) -> OriginSummary:
+        return cls(
+            origin_key=analysis.resource.origin.key,
+            kind=analysis.resource.kind,
+            origin_id=origin_id,
+            readable=analysis.readable,
+            succeeded=analysis.execution.succeeded,
+            retrieval_status=analysis.retrieval_status,
+            policy_status=analysis.policy_status,
+            stop_reason=analysis.stop_reason,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CompletedOrigin:
+    """One origin, stored, with everything a reporter needs to describe it.
+
+    ``discovery`` is ``None`` when discovery was off for the run, exactly as
+    :attr:`RunResult.discovery` has no entry for it then.
+    """
+
+    analysis: OriginAnalysis
+    origin_id: str
+    discovery: DiscoveryOutcome | None
+    history: HistoryOutcome | None
+    history_changes: HistoryChanges | None
+
+
+type OriginConsumer = Callable[[CompletedOrigin], None]
+"""Called once per origin, in run order, after the origin's evidence is committed."""
 
 
 @dataclass(frozen=True, slots=True)
 class RunResult:
-    """What a finished run looked like, in memory."""
+    """What a finished run looked like, in memory.
+
+    ``analyses`` holds the full analyses only when the caller asked for them
+    (``retain_analyses=True``); otherwise it is empty and each analysis went to
+    the caller's consumer as it was stored. ``origins`` always has one compact
+    summary per analysed origin, in run order, and the counts come from it.
+    """
 
     run_id: str
     state: RunState
@@ -77,19 +139,44 @@ class RunResult:
     """Input origin key to the diffs and per-bot timeline, live result last. Empty when off."""
     catalogue: BotCatalogue | None = None
     """The bot catalogue every origin's ``bots`` were judged against (Stage 8, ADR 0020)."""
+    origins: tuple[OriginSummary, ...] = ()
+    """One summary per analysed origin, in run order. A result built from full
+    analyses alone (a stored run, a test fixture) leaves it empty and
+    :attr:`summaries` derives it from them."""
+
+    @property
+    def summaries(self) -> tuple[OriginSummary, ...]:
+        """Every analysed origin, compactly, whether or not the analyses were kept."""
+        if self.origins or not self.analyses:
+            return self.origins
+        return tuple(
+            OriginSummary.of(a, self.origin_ids.get(a.resource.origin.key, "")) for a in self.analyses
+        )
 
     @property
     def inputs(self) -> tuple[OriginAnalysis, ...]:
-        """The analyses of origins the operator asked about, not additional ones."""
+        """The analyses of origins the operator asked about, not additional ones.
+
+        Only with ``retain_analyses=True``; see :attr:`input_summaries` otherwise.
+        """
         return tuple(a for a in self.analyses if a.resource.kind is ResourceKind.AUTHORITATIVE)
 
     @property
+    def input_summaries(self) -> tuple[OriginSummary, ...]:
+        """The summaries of origins the operator asked about, not additional ones."""
+        return tuple(s for s in self.summaries if s.kind is ResourceKind.AUTHORITATIVE)
+
+    @property
     def completed(self) -> int:
-        return sum(1 for analysis in self.analyses if analysis.execution.succeeded)
+        return sum(1 for summary in self.summaries if summary.succeeded)
 
     @property
     def failed(self) -> int:
-        return len(self.analyses) - self.completed
+        return len(self.summaries) - self.completed
+
+    @property
+    def readable(self) -> int:
+        return sum(1 for summary in self.summaries if summary.readable)
 
 
 @dataclass(slots=True)
@@ -116,12 +203,19 @@ class AnalyseRun:
         *,
         discovery: DiscoveryOptions | None = None,
         history: HistoryOptions | None = None,
+        consumer: OriginConsumer | None = None,
+        retain_analyses: bool = False,
     ) -> RunResult:
         """Analyse every input origin, then the additional origins discovery planned.
 
         Inputs first, all of them, so an input is never analysed as somebody
         else's discovery. Additional origins after, each once, and their own
         evidence is not followed (one hop, ADR 0015).
+
+        Each origin is handed to ``consumer`` once its evidence (and, for an
+        input, its history) is committed, and is then let go: the run keeps an
+        :class:`OriginSummary`, not the analysis (Stage 10 T2). A caller that
+        needs every full analysis afterwards asks with ``retain_analyses=True``.
         """
         discovery = discovery or self.discovery
         history = history or self.history
@@ -129,6 +223,7 @@ class AnalyseRun:
         await self._open_run(run_id, plan, options)
 
         analyses: list[OriginAnalysis] = []
+        summaries: list[OriginSummary] = []
         origin_ids: dict[str, str] = {}
         outcomes: dict[str, DiscoveryOutcome] = {}
         histories: dict[str, HistoryOutcome] = {}
@@ -142,23 +237,49 @@ class AnalyseRun:
             for extra in outcome.additional:
                 taken.add(extra.origin.key)
                 additional.append(extra)
-            analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
-            origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome, options)
+            key = resource.origin.key
+            origin_ids[key] = await self._store(run_id, analysis, outcome, options)
             if history.enabled:
-                key = resource.origin.key
                 histories[key], explained = await self._history(origin_ids[key], resource, history, options)
                 if explained is not None:
                     changes[key] = explained
+            summaries.append(OriginSummary.of(analysis, origin_ids[key]))
+            if retain_analyses:
+                analyses.append(analysis)
+            if consumer is not None:
+                consumer(
+                    CompletedOrigin(
+                        analysis,
+                        origin_ids[key],
+                        outcome if discovery.enabled else None,
+                        histories.get(key),
+                        changes.get(key),
+                    )
+                )
+            del analysis
 
         for resource in additional:
             analysis = await self._analyse(resource, options)
             outcome = await self.discover_hosts(analysis, discovery, now=self.clock.now())
-            analyses.append(analysis)
             outcomes[resource.origin.key] = outcome
             origin_ids[resource.origin.key] = await self._store(run_id, analysis, outcome, options)
+            summaries.append(OriginSummary.of(analysis, origin_ids[resource.origin.key]))
+            if retain_analyses:
+                analyses.append(analysis)
+            if consumer is not None:
+                consumer(
+                    CompletedOrigin(
+                        analysis,
+                        origin_ids[resource.origin.key],
+                        outcome if discovery.enabled else None,
+                        None,
+                        None,
+                    )
+                )
+            del analysis
 
-        state = _final_state([a for a in analyses if a.resource.kind is ResourceKind.AUTHORITATIVE])
+        state = _final_state([s for s in summaries if s.kind is ResourceKind.AUTHORITATIVE])
         async with self.unit_of_work() as uow:
             await uow.runs.set_state(run_id, state, at=self.clock.now())
             await uow.commit()
@@ -173,6 +294,7 @@ class AnalyseRun:
             history=histories,
             history_changes=changes,
             catalogue=options.catalogue,
+            origins=tuple(summaries),
         )
 
     async def _history(
@@ -349,7 +471,7 @@ def _provenance(analysis: OriginAnalysis) -> InputProvenance:
     return InputProvenance(source="derived", original=analysis.resource.url)
 
 
-def _final_state(analyses: Sequence[OriginAnalysis]) -> RunState:
+def _final_state(analyses: Sequence[OriginSummary]) -> RunState:
     """``COMPLETED`` only when every origin's rules were actually obtained.
 
     A run where half the origins answered with a challenge is not a completed

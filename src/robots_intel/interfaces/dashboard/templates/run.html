@@ -68,15 +68,17 @@
 {% if origins %}
 <div class="table-wrap">
 <table class="data" id="results">
-  <thead><tr><th scope="col">Origin</th><th scope="col">Retrieval</th><th scope="col">Policy</th><th scope="col">Provider (indicated)</th><th scope="col">Source</th></tr></thead>
+  <thead><tr><th scope="col">Origin</th><th scope="col">Retrieval</th><th scope="col"><abbr title="Does the file have a group for our crawler's User-Agent? Independent of retrieval.">User-Agent match</abbr></th><th scope="col" class="num"><abbr title="ours / whole file">Allow</abbr></th><th scope="col" class="num"><abbr title="ours / whole file">Disallow</abbr></th><th scope="col" class="num">Sitemaps</th><th scope="col">Policy</th><th scope="col">Provider (indicated)</th><th scope="col">Source</th><th scope="col">Details</th></tr></thead>
   <tbody>
   {% for o in origins %}
   <tr>
     <td><a class="host" href="/dashboard/origins/{{ o.origin_id }}">{{ o.display_host }}</a><span class="sub"><code>{{ o.robots_url }}</code></span></td>
-    <td><span class="chip rs-{{ o.retrieval_status.value if o.retrieval_status else 'pending' }}">{{ o.retrieval_status.value if o.retrieval_status else "pending" }}</span></td>
+    <td><span class="chip rs-{{ o.retrieval_status.value if o.retrieval_status else 'pending' }}" title="retrieval status: {{ o.retrieval_status.value if o.retrieval_status else 'pending' }}">{{ o.retrieval_outcome }}</span></td>
+    {% with o = {"agent_match": o.agent.match.value if o.agent else None, "agent_allow": o.agent.allow if o.agent else None, "agent_disallow": o.agent.disallow if o.agent else None, "file_allow": o.agent.file_allow if o.agent else None, "file_disallow": o.agent.file_disallow if o.agent else None, "file_sitemaps": o.agent.file_sitemaps if o.agent else None} %}{% include "_agent_cells.html" %}{% endwith %}
     <td><span class="policy policy-{{ o.policy_status.value if o.policy_status else 'pending' }}">{{ o.policy_status.value if o.policy_status else "pending" }}</span></td>
     <td>{% if o.provider %}<span class="chip prov-{{ o.provider.value }}">{{ o.provider.value }}</span>{% endif %}</td>
     <td>{{ o.source }}</td>
+    <td><a href="/dashboard/origins/{{ o.origin_id }}">View</a></td>
   </tr>
   {% endfor %}
   </tbody>

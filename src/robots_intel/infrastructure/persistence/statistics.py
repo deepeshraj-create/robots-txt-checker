@@ -20,6 +20,7 @@ from typing import Any, Final
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from robots_intel.domain.robots.identity import retrieval_outcome
 from robots_intel.domain.status import BotVerdict, RetrievalStatus, RunState
 from robots_intel.infrastructure.persistence.tables import (
     AnalysisRunRow,
@@ -151,6 +152,20 @@ class OriginSummary:
     partially_blocked: int
     bot_verdict: str | None
     """The chosen bot's verdict, when the page was asked about one bot."""
+    content_validity: str | None = None
+    agent_match: str | None = None
+    """Our crawler's group match (ADR 0035): matched, wildcard, no_match, not_applicable; ``None``
+    when not recorded (an origin stored before the summary existed)."""
+    agent_allow: int | None = None
+    agent_disallow: int | None = None
+    file_allow: int | None = None
+    file_disallow: int | None = None
+    file_sitemaps: int | None = None
+
+    @property
+    def retrieval_outcome(self) -> str:
+        """``retrieved``, ``empty`` or the retrieval status; never changed by the group match."""
+        return retrieval_outcome(self.retrieval_status, self.content_validity)
 
     @property
     def robots_available(self) -> str:
@@ -573,6 +588,13 @@ class SqlStatistics:
                 fully_blocked=int(fully or 0),
                 partially_blocked=int(partially or 0),
                 bot_verdict=verdict if bot else None,
+                content_validity=row.content_validity,
+                agent_match=row.agent_match,
+                agent_allow=row.agent_allow,
+                agent_disallow=row.agent_disallow,
+                file_allow=row.file_allow,
+                file_disallow=row.file_disallow,
+                file_sitemaps=row.file_sitemaps,
             )
             for row, http_status, finished_at, total_ms, fully, partially, verdict in found
         )

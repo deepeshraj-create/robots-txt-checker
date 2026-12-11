@@ -46,9 +46,11 @@ from robots_intel.application.ports.system import Clock
 from robots_intel.domain.errors import ConfigurationError
 from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
+from robots_intel.domain.robots.identity import AgentMatch, FileCounts, OwnAgentAssessment, RuleSummary
 from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.status import (
     AdapterName,
+    ContentValidity,
     DiscoveryStatus,
     EffectivePolicyStatus,
     HistoricalStatus,
@@ -308,6 +310,34 @@ class SqlRunRepository:
 # --------------------------------------------------------------------------- #
 
 
+def _summary_of(row: OriginRow) -> RuleSummary | None:
+    """The stored ADR 0035 summary, or ``None`` when it was never recorded for this origin."""
+    if row.agent_match is None:
+        return None
+    counts = (
+        None
+        if row.file_allow is None
+        else FileCounts(
+            allow=row.file_allow,
+            disallow=row.file_disallow or 0,
+            sitemaps=row.file_sitemaps or 0,
+            groups=row.file_groups or 0,
+        )
+    )
+    return RuleSummary(
+        content_validity=None if row.content_validity is None else ContentValidity(row.content_validity),
+        own=OwnAgentAssessment(
+            token=row.agent_token,
+            match=AgentMatch(row.agent_match),
+            matched_token=row.agent_matched_token,
+            group_lines=tuple(row.agent_group_lines or ()),
+            allow=row.agent_allow or 0,
+            disallow=row.agent_disallow or 0,
+        ),
+        counts=counts,
+    )
+
+
 class SqlOriginRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
@@ -328,6 +358,7 @@ class SqlOriginRepository:
             skipped_adapters=tuple(
                 (AdapterName(name), reason) for name, reason in (row.skipped_adapters or [])
             ),
+            summary=_summary_of(row),
         )
 
     async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None:
@@ -423,6 +454,25 @@ class SqlOriginRepository:
             row.discovery_status = discovery_status.value
         if historical_status is not None:
             row.historical_status = historical_status.value
+        await self._session.flush()
+
+    async def set_summary(self, origin_id: str, summary: RuleSummary) -> None:
+        row = await self._session.get(OriginRow, origin_id)
+        if row is None:
+            msg = f"no such origin: {origin_id}"
+            raise ConfigurationError(msg)
+        own, counts = summary.own, summary.counts
+        row.content_validity = None if summary.content_validity is None else summary.content_validity.value
+        row.agent_token = own.token
+        row.agent_match = own.match.value
+        row.agent_matched_token = own.matched_token
+        row.agent_group_lines = list(own.group_lines)
+        row.agent_allow = own.allow
+        row.agent_disallow = own.disallow
+        row.file_allow = None if counts is None else counts.allow
+        row.file_disallow = None if counts is None else counts.disallow
+        row.file_sitemaps = None if counts is None else counts.sitemaps
+        row.file_groups = None if counts is None else counts.groups
         await self._session.flush()
 
     async def add_discovered_hosts(self, origin_id: str, hosts: Sequence[DiscoveredHost]) -> None:

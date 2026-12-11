@@ -81,6 +81,10 @@ h3 { font-size: .95rem; margin: 1.1rem 0 .5rem; font-weight: 600; }
 .chip::before, .state::before, .policy::before, .verdict::before { content: ""; width: .45rem; height: .45rem; border-radius: 50%; background: currentColor; opacity: .9; }
 .tone-ok-chip, .state-completed, .policy-rules_apply, .policy-full_allow, .verdict-allowed, .rs-success, .rs-redirected_success, .avail-yes { color: var(--ok); background: var(--ok-bg); }
 .state-running, .state-pending, .rs-pending, .avail-pending { color: var(--info); background: var(--info-bg); }
+/* ADR 0035: our crawler's group match. "No match" is information about the file, never a failure. */
+.ua-matched, .ua-wildcard { color: var(--ok); background: var(--ok-bg); }
+.ua-no_match { color: var(--info); background: var(--info-bg); }
+.ua-not_applicable { color: var(--muted); background: transparent; border: 1px solid var(--line); }
 .state-completed_with_failures, .verdict-partially_blocked, .rs-not_found, .avail-no, .rs-rate_limited, .rs-redirected { color: var(--warn); background: var(--warn-bg); }
 .state-failed, .state-cancelled, .policy-full_disallow, .policy-unknown, .verdict-fully_blocked, .verdict-blocked, .verdict-unknown,
 .rs-client_error, .rs-server_error, .rs-timeout, .rs-dns_failure, .rs-tls_failure, .rs-connection_failure, .rs-blocked_by_policy, .rs-access_denied, .avail-unknown { color: var(--bad); background: var(--bad-bg); }

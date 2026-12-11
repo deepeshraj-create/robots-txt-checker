@@ -36,20 +36,24 @@
 {% for p in problems %}<p class="problem" role="alert">{{ p }}</p>{% endfor %}
 
 {% if listing.items %}
-<p class="hint"><strong>{{ listing.items|length }} of {{ listing.total }}</strong> shown{% if f.bot %}; the <em>{{ f.bot }}</em> column is that bot's verdict{% endif %}. A provider is only ever <em>indicated</em>, never confirmed.</p>
+<p class="hint"><strong>{{ listing.items|length }} of {{ listing.total }}</strong> shown{% if f.bot %}; the <em>{{ f.bot }}</em> column is that bot's verdict{% endif %}. <em>Retrieval</em> says whether robots.txt was obtained; <em>User-Agent match</em> says separately whether the file has a group for our crawler, so "retrieved" with "no match" is a normal result. Allow and Disallow read <em>ours / whole file</em>. A provider is only ever <em>indicated</em>, never confirmed.</p>
 <div class="table-wrap">
 <table class="data" id="results">
   <thead><tr>
-    <th scope="col">Domain</th><th scope="col">Retrieval</th><th scope="col" class="num">HTTP</th><th scope="col">robots.txt</th>
-    <th scope="col">Policy</th><th scope="col">Provider</th><th scope="col">{{ f.bot ~ " verdict" if f.bot else "Bots blocked" }}</th><th scope="col">Retrieved</th>
+    <th scope="col">Domain</th><th scope="col">Retrieval</th><th scope="col" class="num">HTTP</th>
+    <th scope="col"><abbr title="Does the file have a group for our crawler's User-Agent? Independent of retrieval.">User-Agent match</abbr></th>
+    <th scope="col" class="num"><abbr title="Allow rules that apply to our crawler / Allow lines in the whole file">Allow</abbr></th>
+    <th scope="col" class="num"><abbr title="Disallow rules that apply to our crawler / Disallow lines in the whole file">Disallow</abbr></th>
+    <th scope="col" class="num">Sitemaps</th>
+    <th scope="col">Policy</th><th scope="col">Provider</th><th scope="col">{{ f.bot ~ " verdict" if f.bot else "Bots blocked" }}</th><th scope="col">Retrieved</th><th scope="col">Details</th>
   </tr></thead>
   <tbody>
   {% for o in listing.items %}
   <tr>
     <td><a class="host" href="/dashboard/origins/{{ o.origin_id }}"{% if htmx and o.retrieval_status %} hx-get="/dashboard/origins/{{ o.origin_id }}/panel" hx-target="#drawer" hx-swap="outerHTML"{% endif %}>{{ o.host }}</a><span class="sub"><code>{{ o.robots_url }}</code></span><span class="sub">run <a href="/dashboard/runs/{{ o.run_id }}">{{ o.run_id[-8:] }}</a> · {{ o.source }}</span></td>
-    <td><span class="chip rs-{{ o.retrieval_status or 'pending' }}">{{ o.retrieval_status or "pending" }}</span></td>
+    <td><span class="chip rs-{{ o.retrieval_status or 'pending' }}" title="retrieval status: {{ o.retrieval_status or 'pending' }}">{{ o.retrieval_outcome }}</span></td>
     <td class="num">{% if o.http_status is not none %}<span class="http http-{{ (o.http_status // 100)|string }}">{{ o.http_status }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
-    <td><span class="chip avail-{{ o.robots_available }}">{{ {"yes": "available", "no": "not present", "unknown": "unreadable", "pending": "pending"}[o.robots_available] }}</span></td>
+    {% include "_agent_cells.html" %}
     <td><span class="policy policy-{{ o.policy_status or 'pending' }}">{{ o.policy_status or "pending" }}</span></td>
     <td><span class="chip prov-{{ o.provider or 'none' }}">{{ o.provider or "—" }}</span></td>
     <td>{% if f.bot %}{% if o.bot_verdict %}<span class="verdict verdict-{{ o.bot_verdict }}">{{ o.bot_verdict }}</span>{% else %}<span class="muted">not analysed</span>{% endif %}
@@ -59,6 +63,7 @@
         {% elif o.fully_blocked or o.partially_blocked %}<span class="verdict verdict-fully_blocked">{{ o.fully_blocked }} fully</span> <span class="verdict verdict-partially_blocked">{{ o.partially_blocked }} partly</span>
         {% elif o.policy_status %}<span class="verdict verdict-allowed">none blocked</span>{% else %}<span class="muted">—</span>{% endif %}</td>
     <td>{% if o.retrieved_at %}{{ o.retrieved_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if o.total_ms is not none %}<span class="sub">{{ "%.0f"|format(o.total_ms) }} ms</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td><a href="/dashboard/origins/{{ o.origin_id }}">View</a></td>
   </tr>
   {% endfor %}
   </tbody>

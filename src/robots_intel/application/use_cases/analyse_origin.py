@@ -30,6 +30,7 @@ from robots_intel.domain.bots.policy import assess_bot, profile_disagreement_war
 from robots_intel.domain.errors import NoUsableAdapterError
 from robots_intel.domain.origins.models import RobotsResourceRef
 from robots_intel.domain.robots.extensions import ExtensionReport, read_extensions
+from robots_intel.domain.robots.identity import RuleSummary, assess_own_agent, file_counts
 from robots_intel.domain.robots.matcher import (
     GroupSelection,
     GroupSource,
@@ -147,6 +148,10 @@ class OriginAnalysis:
 
     analysis_warnings: tuple[AnalysisWarning, ...] = field(default_factory=tuple)
     """Warnings from the analysis rather than the parse: dead rules, profile disagreements."""
+
+    summary: RuleSummary | None = None
+    """Our own crawler's group and the file's directive counts (ADR 0035), kept apart from the
+    retrieval status: "retrieved, no group for us" is a normal answer, never a refusal."""
 
     diagnosis: RetrievalDiagnosis | None = None
     """The Master Agent's diagnosis of this retrieval (Stage 6e).
@@ -301,15 +306,22 @@ def interpret_execution(
         else ()
     )
     split = profile_disagreement_warning(bots)
+    content_validity = execution.validation.validity if execution.validation else None
+    summary = RuleSummary(
+        content_validity=content_validity,
+        own=assess_own_agent(parse, options.user_agent, profile=options.profile),
+        counts=file_counts(parse) if parse is not None else None,
+    )
     return OriginAnalysis(
         resource=resource,
         execution=execution,
         retrieval_status=execution.status,
         policy_status=policy_status,
-        content_validity=execution.validation.validity if execution.validation else None,
+        content_validity=content_validity,
         parse=parse,
         agents=agents,
         rules=rules,
+        summary=summary,
         bots=bots,
         extensions=extensions,
         analysis_warnings=(

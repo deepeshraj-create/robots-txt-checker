@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from robots_intel.domain.robots.identity import AgentMatch
 from robots_intel.domain.status import (
     AdapterName,
     BotVerdict,
@@ -173,6 +174,35 @@ class OriginOut(ApiModel):
         description="Chosen methods that were not used for this origin, and why. A skipped method "
         "sent nothing; it is never an attempt and never a success (ADR 0029).",
     )
+    retrieval_outcome: str = Field(
+        default="pending",
+        description="retrieved, empty, or the retrieval status itself (not_found, challenge_detected...). "
+        "Derived from retrieval_status and content_validity; never from the User-Agent match.",
+    )
+    agent: OriginAgentOut | None = Field(
+        default=None, description="Our crawler's group match and the file's counts (ADR 0035)."
+    )
+
+
+class OriginAgentOut(ApiModel):
+    """Our crawler's group match and the file's counts for one origin (ADR 0035).
+
+    Independent of ``retrieval_status``: an origin can be ``retrieved`` with ``no_match``.
+    Absent (``null``) on origins stored before it was recorded.
+    """
+
+    match: AgentMatch
+    allow: int = Field(description="Allow rules that apply to our crawler.")
+    disallow: int = Field(description="Disallow rules that apply to our crawler.")
+    file_allow: int | None = Field(
+        default=None, description="Allow lines in the whole file; null without a file."
+    )
+    file_disallow: int | None = Field(
+        default=None, description="Disallow lines in the whole file; null without a file."
+    )
+    file_sitemaps: int | None = Field(
+        default=None, description="Sitemap declarations in the file (listed, never fetched)."
+    )
 
 
 class OriginPage(ApiModel):
@@ -330,6 +360,32 @@ class EncodingOut(ApiModel):
     truncated: bool
 
 
+class OwnAgentRuleOut(ApiModel):
+    line: int
+    allow: bool
+    pattern: str
+
+
+class OwnAgentOut(ApiModel):
+    """Which group of this file applies to our configured crawler identity (ADR 0035).
+
+    The match is never a statement about access to robots.txt: that is ``retrieval_status``.
+    """
+
+    user_agent: str = Field(description="The configured User-Agent this run retrieved with.")
+    token: str | None = Field(description="Its product token, lower-cased; null if it has none.")
+    match: AgentMatch
+    matched_token: str | None = Field(default=None, description="The token the file named, or '*'.")
+    group_lines: tuple[int, ...] = ()
+    rules: tuple[OwnAgentRuleOut, ...] = Field(default=(), description="The rules that apply to us.")
+    allow: int = 0
+    disallow: int = 0
+    file_allow: int | None = None
+    file_disallow: int | None = None
+    file_sitemaps: int | None = None
+    explanation: str
+
+
 class AnalysisOut(ApiModel):
     schema_version: str = SCHEMA_VERSION
     origin_id: str
@@ -349,6 +405,9 @@ class AnalysisOut(ApiModel):
     warnings: tuple[WarningOut, ...] = ()
     diagnosis: ProviderDiagnosisOut | None = None
     cloudflare_managed_lines: tuple[int, ...] = ()
+    own_agent: OwnAgentOut | None = Field(
+        default=None, description="The group that applies to our own crawler, and why (ADR 0035)."
+    )
     limits_note: str = (
         "robots.txt is the site owner's published crawling policy. It does not reveal any "
         "bot-protection service's own bot-detection decisions."

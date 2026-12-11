@@ -160,8 +160,45 @@ def test_the_skipped_adapters_column_steps_down_and_up_again(db_file: Path) -> N
             engine.dispose()
 
     assert "skipped_adapters" in origin_columns()
-    downgrade(config, "-1")
+    # Pinned to the revision below ADR 0029's, not "-1": a later migration (ADR 0035) is head now.
+    downgrade(config, "65f9f365e9b2")
     assert "skipped_adapters" not in origin_columns()
     assert "historical_status" in origin_columns()
     upgrade(config, "head")
     assert "skipped_adapters" in origin_columns()
+
+
+AGENT_SUMMARY_COLUMNS = (
+    "content_validity",
+    "agent_token",
+    "agent_match",
+    "agent_matched_token",
+    "agent_group_lines",
+    "agent_allow",
+    "agent_disallow",
+    "file_allow",
+    "file_disallow",
+    "file_sitemaps",
+    "file_groups",
+)
+
+
+def test_the_agent_summary_columns_step_down_and_up_again(db_file: Path) -> None:
+    """ADR 0035. One step down from head removes only the eleven summary columns of ``origins``."""
+    config = alembic_config(db_file)
+    upgrade(config, "head")
+
+    def origin_columns() -> set[str]:
+        engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+        try:
+            return {c["name"] for c in inspect(engine).get_columns("origins")}
+        finally:
+            engine.dispose()
+
+    with_summary = origin_columns()
+    assert set(AGENT_SUMMARY_COLUMNS) <= with_summary
+    downgrade(config, "b7e3c1d9a2f4")
+    assert origin_columns() == with_summary - set(AGENT_SUMMARY_COLUMNS)
+    assert "skipped_adapters" in origin_columns()
+    upgrade(config, "head")
+    assert origin_columns() == with_summary

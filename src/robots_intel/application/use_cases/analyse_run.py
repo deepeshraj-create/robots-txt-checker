@@ -471,6 +471,8 @@ class AnalyseRun:
                 ),
                 discovery_status=outcome.status,
             )
+            if analysis.summary is not None:
+                await uow.origins.set_summary(origin_id, analysis.summary)
             # Live progress (Stage 9b): the same "succeeded" RunResult counts.
             await uow.runs.add_progress(run_id, succeeded=analysis.execution.succeeded)
             await uow.commit()

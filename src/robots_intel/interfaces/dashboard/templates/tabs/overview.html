@@ -1,7 +1,7 @@
 {% set a = page.analysis %}{% set o = page.origin %}
 <dl class="facts">
   <dt>Policy status</dt><dd><span class="policy policy-{{ a.policy_status.value }}">{{ a.policy_status.value }}</span></dd>
-  <dt>Retrieval status</dt><dd>{{ o.retrieval_status.value if o.retrieval_status else "unknown" }}</dd>
+  <dt>Retrieval status</dt><dd>{{ o.retrieval_outcome }}{% if o.retrieval_status and o.retrieval_outcome != o.retrieval_status.value %} <span class="small muted">({{ o.retrieval_status.value }})</span>{% endif %}</dd>
   <dt>Content validity</dt><dd>{{ a.content_validity.value if a.content_validity else "no body received" }}</dd>
   <dt>Provider</dt><dd>{{ (o.provider.value ~ " (indicated, never confirmed)") if o.provider else "none indicated" }}</dd>
   <dt>Parser</dt><dd>{{ a.parser_version }}</dd>
@@ -9,6 +9,29 @@
   <dt>Sitemaps declared</dt><dd>{{ a.sitemaps|length }} (never fetched)</dd>
   <dt>Warnings</dt><dd>{{ a.warnings|length }}</dd>
 </dl>
+{% set me = a.own_agent %}
+<section id="own-agent" aria-labelledby="own-agent-h">
+<h3 id="own-agent-h">Our crawler</h3>
+{% if me %}
+{%- set labels = {"matched": "Matched", "wildcard": "Matched (*)", "no_match": "No match", "not_applicable": "N/A"} %}
+<dl class="facts">
+  <dt>Configured User-Agent</dt><dd><code>{{ me.user_agent }}</code></dd>
+  <dt>Product token</dt><dd>{% if me.token %}<code>{{ me.token }}</code>{% else %}<span class="muted">none</span>{% endif %}</dd>
+  <dt>User-Agent match</dt><dd><span class="chip ua-{{ me.match.value }}">{{ labels[me.match.value] }}</span>{% if me.matched_token %} <span class="small">group <code>User-agent: {{ me.matched_token }}</code>{% if me.group_lines %}, line{{ "s" if me.group_lines|length > 1 }} {{ me.group_lines|join(", ") }}{% endif %}</span>{% endif %}</dd>
+  <dt>Rules that apply to us</dt><dd>{{ me.allow }} Allow · {{ me.disallow }} Disallow</dd>
+  <dt>Whole file</dt><dd>{% if me.file_allow is not none %}{{ me.file_allow }} Allow · {{ me.file_disallow }} Disallow · {{ me.file_sitemaps }} Sitemap{{ "s" if me.file_sitemaps != 1 }}{% else %}<span class="muted">no usable file</span>{% endif %}</dd>
+</dl>
+<p class="hint" id="own-agent-explanation">{{ me.explanation }}</p>
+{% if me.rules %}
+<div class="table-wrap"><table class="data" id="own-agent-rules">
+  <thead><tr><th scope="col" class="num">Line</th><th scope="col">Directive</th><th scope="col">Pattern</th></tr></thead>
+  <tbody>{% for r in me.rules %}<tr><td class="num">{{ r.line }}</td><td>{{ "Allow" if r.allow else "Disallow" }}</td><td><code>{{ r.pattern }}</code></td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% else %}
+<p class="muted">Not recorded for this origin.</p>
+{% endif %}
+</section>
 {% if a.summary_points %}<ul class="points">{% for point in a.summary_points %}<li>{{ point }}</li>{% endfor %}</ul>{% endif %}
 {% if page.catalogue_note %}<p class="warning">{{ page.catalogue_note }}</p>{% endif %}
 <p class="hint">{{ a.limits_note }}</p>

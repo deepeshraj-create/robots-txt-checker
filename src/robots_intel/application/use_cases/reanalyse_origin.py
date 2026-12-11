@@ -34,5 +34,7 @@ class ReanalyseOrigin:
             projection = project_analysis(analysis, profile=str(found.options.profile))
             if projection is not None:
                 await uow.analyses.put_origin_projection(origin_id, projection)
+            if analysis.summary is not None:
+                await uow.origins.set_summary(origin_id, analysis.summary)
             await uow.commit()
         return found

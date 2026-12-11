@@ -16,6 +16,7 @@ from typing import Protocol, Self, runtime_checkable
 from robots_intel.application.ports.retrieval import AdapterExecution, RawBody
 from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
+from robots_intel.domain.robots.identity import RuleSummary
 from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.status import (
     AdapterName,
@@ -100,6 +101,9 @@ class OriginRecord:
     skipped_adapters: tuple[tuple[AdapterName, str], ...] = ()
     """Rungs the ladder could not use for this origin, with the reason (ADR 0029). A skipped
     rung sent nothing and is never an attempt."""
+    summary: RuleSummary | None = None
+    """Our crawler's group match and the file's counts (ADR 0035). ``None`` until stored, and on
+    an origin stored before this was recorded."""
 
     @property
     def host_for_display(self) -> str:
@@ -208,6 +212,13 @@ class OriginRepository(Protocol):
         Passing ``None`` leaves an axis alone rather than clearing it: the
         statuses are decided by different steps at different times, and one
         step must not erase another's conclusion.
+        """
+        ...
+
+    async def set_summary(self, origin_id: str, summary: RuleSummary) -> None:
+        """Store our crawler's group match and the file's counts (ADR 0035), replacing any earlier one.
+
+        A separate axis from the statuses: it is never read to decide a retrieval status.
         """
         ...
 

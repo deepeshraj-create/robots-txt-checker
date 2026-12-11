@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Literal, cast
+from typing import Final, Literal, cast
 
 from robots_intel.application.inputs import InputPlan
 from robots_intel.application.ports.repositories import AttemptRecord, OriginRecord, RunRecord
@@ -23,6 +23,7 @@ from robots_intel.domain.bots.models import BotPolicy
 from robots_intel.domain.diagnostics.models import Finding
 from robots_intel.domain.history.changes import SnapshotDiff
 from robots_intel.domain.history.snapshots import StoredSnapshot
+from robots_intel.domain.robots.identity import AgentMatch, RuleSummary, retrieval_outcome
 from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RobotsRule, UserAgentGroup
 from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.domain.status import (
@@ -45,7 +46,10 @@ from robots_intel.interfaces.api.schemas import (
     HistoryDiffOut,
     HistorySnapshotOut,
     InputValidationOut,
+    OriginAgentOut,
     OriginOut,
+    OwnAgentOut,
+    OwnAgentRuleOut,
     ProviderDiagnosisOut,
     RedirectHopOut,
     RejectedInputOut,
@@ -163,6 +167,75 @@ def origin_out(record: OriginRecord, *, content_validity: ContentValidity | None
         skipped_adapters=tuple(
             SkippedAdapterOut(adapter=name, reason=reason) for name, reason in record.skipped_adapters
         ),
+        retrieval_outcome=retrieval_outcome(
+            record.retrieval_status,
+            content_validity or (record.summary.content_validity if record.summary else None),
+        ),
+        agent=_origin_agent(record.summary),
+    )
+
+
+def _origin_agent(summary: RuleSummary | None) -> OriginAgentOut | None:
+    if summary is None:
+        return None
+    counts = summary.counts
+    return OriginAgentOut(
+        match=summary.own.match,
+        allow=summary.own.allow,
+        disallow=summary.own.disallow,
+        file_allow=None if counts is None else counts.allow,
+        file_disallow=None if counts is None else counts.disallow,
+        file_sitemaps=None if counts is None else counts.sitemaps,
+    )
+
+
+_MATCH_EXPLANATIONS: Final = {
+    AgentMatch.MATCHED: "A group in this file names our crawler's product token, so its rules apply to us.",
+    AgentMatch.WILDCARD: (
+        "No group names our crawler, so the '*' group applies to us (RFC 9309 section 2.2.1)."
+    ),
+    AgentMatch.NO_MATCH: (
+        "The robots.txt was retrieved, but no group names our crawler and there is no '*' group, "
+        "so none of its rules apply to us. This is not a refusal: the other groups apply to "
+        "other crawlers, and the whole file is shown on the other tabs."
+    ),
+    AgentMatch.NOT_APPLICABLE: (
+        "There is no usable robots.txt to match against (not retrieved, unreadable, not found or "
+        "empty), so no group can apply. The policy status says what a crawler must assume."
+    ),
+}
+
+
+def own_agent_out(analysis: OriginAnalysis, user_agent: str) -> OwnAgentOut | None:
+    summary = analysis.summary
+    if summary is None:
+        return None
+    own, counts = summary.own, summary.counts
+    rules: tuple[OwnAgentRuleOut, ...] = ()
+    if analysis.parse is not None and own.applies:
+        lines = set(own.group_lines)
+        rules = tuple(
+            OwnAgentRuleOut(line=rule.line, allow=rule.allow, pattern=rule.pattern)
+            for group in analysis.parse.groups
+            if group.start_line in lines
+            for rule in group.rules
+        )
+    explanation = _MATCH_EXPLANATIONS[own.match]
+    if own.token is None and own.match is AgentMatch.NOT_APPLICABLE and analysis.parse is not None:
+        explanation = "The configured User-Agent has no product token, so no group can be matched to it."
+    return OwnAgentOut(
+        user_agent=user_agent,
+        token=own.token,
+        match=own.match,
+        matched_token=own.matched_token,
+        group_lines=own.group_lines,
+        rules=rules,
+        allow=own.allow,
+        disallow=own.disallow,
+        file_allow=None if counts is None else counts.allow,
+        file_disallow=None if counts is None else counts.disallow,
+        file_sitemaps=None if counts is None else counts.sitemaps,
+        explanation=explanation,
     )
 
 
@@ -380,6 +453,7 @@ def analysis_out(stored: StoredOrigin) -> AnalysisOut:
         bots=tuple(bot_out(p, analysis) for p in analysis.bots),
         warnings=tuple(warning_out(w) for w in analysis.warnings),
         diagnosis=_diagnosis(analysis.diagnosis),
+        own_agent=own_agent_out(analysis, stored.options.user_agent),
         cloudflare_managed_lines=tuple(parse.cloudflare_managed_lines) if parse is not None else (),
     )
 

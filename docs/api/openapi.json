@@ -112,6 +112,17 @@
         "title": "AdapterStatusOut",
         "type": "object"
       },
+      "AgentMatch": {
+        "description": "Does the file have a group for our crawler? Never a statement about access to the file.",
+        "enum": [
+          "matched",
+          "wildcard",
+          "no_match",
+          "not_applicable"
+        ],
+        "title": "AgentMatch",
+        "type": "string"
+      },
       "AnalysisOut": {
         "additionalProperties": false,
         "properties": {
@@ -195,6 +206,17 @@
           "origin_id": {
             "title": "Origin Id",
             "type": "string"
+          },
+          "own_agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnAgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The group that applies to our own crawler, and why (ADR 0035)."
           },
           "parser_version": {
             "title": "Parser Version",
@@ -1090,9 +1112,82 @@
         "title": "InputValidationOut",
         "type": "object"
       },
+      "OriginAgentOut": {
+        "additionalProperties": false,
+        "description": "Our crawler's group match and the file's counts for one origin (ADR 0035).\n\nIndependent of ``retrieval_status``: an origin can be ``retrieved`` with ``no_match``.\nAbsent (``null``) on origins stored before it was recorded.",
+        "properties": {
+          "allow": {
+            "description": "Allow rules that apply to our crawler.",
+            "title": "Allow",
+            "type": "integer"
+          },
+          "disallow": {
+            "description": "Disallow rules that apply to our crawler.",
+            "title": "Disallow",
+            "type": "integer"
+          },
+          "file_allow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Allow lines in the whole file; null without a file.",
+            "title": "File Allow"
+          },
+          "file_disallow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Disallow lines in the whole file; null without a file.",
+            "title": "File Disallow"
+          },
+          "file_sitemaps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sitemap declarations in the file (listed, never fetched).",
+            "title": "File Sitemaps"
+          },
+          "match": {
+            "$ref": "#/components/schemas/AgentMatch"
+          }
+        },
+        "required": [
+          "match",
+          "allow",
+          "disallow"
+        ],
+        "title": "OriginAgentOut",
+        "type": "object"
+      },
       "OriginOut": {
         "additionalProperties": false,
         "properties": {
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OriginAgentOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Our crawler's group match and the file's counts (ADR 0035)."
+          },
           "content_validity": {
             "anyOf": [
               {
@@ -1142,6 +1237,12 @@
                 "type": "null"
               }
             ]
+          },
+          "retrieval_outcome": {
+            "default": "pending",
+            "description": "retrieved, empty, or the retrieval status itself (not_found, challenge_detected...). Derived from retrieval_status and content_validity; never from the User-Agent match.",
+            "title": "Retrieval Outcome",
+            "type": "string"
           },
           "retrieval_status": {
             "anyOf": [
@@ -1207,6 +1308,140 @@
           "items"
         ],
         "title": "OriginPage",
+        "type": "object"
+      },
+      "OwnAgentOut": {
+        "additionalProperties": false,
+        "description": "Which group of this file applies to our configured crawler identity (ADR 0035).\n\nThe match is never a statement about access to robots.txt: that is ``retrieval_status``.",
+        "properties": {
+          "allow": {
+            "default": 0,
+            "title": "Allow",
+            "type": "integer"
+          },
+          "disallow": {
+            "default": 0,
+            "title": "Disallow",
+            "type": "integer"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          },
+          "file_allow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Allow"
+          },
+          "file_disallow": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Disallow"
+          },
+          "file_sitemaps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Sitemaps"
+          },
+          "group_lines": {
+            "default": [],
+            "items": {
+              "type": "integer"
+            },
+            "title": "Group Lines",
+            "type": "array"
+          },
+          "match": {
+            "$ref": "#/components/schemas/AgentMatch"
+          },
+          "matched_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The token the file named, or '*'.",
+            "title": "Matched Token"
+          },
+          "rules": {
+            "default": [],
+            "description": "The rules that apply to us.",
+            "items": {
+              "$ref": "#/components/schemas/OwnAgentRuleOut"
+            },
+            "title": "Rules",
+            "type": "array"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its product token, lower-cased; null if it has none.",
+            "title": "Token"
+          },
+          "user_agent": {
+            "description": "The configured User-Agent this run retrieved with.",
+            "title": "User Agent",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_agent",
+          "token",
+          "match",
+          "explanation"
+        ],
+        "title": "OwnAgentOut",
+        "type": "object"
+      },
+      "OwnAgentRuleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "allow": {
+            "title": "Allow",
+            "type": "boolean"
+          },
+          "line": {
+            "title": "Line",
+            "type": "integer"
+          },
+          "pattern": {
+            "title": "Pattern",
+            "type": "string"
+          }
+        },
+        "required": [
+          "line",
+          "allow",
+          "pattern"
+        ],
+        "title": "OwnAgentRuleOut",
         "type": "object"
       },
       "Problem": {

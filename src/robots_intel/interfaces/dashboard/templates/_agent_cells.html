@@ -1,0 +1,7 @@
+{#- User-Agent match, Allow, Disallow and Sitemaps for one origin row (ADR 0035). Expects ``o`` with
+    agent_match, agent_allow, agent_disallow, file_allow, file_disallow, file_sitemaps. -#}
+{%- set labels = {"matched": "Matched", "wildcard": "Matched (*)", "no_match": "No match", "not_applicable": "N/A"} -%}
+<td>{% if o.agent_match %}<span class="chip ua-{{ o.agent_match }}">{{ labels[o.agent_match] }}</span>{% else %}<span class="muted" title="recorded for origins analysed after ADR 0035">not recorded</span>{% endif %}</td>
+<td class="num">{% if o.file_allow is not none %}{{ o.agent_allow }} / {{ o.file_allow }}{% else %}<span class="muted">—</span>{% endif %}</td>
+<td class="num">{% if o.file_disallow is not none %}{{ o.agent_disallow }} / {{ o.file_disallow }}{% else %}<span class="muted">—</span>{% endif %}</td>
+<td class="num">{% if o.file_sitemaps is not none %}{{ o.file_sitemaps }}{% else %}<span class="muted">—</span>{% endif %}</td>

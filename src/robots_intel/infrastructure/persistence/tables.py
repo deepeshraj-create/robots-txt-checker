@@ -155,6 +155,20 @@ class OriginRow(Base):
     skipped_adapters: Mapped[list[list[str]] | None] = mapped_column(JSON, nullable=True)
     """``[[adapter, reason], ...]``: chosen rungs the ladder could not use (ADR 0029).
     ``NULL`` on an origin stored before this was recorded."""
+    # ADR 0035: our own crawler's group match and the file's counts, stored beside the statuses
+    # so a listing can show "retrieved" and "no match" side by side. ``agent_match`` ``NULL``
+    # means "not recorded" (an origin stored before the migration, or not yet analysed).
+    content_validity: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    agent_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    agent_match: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    agent_matched_token: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    agent_group_lines: Mapped[list[int] | None] = mapped_column(JSON, nullable=True)
+    agent_allow: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    agent_disallow: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_allow: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_disallow: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_sitemaps: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_groups: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class DiscoveredHostRow(Base):

@@ -8,11 +8,12 @@ request itself.
 
 Two rules decided with the user before Stage 9b:
 
-* **Options the queued path cannot honour are refused, never ignored.**
-  Discovery of additional origins, the http/www variants and history are not
-  run on the queued path yet (open issue 38), so asking for them is a 422.
-  The adapter list must be exactly the configured ladder: a run cannot choose
-  or enable a rung (Camoufox stays off unless the operator configured it).
+* **Options the queued path cannot honour are refused, never ignored.** Since
+  ADR 0029 discovery, the http/www variants and history all run on the queued
+  path, and a run may choose its retrieval methods and their order; what is
+  still refused is an empty or repeated method list (a 422). Choosing a method
+  never changes what it may do: Camoufox with no ``browser_allowed_hosts`` is
+  confined to loopback, and escalation is ``may_escalate``'s alone.
 * **Validating or uploading never starts a run.** :class:`ValidateInputs` only
   plans; :class:`StartRun` is the one thing that enqueues work.
 """
@@ -20,7 +21,7 @@ Two rules decided with the user before Stage 9b:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 from robots_intel.application.inputs import InputPlan, plan_numbered
 from robots_intel.application.ports.jobs import JobQueue
@@ -28,8 +29,16 @@ from robots_intel.application.ports.repositories import RunRecord
 from robots_intel.application.ports.system import Clock
 from robots_intel.application.use_cases.analyse_origin import AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
+from robots_intel.application.use_cases.check_egress import CheckEgress
+from robots_intel.application.use_cases.collect_history import HistoryOptions
+from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions
 from robots_intel.application.use_cases.queued_run import EnqueueRun
-from robots_intel.domain.errors import RunStateConflictError, UnsafeUploadError, UnsupportedRunOptionError
+from robots_intel.domain.errors import (
+    EgressNotVerifiedError,
+    RunStateConflictError,
+    UnsafeUploadError,
+    UnsupportedRunOptionError,
+)
 from robots_intel.domain.status import AdapterName, ParserProfile, RunState
 
 __all__ = [
@@ -57,31 +66,25 @@ class RunRequest:
     ignore_cache: bool = False
     parser_profile: ParserProfile | None = None
     probe_paths: tuple[str, ...] | None = None
-    adapters: tuple[AdapterName, ...] = (AdapterName.HTTP,)
+    adapters: tuple[AdapterName, ...] | None = None
+    """``None``: the configured ladder. Otherwise the rungs to try, in order (ADR 0029)."""
     note: str | None = None
 
 
 def unsupported_options(request: RunRequest, configured: tuple[AdapterName, ...]) -> tuple[str, ...]:
     """Every reason this request cannot run as asked. Empty means it can."""
+    # Discovery, the variants and history all run on the queued path (open issue 38,
+    # resolved by ADR 0029), within the same scope rules as the synchronous run.
     reasons: list[str] = []
-    for name, wanted in (
-        ("discover_hosts", request.discover_hosts),
-        ("include_http_variant", request.include_http_variant),
-        ("include_www_variant", request.include_www_variant),
-        ("include_history", request.include_history),
-    ):
-        if wanted:
-            reasons.append(
-                f"{name}: not supported on a queued run yet (open issue 38); "
-                "use the CLI's synchronous run for it"
-            )
-    if tuple(request.adapters) != tuple(configured):
-        wanted_names = ", ".join(str(a) for a in request.adapters)
-        have = ", ".join(str(a) for a in configured)
-        reasons.append(
-            f"adapters: a run uses the configured ladder ({have}); it cannot choose or enable a rung "
-            f"(asked for {wanted_names})"
-        )
+    # A run may choose any rungs, in its own order (ADR 0029); ``configured`` is only the
+    # default. Escalation is unchanged: a challenge or a refusal stops at the rung that met it.
+    del configured
+    if request.adapters is None:
+        pass
+    elif not request.adapters:
+        reasons.append("adapters: choose at least one retrieval method")
+    elif len(set(request.adapters)) != len(request.adapters):
+        reasons.append("adapters: a retrieval method is listed more than once")
     # ignore_cache: the queued path never reuses an earlier retrieval, so both values hold.
     return tuple(reasons)
 
@@ -108,14 +111,48 @@ class StartRun:
     enqueue: EnqueueRun
     options: Callable[[ParserProfile | None, tuple[str, ...] | None], AnalysisOptions]
     configured_adapters: tuple[AdapterName, ...]
+    discovery: DiscoveryOptions = field(default_factory=DiscoveryOptions)
+    """The configured discovery; a run's switches only turn parts of it on."""
+    history: HistoryOptions = field(default_factory=HistoryOptions)
+    egress: CheckEgress | None = None
+    """ADR 0030: when a region or tunnel is required, a run is refused until it is verified."""
+
+    def _discovery(self, request: RunRequest) -> DiscoveryOptions:
+        """As the CLI's ``--discover``/``--variant``: any switch turns discovery on for this run."""
+        configured = self.discovery
+        if not (request.discover_hosts or request.include_http_variant or request.include_www_variant):
+            return configured
+        return replace(
+            configured,
+            enabled=True,
+            scheme_variant=configured.scheme_variant or request.include_http_variant,
+            www_variant=configured.www_variant or request.include_www_variant,
+        )
 
     async def __call__(self, request: RunRequest) -> tuple[str, InputPlan]:
         refused = unsupported_options(request, self.configured_adapters)
         if refused:
             raise UnsupportedRunOptionError("; ".join(refused))
         plan = self.validate(request.rows, source=request.source)
-        options = self.options(request.parser_profile, request.probe_paths)
-        run_id = await self.enqueue(plan, options, note=request.note)
+        egress: dict[str, object] | None = None
+        if self.egress is not None and self.egress.enabled:
+            assessment = await self.egress(fresh=True)
+            if not assessment.allows_requests:
+                msg = f"the egress is {assessment.status}: {assessment.reason}; nothing was queued or sent"
+                raise EgressNotVerifiedError(msg)
+            egress = assessment.as_record()
+        # Recorded explicitly, so the run shows and repeats the rungs it used even if the
+        # configuration changes later.
+        chosen = self.configured_adapters if request.adapters is None else request.adapters
+        options = replace(self.options(request.parser_profile, request.probe_paths), adapters=chosen)
+        run_id = await self.enqueue(
+            plan,
+            options,
+            note=request.note,
+            discovery=self._discovery(request),
+            history=replace(self.history, enabled=True) if request.include_history else self.history,
+            egress=egress,
+        )
         return run_id, plan
 
 

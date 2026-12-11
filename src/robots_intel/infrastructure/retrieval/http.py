@@ -69,14 +69,16 @@ from robots_intel.infrastructure.retrieval.evidence import (
     REDIRECT_STATUSES,
     ExecutionBuilder,
     classify_outcome,
+    confirmed_challenge,
     detect_challenge,
     redact_header_pairs,
     retry_after_seconds,
+    undecodable,
 )
 
 __all__ = ["ADAPTER_VERSION", "HTTP_PROFILE", "HttpRetrievalAdapter"]
 
-ADAPTER_VERSION: Final = "1.0.0"
+ADAPTER_VERSION: Final = "1.1.0"
 
 HTTP_PROFILE: Final = "httpx-default"
 """The single fixed client profile, named in the evidence of every attempt.
@@ -204,6 +206,7 @@ class HttpRetrievalAdapter:
             requested_url=request.resource.url,
             started_at=started_at,
             started=started,
+            user_agent=request.user_agent,
         )
         try:
             return await self._attempt(request, policy, guard, builder)
@@ -313,7 +316,7 @@ class HttpRetrievalAdapter:
         hop_started: float,
     ) -> AdapterExecution:
         ttfb_ms = (time.perf_counter() - hop_started) * 1000
-        body = await _read_capped(response, request.max_bytes)
+        body, decode_error = await _read_capped(response, request.max_bytes)
         self._verify_peer(guard, response, final)
 
         classification = classify_content(body.content, response.headers.get("content-type"))
@@ -323,8 +326,11 @@ class HttpRetrievalAdapter:
             classification,
             body,
             challenge=challenge,
+            confirmed=confirmed_challenge(response.headers.multi_items()),
             redirected=bool(builder.hops),
         )
+        if decode_error:
+            status = undecodable(status)
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
             retry_after = retry_after_seconds(response.headers.get("retry-after"), now=self.clock.now())
             if retry_after is not None:
@@ -350,6 +356,7 @@ class HttpRetrievalAdapter:
         if self._client is None:
             self._client = httpx.AsyncClient(
                 follow_redirects=False,
+                trust_env=False,  # no ambient proxy, no netrc: always the direct, pinned connection
                 verify=self.verify_tls,
                 http2=self.http2,
                 timeout=httpx.Timeout(timeout),
@@ -432,8 +439,13 @@ def _status_for_transport_error(error: httpx.HTTPError) -> RetrievalStatus:
     return RetrievalStatus.CONNECTION_FAILURE
 
 
-async def _read_capped(response: httpx.Response, max_bytes: int) -> RawBody:
-    """Read at most ``max_bytes``, recording whether more was on the wire.
+async def _read_capped(response: httpx.Response, max_bytes: int) -> tuple[RawBody, bool]:
+    """Read at most ``max_bytes`` of the decoded body, and say whether decoding failed.
+
+    httpx decodes gzip/deflate as it streams, so the cap bounds the *decoded* size and a gzip
+    bomb costs at most ``max_bytes``. A body that cannot be decoded (``httpx.DecodingError``)
+    is reported to the caller rather than raised: the server answered, so it must not be read
+    as a connection failure that escalates (open issue 42, ``evidence.undecodable``).
 
     Streamed rather than buffered: ``response.aread()`` on a server that
     answers ``/robots.txt`` with a gigabyte would buffer the gigabyte. One
@@ -443,22 +455,27 @@ async def _read_capped(response: httpx.Response, max_bytes: int) -> RawBody:
     chunks: list[bytes] = []
     size = 0
     truncated = False
-    async for chunk in response.aiter_bytes(_CHUNK_BYTES):
-        if size + len(chunk) >= max_bytes:
-            chunks.append(chunk[: max_bytes - size])
-            truncated = size + len(chunk) > max_bytes
-            size = max_bytes
-            break
-        chunks.append(chunk)
-        size += len(chunk)
+    decode_error = False
+    try:
+        async for chunk in response.aiter_bytes(_CHUNK_BYTES):
+            if size + len(chunk) >= max_bytes:
+                chunks.append(chunk[: max_bytes - size])
+                truncated = size + len(chunk) > max_bytes
+                size = max_bytes
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+    except httpx.DecodingError:
+        decode_error = True
     content = b"".join(chunks)
     declared = response.headers.get("content-length")
-    return RawBody(
+    body = RawBody(
         content=content,
         sha256=hashlib.sha256(content).hexdigest(),
         truncated=truncated,
         declared_length=int(declared) if declared and declared.isdigit() else None,
     )
+    return body, decode_error
 
 
 def _tls_info(response: httpx.Response) -> TlsInfo | None:

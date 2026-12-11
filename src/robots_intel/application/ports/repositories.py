@@ -18,6 +18,7 @@ from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
 from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.status import (
+    AdapterName,
     DiscoveryStatus,
     EffectivePolicyStatus,
     HistoricalStatus,
@@ -96,6 +97,9 @@ class OriginRecord:
     """Set by ``set_statuses`` after history is collected; the default until then."""
     provider: str | None = None
     """The provider the diagnosis *indicated* (never confirmed), set when stored (Stage 9b)."""
+    skipped_adapters: tuple[tuple[AdapterName, str], ...] = ()
+    """Rungs the ladder could not use for this origin, with the reason (ADR 0029). A skipped
+    rung sent nothing and is never an attempt."""
 
     @property
     def host_for_display(self) -> str:

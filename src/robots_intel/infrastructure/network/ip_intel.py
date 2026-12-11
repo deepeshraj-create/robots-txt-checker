@@ -143,6 +143,7 @@ class HttpIpIntelligence:
                 headers=headers,
                 timeout=self.timeout_seconds,
                 follow_redirects=False,
+                trust_env=False,  # an ambient proxy variable never reroutes this client
                 transport=self.transport,
             )
         return self._client

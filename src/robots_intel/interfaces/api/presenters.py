@@ -8,6 +8,8 @@ analysis does not have is left at its documented empty value, never filled in.
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Literal, cast
 
 from robots_intel.application.inputs import InputPlan
@@ -24,6 +26,7 @@ from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, RobotsRule, UserAgentGroup
 from robots_intel.domain.robots.rules import RulesReport
 from robots_intel.domain.status import (
+    AdapterName,
     ContentValidity,
     EffectivePolicyStatus,
     ProviderName,
@@ -49,6 +52,7 @@ from robots_intel.interfaces.api.schemas import (
     RuleOut,
     RunOut,
     SitemapOut,
+    SkippedAdapterOut,
     WarningOut,
 )
 
@@ -61,6 +65,7 @@ __all__ = [
     "history_diff_out",
     "origin_out",
     "plan_out",
+    "redact_local_paths",
     "rejected_out",
     "run_out",
     "snapshot_out",
@@ -116,7 +121,21 @@ def run_out(run: RunRecord, rejected: tuple[RejectedInput, ...] = ()) -> RunOut:
         failed_count=run.failed_count,
         rejected=tuple(rejected_out(r) for r in rejected),
         note=run.note,
+        adapters=_run_adapters(run),
     )
+
+
+def _run_adapters(run: RunRecord) -> tuple[AdapterName, ...] | None:
+    try:
+        value = json.loads(run.options).get("adapters")
+    except (ValueError, AttributeError):
+        return None
+    if not isinstance(value, list):
+        return None
+    try:
+        return tuple(AdapterName(str(name)) for name in value)
+    except ValueError:
+        return None
 
 
 def _provider(value: str | None) -> ProviderName | None:
@@ -141,6 +160,9 @@ def origin_out(record: OriginRecord, *, content_validity: ContentValidity | None
         discovery_status=record.discovery_status,
         historical_status=record.historical_status,
         source=record.provenance.source,
+        skipped_adapters=tuple(
+            SkippedAdapterOut(adapter=name, reason=reason) for name, reason in record.skipped_adapters
+        ),
     )
 
 
@@ -293,10 +315,13 @@ def _summary_points(stored: StoredOrigin, parse: ParseResult | None) -> tuple[st
         points.append(f"{len(analysis.warnings)} warning(s).")
     if stored.catalogue_note:
         points.append(stored.catalogue_note)
-    points.append(
-        "Rebuilt from the stored bytes; the adapters the ladder skipped and its stop reason "
-        "were not stored and are not shown."
-    )
+    if stored.record.skipped_adapters:
+        points.append(
+            "Not used for this origin: "
+            + "; ".join(f"{name} ({reason})" for name, reason in stored.record.skipped_adapters)
+            + "."
+        )
+    points.append("Rebuilt from the stored bytes; the ladder's stop reason was not stored and is not shown.")
     return tuple(points)
 
 
@@ -359,8 +384,30 @@ def analysis_out(stored: StoredOrigin) -> AnalysisOut:
     )
 
 
-def adapter_out(status: AdapterStatus) -> AdapterStatusOut:
+_LOCAL_PATH = re.compile(
+    r"(?:(?<![\w])[A-Za-z]:[\\/]|\\\\|(?<![\w:/.])/(?:home|Users|tmp|var|opt|usr|root|mnt|private)/)[^\s\"'<>|,;]*"
+)
+"""An absolute Windows drive or UNC path, or a POSIX path under a user or system root.
+
+Web addresses are left alone: a drive letter must not follow a word character, and a
+POSIX root must not follow ``:``, a letter or another ``/``."""
+
+
+def redact_local_paths(text: str) -> str:
+    """The same text with every local filesystem path replaced by ``<local path>``.
+
+    For the public API only: a launch error carries Playwright's call log and the MSIX hint
+    (ADR 0034), both of which name absolute paths on this machine. The dashboard, which is the
+    operator's own console on loopback, keeps them; that is where they are actionable.
+    """
+    return _LOCAL_PATH.sub("<local path>", text)
+
+
+def adapter_out(status: AdapterStatus, *, redact_paths: bool = False) -> AdapterStatusOut:
     availability = status.availability
+    reason = availability.reason or status.health_detail
+    if redact_paths and reason is not None:
+        reason = redact_local_paths(reason)
     return AdapterStatusOut(
         adapter=availability.adapter,
         installed=availability.installed,
@@ -370,7 +417,7 @@ def adapter_out(status: AdapterStatus) -> AdapterStatusOut:
         healthy=status.healthy,
         latency_ms=status.latency_ms,
         profile=status.profile,
-        reason=availability.reason or status.health_detail,
+        reason=reason,
         install_hint=availability.install_hint,
     )
 

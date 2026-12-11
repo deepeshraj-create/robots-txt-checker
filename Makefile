@@ -19,7 +19,7 @@ help:
 	@echo "test-nocrawl  pytest -m nocrawl - the scope harness"
 	@echo "e2e           pytest tests/e2e, the browser E2E included"
 	@echo "bench         python -m benchmarks - the fixture-only benchmark harness"
-	@echo "run           uvicorn, bound to 127.0.0.1, no reload"
+	@echo "run           robots-intel serve: server.host (127.0.0.1), no reload"
 	@echo "migrate       alembic upgrade head"
 	@echo "package       uv build - wheel and sdist into dist/"
 
@@ -47,7 +47,7 @@ bench:
 	uv run python -m benchmarks $(ARGS)
 
 run:
-	uv run uvicorn robots_intel.interfaces.api.app:create_app --factory --host 127.0.0.1 --port 8000 $(ARGS)
+	uv run robots-intel serve $(ARGS)
 
 migrate:
 	uv run alembic upgrade head

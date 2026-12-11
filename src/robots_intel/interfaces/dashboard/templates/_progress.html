@@ -1,6 +1,7 @@
-<section id="progress" class="progress"{% if active and htmx %} hx-get="/dashboard/runs/{{ run.run_id }}/progress" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %} aria-live="polite">
+<section id="progress" class="progress panel-card"{% if active and htmx %} hx-get="/dashboard/runs/{{ run.run_id }}/progress" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %} aria-live="polite">
   <p>State: <span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></p>
   <progress max="{{ run.origin_count or 1 }}" value="{{ run.completed_count + run.failed_count }}"></progress>
   <p>{{ run.completed_count }} completed, {{ run.failed_count }} failed, of {{ run.origin_count }} origins.{% if run.finished_at %} Finished {{ run.finished_at.isoformat() }}.{% endif %}</p>
+  {% if run.failed_count %}<p class="hint">"Failed" counts every origin whose robots.txt body was not retrieved, including one that answered 404 (no file, so <code>full_allow</code>). See each origin's retrieval status.</p>{% endif %}
   {% if active %}<p class="hint">{{ "Updates every few seconds while the run is active." if htmx else "This page reloads every 5 seconds while the run is active." }} <a href="/dashboard/runs/{{ run.run_id }}">Refresh now</a></p>{% endif %}
 </section>

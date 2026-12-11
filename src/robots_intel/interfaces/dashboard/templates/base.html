@@ -7,27 +7,83 @@
 <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "selfRequestsOnly": true, "historyCacheSize": 0, "refreshOnHistoryMiss": true, "responseHandling": [{"code": "204", "swap": false}, {"code": "[23]..", "swap": true}, {"code": "[45]..", "swap": true, "error": true}]}'>
 {% block head %}{% endblock %}
 <title>{% block title %}Dashboard{% endblock %} · robots-intel</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="/dashboard/static/app.css">
 {% if htmx %}<script src="/dashboard/static/htmx.min.js" integrity="{{ htmx_integrity }}" defer></script>{% endif %}
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="/dashboard">robots-intel</a>
-  <nav aria-label="Main">
-    <a href="/dashboard">Overview</a>
-    <a href="/dashboard/new">New analysis</a>
-    <a href="/dashboard/system">System health</a>
+{% set nav_groups = [
+  ("Analyse", [
+    ("/dashboard", "Overview", "home"),
+    ("/dashboard/new", "New analysis", "plus"),
+    ("/dashboard/runs", "Runs", "list"),
+    ("/dashboard/results", "Results", "globe"),
+  ]),
+  ("Insights", [
+    ("/dashboard/bots", "Bot policies", "bot"),
+    ("/dashboard/diagnostics", "Retrieval diagnostics", "pulse"),
+    ("/dashboard/reports", "Reports", "file"),
+  ]),
+  ("System", [
+    ("/dashboard/system", "System health", "heart"),
+    ("/dashboard/settings", "Settings", "gear"),
+  ]),
+] %}
+{% set section = path.split("/")[2] if path.count("/") >= 2 else "" %}
+{% set section_map = {"": "/dashboard", "new": "/dashboard/new", "runs": "/dashboard/runs", "origins": "/dashboard/results", "results": "/dashboard/results", "bots": "/dashboard/bots", "diagnostics": "/dashboard/diagnostics", "reports": "/dashboard/reports", "system": "/dashboard/system", "settings": "/dashboard/settings"} %}
+{% set active_href = section_map.get(section, "") %}
+<div class="shell">
+<aside class="sidebar">
+<header class="side-head">
+  <a class="brand" href="/dashboard">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" class="logo-bg"/><path d="M10 22V10h6.5a4 4 0 0 1 0 8H10m6-0.2L22 22" class="logo-mark"/></svg>
+    <span class="brand-text"><strong>robots-intel</strong><small>robots.txt intelligence</small></span>
+  </a>
+  <nav aria-label="Main" class="side-nav">
+    {% for group, nav_items in nav_groups %}
+    <p class="nav-group">{{ group }}</p>
+    {% for href, label, icon in nav_items %}
+    <a href="{{ href }}"{% if href == active_href %} class="active" aria-current="page"{% endif %}>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+        {% if icon == "home" %}<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>
+        {% elif icon == "plus" %}<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>
+        {% elif icon == "list" %}<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>
+        {% elif icon == "globe" %}<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>
+        {% elif icon == "bot" %}<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13h.01M15 13h.01M9 17h6"/>
+        {% elif icon == "pulse" %}<path d="M3 12h4l3-7 4 14 3-7h4"/>
+        {% elif icon == "file" %}<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>
+        {% elif icon == "heart" %}<path d="M20.8 5.6a5 5 0 0 0-7.6.6L12 7.5l-1.2-1.3a5 5 0 0 0-7.6 6.6L12 21l8.8-8.2a5 5 0 0 0 0-7.2z"/>
+        {% else %}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15.4H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+        {% endif %}
+      </svg>
+      <span>{{ label }}</span>
+    </a>
+    {% endfor %}
+    {% endfor %}
   </nav>
-  {% if auth_enabled and path != "/dashboard/login" %}
-  <form method="post" action="/dashboard/logout" class="inline">
-    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
-    <button type="submit" class="link">Sign out</button>
-  </form>
-  {% endif %}
 </header>
+  <div class="side-foot">
+    {% if path != "/dashboard/login" %}
+    <div id="status-lights" class="status-lights"{% if htmx %} hx-get="/dashboard/status" hx-trigger="load, every 15s" hx-swap="innerHTML"{% endif %} aria-live="polite">
+      <a class="small" href="/dashboard/system">Status: open System health</a>
+    </div>
+    {% endif %}
+    <p class="scope-note">Local platform · v0.1.0</p>
+    {% if auth_enabled and path != "/dashboard/login" %}
+    <form method="post" action="/dashboard/logout" class="inline">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+      <button type="submit" class="ghost">Sign out</button>
+    </form>
+    {% endif %}
+  </div>
+</aside>
+<div class="content">
 <p class="scope">Retrieves and analyses <strong>robots.txt only</strong>. Sitemaps are listed, never fetched. An unreadable robots.txt is <em>unknown</em>, never permission to crawl.</p>
 <main>
 {% block main %}{% endblock %}
 </main>
+</div>
+<div id="drawer" class="drawer-slot"></div>
+</div>
 </body>
 </html>

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,8 +20,17 @@ import pytest
 from robots_intel.application.inputs import plan_origins
 from robots_intel.application.ports.jobs import JobRecord, JobState, JobType
 from robots_intel.application.ports.repositories import RunRecord
-from robots_intel.application.ports.retrieval import AdapterExecution, RobotsFetchRequest
+from robots_intel.application.ports.retrieval import (
+    AdapterAvailability,
+    AdapterExecution,
+    AdapterHealth,
+    RobotsFetchRequest,
+    TimingBreakdown,
+)
 from robots_intel.application.use_cases.analyse_origin import AnalysisOptions
+from robots_intel.application.use_cases.collect_history import HistoryOptions
+from robots_intel.application.use_cases.discover_hosts import DiscoveryOptions
+from robots_intel.application.use_cases.job_worker import OutcomeKind
 from robots_intel.application.use_cases.queued_run import (
     AnalyseQueuedOrigin,
     options_from_run,
@@ -29,12 +40,20 @@ from robots_intel.application.use_cases.queued_run import (
 )
 from robots_intel.config import DatabaseSettings, RetrievalSettings, Settings
 from robots_intel.domain.bots.models import BotCatalogue
-from robots_intel.domain.errors import ConfigurationError
-from robots_intel.domain.origins.models import Origin
-from robots_intel.domain.status import RunState
+from robots_intel.domain.errors import ConfigurationError, HostNotAllowedError
+from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
+from robots_intel.domain.status import (
+    AdapterName,
+    DiscoverySource,
+    HistoricalStatus,
+    ResourceKind,
+    RetrievalStatus,
+    RunState,
+)
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
 from robots_intel.interfaces.composition import Container, build_container
 from tests.fixtures.server import FixtureServer
+from tests.integration.test_history_run import CannedHistory, archive
 
 AGENTS = ("*", "Googlebot")
 PROBES = ("/", "/admin", "/admin/public")
@@ -320,3 +339,312 @@ async def test_every_browser_rung_shares_one_cap_sized_by_browser_concurrency(
 
 class _StopError(Exception):
     """Ends the fake fetch: nothing is ever requested."""
+
+
+# --------------------------------------------------------------------------- #
+# Per-run retrieval methods (ADR 0029)
+# --------------------------------------------------------------------------- #
+
+
+async def _attempted(container: Container, run_id: str) -> list[list[str]]:
+    stored = await container.stored_results().run_result(run_id)
+    assert stored is not None
+    return [[str(a.execution.adapter) for a in origin.attempts] for origin in stored[1]]
+
+
+async def test_a_queued_run_uses_the_rungs_it_was_created_with(
+    local_container: Container, fixture_server: FixtureServer
+) -> None:
+    """The configured ladder is http only; this run asked for curl_cffi alone, and curl_cffi
+    is what fetched the file. The selection is recorded with the run."""
+    assert local_container.configured_adapters() == (AdapterName.HTTP,)
+    chosen = dataclasses.replace(options(local_container), adapters=(AdapterName.CURL_CFFI,))
+    run_id = await local_container.enqueue_run()(plan_origins([fixture_server.origin]), chosen)
+    assert await drain(local_container) == 1
+    run = await run_state(local_container, run_id)
+    assert run.state is RunState.COMPLETED
+    assert json.loads(run.options)["adapters"] == ["curl_cffi"]
+    assert await _attempted(local_container, run_id) == [["curl_cffi"]]
+    assert list(fixture_server.log.paths) == ["/robots.txt"]
+
+
+async def test_a_run_without_a_selection_uses_the_configured_ladder(
+    local_container: Container, fixture_server: FixtureServer
+) -> None:
+    run_id = await local_container.enqueue_run()(
+        plan_origins([fixture_server.origin]), options(local_container)
+    )
+    await drain(local_container)
+    run = await run_state(local_container, run_id)
+    assert json.loads(run.options)["adapters"] is None
+    assert await _attempted(local_container, run_id) == [["http"]]
+
+
+async def test_selected_rungs_escalate_only_on_no_answer_and_stop_on_a_challenge(
+    local_container: Container,
+) -> None:
+    """A challenge stops the selected ladder at its first rung: the second selected rung is
+    never tried, whatever was selected (``may_escalate``)."""
+    with FixtureServer(root_mode="challenge") as server:
+        chosen = dataclasses.replace(
+            options(local_container), adapters=(AdapterName.HTTP, AdapterName.CURL_CFFI)
+        )
+        run_id = await local_container.enqueue_run()(plan_origins([server.origin]), chosen)
+        await drain(local_container)
+        assert await _attempted(local_container, run_id) == [["http"]]
+        assert list(server.log.paths) == ["/robots.txt"]
+
+
+def test_options_from_an_older_run_without_adapters_mean_the_configured_ladder() -> None:
+    assert options_from_run(_older_run_record(), None).adapters is None
+
+
+def _older_run_record() -> RunRecord:
+    return RunRecord(
+        run_id="run_old",
+        state=RunState.COMPLETED,
+        created_at=datetime(2026, 12, 1, tzinfo=UTC),
+        started_at=None,
+        finished_at=None,
+        options=json.dumps(
+            {
+                "agents": ["*"],
+                "probe_paths": ["/"],
+                "profile": "rfc9309",
+                "user_agent": "ua",
+                "timeout_seconds": 5.0,
+                "max_bytes": 1024,
+                "max_redirects": 5,
+                "bot_catalogue": None,
+                "compare_profiles": True,
+            }
+        ),
+        origin_count=0,
+        completed_count=0,
+        failed_count=0,
+    )
+
+
+@dataclasses.dataclass
+class _SkippingRung:
+    """A rung that refuses every request before sending anything, as a browser does for a
+    host off its allow-list. No browser is launched in the default suite."""
+
+    name: AdapterName = AdapterName.PLAYWRIGHT
+    calls: int = 0
+
+    async def availability(self) -> AdapterAvailability:
+        return AdapterAvailability(adapter=self.name, installed=True)
+
+    async def health(self) -> AdapterHealth:  # pragma: no cover - never asked here
+        raise NotImplementedError
+
+    async def fetch(self, request: RobotsFetchRequest) -> AdapterExecution:
+        self.calls += 1
+        raise HostNotAllowedError(str(self.name), reason="not on the allow-list; nothing was requested")
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_a_skipped_rung_is_stored_with_its_reason_and_never_shown_as_attempted(
+    local_container: Container, fixture_server: FixtureServer
+) -> None:
+    """Playwright chosen first but skipped for this host, then http. Playwright is stored as
+    skipped with its reason; http is the only attempt and the only request."""
+    skipping = _SkippingRung()
+    local_container._adapters.append(skipping)  # the container's own rung for that name
+    chosen = dataclasses.replace(
+        options(local_container), adapters=(AdapterName.PLAYWRIGHT, AdapterName.HTTP)
+    )
+    run_id = await local_container.enqueue_run()(plan_origins([fixture_server.origin]), chosen)
+    await drain(local_container)
+    assert skipping.calls == 1
+    assert await _attempted(local_container, run_id) == [["http"]]
+    stored = await local_container.stored_results().run_result(run_id)
+    assert stored is not None
+    record = stored[1][0].record
+    assert record.skipped_adapters == (
+        (AdapterName.PLAYWRIGHT, "not on the allow-list; nothing was requested"),
+    )
+    assert list(fixture_server.log.paths) == ["/robots.txt"]
+
+
+# --------------------------------------------------------------------------- #
+# Discovery, variants and history on the queued path (open issue 38, ADR 0029)
+# --------------------------------------------------------------------------- #
+
+
+async def _origins_of(container: Container, run_id: str) -> list[tuple[str, str]]:
+    async with container.unit_of_work() as uow:
+        page = await uow.origins.list_for_run(run_id, limit=50)
+    return sorted((o.origin.key, o.provenance.source) for o in page.items)
+
+
+async def test_a_queued_run_with_discovery_analyses_the_evidenced_host_one_hop_only(
+    local_container: Container,
+) -> None:
+    """Same evidence as the synchronous run's discovery test: ``Host: localhost`` is analysed
+    as an additional origin through its own job; ``127.0.0.2`` (below the threshold) and the
+    ``/shop/robots.txt`` candidate are recorded only, and the additional origin's own
+    evidence is not followed. Exactly two robots.txt requests, no bait."""
+    with FixtureServer(root_mode="discovery") as server:
+        run_id = await local_container.enqueue_run()(
+            plan_origins([server.origin]),
+            options(local_container),
+            discovery=DiscoveryOptions(enabled=True),
+        )
+        assert await drain(local_container) == 2
+        paths, bait, port = server.log.paths, server.log.bait_hits(), server.port
+
+    assert paths == ("/robots.txt", "/robots.txt")
+    assert bait == ()
+    origins = await _origins_of(local_container, run_id)
+    assert [key for key, _ in origins] == [f"http://127.0.0.1:{port}", f"http://localhost:{port}"]
+    assert dict(origins)[f"http://localhost:{port}"] == "discovery"
+    run = await run_state(local_container, run_id)
+    assert run.origin_count == 1, "an additional origin is not an input"
+    assert run.state is RunState.COMPLETED
+    assert json.loads(run.options)["discovery"]["enabled"] is True
+
+
+async def test_discovery_off_on_a_queued_run_adds_nothing(local_container: Container) -> None:
+    with FixtureServer(root_mode="discovery") as server:
+        run_id = await local_container.enqueue_run()(plan_origins([server.origin]), options(local_container))
+        assert await drain(local_container) == 1
+        assert server.log.paths == ("/robots.txt",)
+    assert len(await _origins_of(local_container, run_id)) == 1
+
+
+async def test_a_queued_run_collects_history_for_its_input_only(
+    local_container: Container, fixture_server: FixtureServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The archives are the labelled fakes of the history tests: nothing leaves the machine."""
+    asked: list[str] = []
+    canned = CannedHistory((archive(),), asked)
+    monkeypatch.setattr(Container, "collect_history", lambda _self: canned)
+    run_id = await local_container.enqueue_run()(
+        plan_origins([fixture_server.origin]),
+        options(local_container),
+        history=HistoryOptions(enabled=True),
+    )
+    assert await drain(local_container) == 1
+    assert asked == [fixture_server.origin]
+    async with local_container.unit_of_work() as uow:
+        (origin,) = (await uow.origins.list_for_run(run_id, limit=5)).items
+        snapshots = await uow.origins.list_snapshots(origin.origin_id)
+    assert origin.historical_status is not HistoricalStatus.NOT_REQUESTED
+    assert len(snapshots) >= 1
+    assert list(fixture_server.log.paths) == ["/robots.txt"]
+    run = await run_state(local_container, run_id)
+    assert json.loads(run.options)["history"]["enabled"] is True
+
+
+def test_an_additional_origin_survives_the_job_payload() -> None:
+    discovered = DiscoveredHost(
+        host="localhost",
+        source=DiscoverySource.HOST_DIRECTIVE,
+        evidence="Host: localhost",
+        discovered_at=datetime(2026, 12, 10, tzinfo=UTC),
+        confidence=0.5,
+    )
+    origin = Origin("http", "localhost", 8081)
+    resource = RobotsResourceRef(
+        url=origin.robots_url,
+        origin=origin,
+        kind=ResourceKind.ADDITIONAL,
+        discovered_from=discovered,
+        notes=("named by a Host: line",),
+    )
+    assert resource_from_payload(origin_job_payload(resource)) == resource
+
+
+@dataclasses.dataclass
+class _NoFileRung:
+    """A rung that answers "no robots.txt here" (404) for any URL without a network.
+
+    The variants of ``https://shop.example`` need a dotted name on the default port,
+    which no loopback fixture can be; this fake is what lets the queued path be shown
+    without one byte leaving the machine."""
+
+    name: AdapterName = AdapterName.CAMOUFOX
+    asked: list[str] = dataclasses.field(default_factory=list)
+
+    async def availability(self) -> AdapterAvailability:
+        return AdapterAvailability(adapter=self.name, installed=True)
+
+    async def health(self) -> AdapterHealth:  # pragma: no cover - never asked here
+        raise NotImplementedError
+
+    async def fetch(self, request: RobotsFetchRequest) -> AdapterExecution:
+        self.asked.append(request.resource.url)
+        at = datetime(2026, 12, 10, tzinfo=UTC)
+        return AdapterExecution(
+            adapter=self.name,
+            adapter_version="fake",
+            profile="fake-no-network",
+            requested_url=request.resource.url,
+            final_url=request.resource.url,
+            started_at=at,
+            finished_at=at,
+            status=RetrievalStatus.NOT_FOUND,
+            http_status=404,
+            headers=(),
+            redirect_chain=(),
+            resolved_ips=(),
+            timing=TimingBreakdown(total_ms=1.0),
+            tls=None,
+            body=None,
+            validation=None,
+        )
+
+    async def aclose(self) -> None:
+        return None
+
+
+async def test_variants_on_a_queued_run_become_their_own_origins_and_jobs(
+    local_container: Container,
+) -> None:
+    """``https://shop.example`` with both variant switches: ``http://shop.example`` and
+    ``https://www.shop.example`` are added as additional origins, each analysed by its own
+    job (ADR 0029). The variants' own evidence is never followed, and the run's count is
+    its one input."""
+    rung = _NoFileRung()
+    local_container._adapters.append(rung)  # the container's own rung for that name
+    chosen = dataclasses.replace(options(local_container), adapters=(AdapterName.CAMOUFOX,))
+    run_id = await local_container.enqueue_run()(
+        plan_origins(["https://shop.example"]),
+        chosen,
+        discovery=DiscoveryOptions(enabled=True, scheme_variant=True, www_variant=True),
+    )
+    assert await drain(local_container) == 3
+    origins = dict(await _origins_of(local_container, run_id))
+    assert set(origins) == {"https://shop.example", "http://shop.example", "https://www.shop.example"}
+    assert origins["http://shop.example"] == origins["https://www.shop.example"] == "discovery"
+    assert sorted(rung.asked) == [
+        "http://shop.example/robots.txt",
+        "https://shop.example/robots.txt",
+        "https://www.shop.example/robots.txt",
+    ]
+    run = await run_state(local_container, run_id)
+    assert run.origin_count == 1, "a variant is not an input"
+    assert run.state is RunState.COMPLETED_WITH_FAILURES, "the input's own 404 counts, its variants do not"
+
+
+async def test_a_run_whose_every_method_is_skipped_fails_the_job_once_with_the_reasons(
+    local_container: Container,
+) -> None:
+    """Camoufox chosen alone for a host off its allow-list: nothing is sent, the origin
+    is not given an invented status, and the job fails once (not three times) with each
+    skipped method and its reason in the record."""
+    skipping = _SkippingRung(name=AdapterName.CAMOUFOX)
+    local_container._adapters.append(skipping)  # the container's own rung for that name
+    chosen = dataclasses.replace(options(local_container), adapters=(AdapterName.CAMOUFOX,))
+    run_id = await local_container.enqueue_run()(plan_origins(["https://shop.example"]), chosen)
+    job = await _the_job(local_container, run_id)
+    outcome = await _handler(local_container)(job)
+    assert outcome.kind is OutcomeKind.FAIL
+    assert "nothing was sent" in outcome.detail
+    assert "camoufox: not on the allow-list; nothing was requested" in outcome.detail
+    assert skipping.calls == 1
+    assert await _origins_of(local_container, run_id) == []

@@ -31,8 +31,9 @@ It runs twice (ADR 0025):
 * without JavaScript, where the same steps must work as plain HTML, and no
   HTMX request may appear.
 
-Screenshots go to ``var/screenshots/``, which is git-ignored. They are real
-captures of this run against the loopback fixture, never mock-ups.
+Screenshots go to a new directory per test session, ``var/screenshots/e2e-<UTC time>-<id>/``
+(git-ignored), so a run never replaces an earlier run's captures. They are real captures of
+this run against the loopback fixture, never mock-ups.
 """
 
 from __future__ import annotations
@@ -61,6 +62,7 @@ from robots_intel.config import (
 )
 from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.dashboard.views import TABS
+from tests.e2e.screenshots import ScreenshotRun
 from tests.fixtures import server as fixture_module
 from tests.fixtures.server import FixtureServer
 
@@ -72,7 +74,9 @@ from playwright.async_api import Page, Route, async_playwright, expect
 pytestmark = [pytest.mark.browser, pytest.mark.nocrawl, pytest.mark.slow]
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-SCREENSHOTS = PROJECT_ROOT / "var" / "screenshots"
+SCREENSHOTS = ScreenshotRun(PROJECT_ROOT / "var" / "screenshots")
+"""This session's own captures (``tests/e2e/screenshots.py``): a new directory, created on the
+first capture, and exclusive files, so earlier captures are never overwritten."""
 KEY = "k3y-for-tests-only-" + "E2eDash7Qm3Wv9Xr5Tn2Ly8B"  # pragma: allowlist secret
 HOSTILE = (
     b"# Hostile on purpose: every line below must be displayed, never run.\n"
@@ -190,7 +194,8 @@ SHOTS = {"on": True}
 
 async def shot(page: Page, name: str) -> None:
     if SHOTS["on"]:
-        await page.screenshot(path=str(SCREENSHOTS / f"{name}.png"), full_page=True)
+        data = await page.screenshot(full_page=True)
+        await asyncio.to_thread(SCREENSHOTS.save, name, data)
 
 
 async def sign_in(page: Page, base: str) -> None:
@@ -346,7 +351,6 @@ async def test_the_dashboard_workflow_in_chromium(
 ) -> None:
     monkeypatch.setitem(fixture_module.ROBOTS_BODIES, "/robots.txt", HOSTILE)
     monkeypatch.setitem(SHOTS, "on", javascript)
-    await asyncio.to_thread(SCREENSHOTS.mkdir, parents=True, exist_ok=True)
     base = live_app.base
     watch = Watch(base)
 

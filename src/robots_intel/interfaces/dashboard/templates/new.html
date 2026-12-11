@@ -1,7 +1,15 @@
 {% extends "base.html" %}
 {% block title %}New analysis{% endblock %}
 {% block main %}
-<h1>New analysis</h1>
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Analyse</p>
+    <h1>New analysis</h1>
+  </div>
+  <a class="button secondary" href="/dashboard/runs">Run history</a>
+</div>
+<div class="grid-form">
+<div>
 <p>Paste URLs or origins, one per line, or upload a TXT, CSV, XLSX, YAML or JSON file (at most {{ max_rows }} rows, {{ max_bytes }} bytes). The next page shows what would be analysed. <strong>Nothing is requested until you press Start on that page.</strong></p>
 {% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
 <form method="post" action="/dashboard/new/review" enctype="multipart/form-data" class="stack">
@@ -17,29 +25,41 @@
     <legend>Analysis</legend>
     <label for="parser_profile">Parser profile</label>
     <select id="parser_profile" name="parser_profile">
-      {% for p in profiles %}<option value="{{ p }}"{% if p == "rfc9309" %} selected{% endif %}>{{ p }}</option>{% endfor %}
+      {% for p in profiles %}<option value="{{ p }}"{% if p == (kept.parser_profile if kept else "rfc9309") %} selected{% endif %}>{{ p }}</option>{% endfor %}
     </select>
     <label for="probe_paths">Paths to test each bot against (one per line)</label>
-    <textarea id="probe_paths" name="probe_paths" rows="3" spellcheck="false">/</textarea>
+    <textarea id="probe_paths" name="probe_paths" rows="3" spellcheck="false">{{ kept.probe_paths|join("\n") if kept else "/" }}</textarea>
     <p class="hint">Probe paths are matched against the rules only. They are never requested.</p>
     <label for="note">Note</label>
-    <input id="note" name="note" maxlength="500">
+    <input id="note" name="note" maxlength="500" value="{{ kept.note or '' if kept else '' }}">
   </fieldset>
   <fieldset>
     <legend>Discovery and history</legend>
-    <p class="hint">A queued run cannot do these yet (open issue 38). Choosing one is refused on the next page, never silently ignored. The CLI's synchronous run supports them.</p>
-    <label><input type="checkbox" name="discover_hosts"> Discover additional hosts from evidence</label>
-    <label><input type="checkbox" name="include_http_variant"> Include the http:// variant</label>
-    <label><input type="checkbox" name="include_www_variant"> Include the www. variant</label>
-    <label><input type="checkbox" name="include_history"> Collect archived versions</label>
+    <p class="hint">All off by default. Each one only ever adds a root <code>/robots.txt</code> request.</p>
+    <label><input type="checkbox" name="discover_hosts"{% if kept and kept.discover_hosts %} checked{% endif %}> Discover additional hosts named in each file (<code>Host:</code>, <code>Sitemap:</code> lines, redirects); one hop, never guessed</label>
+    <label><input type="checkbox" name="include_http_variant"{% if kept and kept.include_http_variant %} checked{% endif %}> Also check the <code>http://</code> variant of each input</label>
+    <label><input type="checkbox" name="include_www_variant"{% if kept and kept.include_www_variant %} checked{% endif %}> Also check the <code>www.</code> variant of each input</label>
+    <label><input type="checkbox" name="include_history"{% if kept and kept.include_history %} checked{% endif %}> Collect archived versions of each input's robots.txt (asks the Internet Archive's own servers about that one URL; an IP address is never sent)</label>
   </fieldset>
-  <fieldset>
-    <legend>Adapters</legend>
-    <p class="hint">A run uses the configured ladder: {{ configured|join(", ") }}. A different choice is refused on the next page. Rungs are configured on the server, not here.</p>
-    {% for a in all_adapters %}
-    <label><input type="checkbox" name="adapters" value="{{ a }}"{% if a in configured %} checked{% endif %}> {{ a }}</label>
-    {% endfor %}
+  <fieldset id="automatic-retrieval">
+    <legend>Automatic retrieval</legend>
+    <p class="hint">The platform automatically selects the retrieval method and applies permitted fallbacks based on the response and failure classification. You do not configure this.</p>
+    <ol id="retrieval-sequence" class="steps">
+      {% for a in configured %}<li><code>{{ a }}</code></li>{% endfor %}
+    </ol>
+    <p class="hint">A later method is tried only when the earlier one got no answer at all (timeout, connection or TLS failure). Other failures retain their existing handling, and a challenge or refusal stops at the method that met it &mdash; it is never bypassed. Browser-based retrieval fetches only the <code>/robots.txt</code> and blocks every other request; a method that cannot run for a host is shown as skipped, never as tried.</p>
   </fieldset>
   <button type="submit">Review</button>
 </form>
+</div>
+<aside class="panel-card form-aside">
+  <h2>What happens</h2>
+  <ol class="steps">
+    <li>Review shows exactly which <code>/robots.txt</code> URLs would be requested.</li>
+    <li>Start queues the run; the job worker fetches each root <code>/robots.txt</code> only, at most one request per second per host.</li>
+    <li>Homepages, sitemaps and every other page are never requested. A challenge or refusal stops that origin; it is never bypassed.</li>
+    <li>Every catalogued bot is evaluated for every origin. Choosing individual bots is not supported.</li>
+  </ol>
+</aside>
+</div>
 {% endblock %}

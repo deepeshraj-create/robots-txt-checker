@@ -1,0 +1,19 @@
+<div id="drawer" class="drawer-slot open">
+  <a class="drawer-backdrop" href="/dashboard/origins/{{ page.origin.origin_id }}" hx-get="/dashboard/panel/close" hx-target="#drawer" hx-swap="outerHTML" aria-label="Close the panel"></a>
+  <aside class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title">
+    <header class="drawer-head">
+      <div>
+        <p class="eyebrow">Origin</p>
+        <h2 id="drawer-title">{{ page.origin.display_host }}</h2>
+        <p><code>{{ page.origin.robots_url }}</code></p>
+      </div>
+      <div class="drawer-actions">
+        <a class="button secondary" href="/dashboard/origins/{{ page.origin.origin_id }}">Full analysis · 15 tabs</a>
+        <button type="button" class="ghost" hx-get="/dashboard/panel/close" hx-target="#drawer" hx-swap="outerHTML">Close</button>
+      </div>
+    </header>
+    <div class="drawer-body">
+      {% include "_origin_summary.html" %}
+    </div>
+  </aside>
+</div>

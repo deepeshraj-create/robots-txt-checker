@@ -88,14 +88,14 @@ def test_healthz_answers_without_a_container(file_settings: Settings) -> None:
     """Liveness must not depend on the database, or a database blip restarts
     every healthy instance and turns a recoverable failure into an outage."""
     app = create_app(settings=file_settings)
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         assert client.get("/healthz").status_code == 200
         assert client.get("/healthz").json() == {"status": "ok"}
 
 
 def test_healthz_answers_even_when_the_database_url_is_unreachable(tmp_path: Path) -> None:
     settings = unreachable_settings(tmp_path)
-    with TestClient(create_app(settings=settings)) as client:
+    with TestClient(create_app(settings=settings), client=("127.0.0.1", 50000)) as client:
         assert client.get("/healthz").status_code == 200
 
 
@@ -107,7 +107,7 @@ def test_healthz_answers_even_when_the_database_url_is_unreachable(tmp_path: Pat
 def test_readyz_is_not_ready_before_the_migrations_run(file_settings: Settings) -> None:
     """An empty database is reachable but has no schema. Serving traffic then
     would produce errors, so readiness must say no."""
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/readyz")
     assert response.status_code == 503
     body = response.json()
@@ -122,7 +122,7 @@ def test_readyz_is_ready_once_the_schema_is_at_head(file_settings: Settings) -> 
     what a real `alembic upgrade head` leaves behind."""
     migrate_to_head(file_settings)
 
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/readyz")
 
     assert response.status_code == 200
@@ -142,7 +142,7 @@ def test_readyz_reports_a_missing_worker_without_failing_readiness(
         update={"server": file_settings.server.model_copy(update={"run_worker": False})}
     )
 
-    with TestClient(create_app(settings=api_only)) as client:
+    with TestClient(create_app(settings=api_only), client=("127.0.0.1", 50000)) as client:
         body = client.get("/readyz").json()
 
     assert body["ready"] is True
@@ -155,7 +155,7 @@ def test_the_api_runs_its_worker_by_default_and_stops_it_on_shutdown(file_settin
     lifespan and drained on shutdown."""
     migrate_to_head(file_settings)
     app = create_app(settings=file_settings)
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         body = client.get("/readyz").json()
         container = app.state.container
         assert body["job_worker"] is True
@@ -165,7 +165,7 @@ def test_the_api_runs_its_worker_by_default_and_stops_it_on_shutdown(file_settin
 
 def test_no_worker_starts_against_an_unmigrated_database(file_settings: Settings) -> None:
     """Starting a worker that can only fail would hide the real problem; /readyz names it."""
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         body = client.get("/readyz").json()
     assert body["job_worker"] is False
     assert body["ready"] is False
@@ -173,7 +173,7 @@ def test_no_worker_starts_against_an_unmigrated_database(file_settings: Settings
 
 def test_readyz_is_not_ready_when_the_database_is_unreachable(tmp_path: Path) -> None:
     settings = unreachable_settings(tmp_path)
-    with TestClient(create_app(settings=settings)) as client:
+    with TestClient(create_app(settings=settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/readyz")
     assert response.status_code == 503
     body = response.json()
@@ -188,7 +188,7 @@ def test_readyz_is_not_ready_when_the_database_is_unreachable(tmp_path: Path) ->
 
 
 def test_metrics_serves_the_prometheus_text_format(file_settings: Settings) -> None:
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/metrics")
     assert response.status_code == 200
     assert "text/plain" in response.headers["content-type"]
@@ -202,7 +202,7 @@ def test_metrics_reports_its_own_absence_rather_than_an_empty_success(
     settings = file_settings.model_copy(
         update={"observability": ObservabilitySettings(metrics_enabled=False)}
     )
-    with TestClient(create_app(settings=settings)) as client:
+    with TestClient(create_app(settings=settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/metrics")
     assert response.status_code == 404
     assert "disabled" in response.json()["detail"]
@@ -217,7 +217,7 @@ def test_the_lifespan_disposes_only_what_it_built(file_settings: Settings) -> No
     """An injected container belongs to the caller and must survive the app."""
     injected = build_container(file_settings)
     try:
-        with TestClient(create_app(container=injected)) as client:
+        with TestClient(create_app(container=injected), client=("127.0.0.1", 50000)) as client:
             assert client.get("/healthz").status_code == 200
         # Still usable: the lifespan did not dispose it.
         assert injected.engine.pool is not None
@@ -280,7 +280,7 @@ def test_readyz_reports_rather_than_raises_when_a_core_table_is_missing(
         connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)")
         connection.execute("INSERT INTO alembic_version (version_num) VALUES (?)", (head,))
 
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         response = client.get("/readyz")
 
     assert response.status_code == 503
@@ -293,7 +293,7 @@ def test_readyz_reports_rather_than_raises_when_a_core_table_is_missing(
 
 def test_readyz_always_answers_with_a_body(file_settings: Settings) -> None:
     """Whatever the state, the probe returns the schema rather than an error page."""
-    with TestClient(create_app(settings=file_settings)) as client:
+    with TestClient(create_app(settings=file_settings), client=("127.0.0.1", 50000)) as client:
         for _ in range(2):
             response = client.get("/readyz")
             assert response.status_code in {200, 503}

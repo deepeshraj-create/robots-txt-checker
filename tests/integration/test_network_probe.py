@@ -430,3 +430,39 @@ async def test_the_ssl_context_is_built_once_per_probe(
     # built on a path where verification succeeded.
     assert set(probe._contexts) == {True}
     assert probe._context(verify=True) is probe._context(verify=True)
+
+
+# --------------------------------------------------------------------------- #
+# An https:// IP literal (found by the live dashboard run of 2026-12-10)
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_tls_probe_of_an_ip_literal_reports_the_handshake_not_a_crash(
+    guard: SsrfGuard,
+) -> None:
+    """``https://127.0.0.1:<port>`` reached the probe with ``server_hostname=None``
+    on a verifying context, and ``ssl`` raised ``ValueError: check_hostname
+    requires server_hostname`` before any handshake. The job died three times
+    and the origin was never stored. An IP is a valid ``server_hostname``:
+    Python sends no SNI for it and checks the certificate's IP addresses."""
+    with FixtureServer() as plain:
+        port = int(plain.origin.rsplit(":", 1)[1])
+        result = await probe_for(guard).probe(request_for(port, host="127.0.0.1"))
+
+    assert result.dns.literal is True
+    assert result.tls is not None
+    assert result.tls.completed is False
+    assert result.tls.failure is NetworkFailureClass.TLS_FAILURE
+    assert result.reached == "tcp"
+
+
+async def test_a_certificate_without_the_ip_is_read_and_named_for_an_ip_literal(
+    guard: SsrfGuard, healthy_server: tls_fixtures.TlsFixture
+) -> None:
+    """The fixture's certificate names a host, not 127.0.0.1, so verification
+    fails on the name and the second handshake reads the certificate."""
+    result = await probe_for(guard).probe(request_for(healthy_server.port, host="127.0.0.1"))
+
+    assert result.tls is not None
+    assert result.tls.verified is False
+    assert result.tls.certificate is not None, "the certificate was read without verifying"

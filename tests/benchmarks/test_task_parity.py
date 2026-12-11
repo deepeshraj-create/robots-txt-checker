@@ -90,10 +90,21 @@ def test_the_existing_task_names_are_kept() -> None:
     assert set(KEPT_NAMES) <= set(_tasks_blocks())
 
 
-def test_run_never_reloads_and_binds_loopback_only() -> None:
+def test_run_never_reloads_and_binds_only_the_validated_setting() -> None:
+    """Issue 46: ``run`` starts ``robots-intel serve``, which binds the validated
+    ``server.host`` (loopback by default) and has no ``--host`` flag to override it."""
     for text in (_tasks_blocks()["run"], " ".join(_makefile_targets()["run"])):
-        assert "--host 127.0.0.1" in text
+        assert "uv run robots-intel serve" in text
+        assert "uvicorn" not in text
+        assert "--host" not in text
         assert "--reload" not in text
+
+
+def test_serve_reloads_through_the_same_validated_command() -> None:
+    text = _tasks_blocks()["serve"]
+    assert "uv run robots-intel serve --reload" in text
+    assert "uvicorn" not in text
+    assert "--host" not in text
 
 
 def test_bench_runs_the_harness_and_nothing_live() -> None:

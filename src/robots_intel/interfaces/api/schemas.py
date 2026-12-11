@@ -90,7 +90,14 @@ class RunOptionsIn(ApiModel):
     include_history: bool = False
     parser_profile: Literal["rfc9309", "google", "bing", "yandex", "legacy_1994"] = "rfc9309"
     probe_paths: tuple[str, ...] = ("/",)
-    adapters: tuple[AdapterName, ...] = (AdapterName.HTTP,)
+    adapters: tuple[AdapterName, ...] | None = Field(
+        default=None,
+        description=(
+            "Retrieval methods for this run, tried in this order; null uses the server's configured "
+            "ladder. A later method is tried only when the earlier one got no answer (timeout, "
+            "connection or TLS failure), never after a challenge or a refusal (ADR 0009, ADR 0029)."
+        ),
+    )
     ignore_cache: bool = False
 
 
@@ -127,6 +134,11 @@ class RunOut(ApiModel):
     failed_count: int
     rejected: tuple[RejectedInputOut, ...] = ()
     note: str | None = None
+    adapters: tuple[AdapterName, ...] | None = Field(
+        default=None,
+        description="The retrieval methods this run chose, in order; null for a run stored before "
+        "they were recorded (ADR 0029).",
+    )
 
 
 class RunPage(ApiModel):
@@ -137,6 +149,11 @@ class RunPage(ApiModel):
 # --------------------------------------------------------------------------- #
 # Origins, attempts, diagnosis
 # --------------------------------------------------------------------------- #
+
+
+class SkippedAdapterOut(ApiModel):
+    adapter: AdapterName
+    reason: str
 
 
 class OriginOut(ApiModel):
@@ -151,6 +168,11 @@ class OriginOut(ApiModel):
     discovery_status: DiscoveryStatus = DiscoveryStatus.NOT_REQUESTED
     historical_status: HistoricalStatus = HistoricalStatus.NOT_REQUESTED
     source: str
+    skipped_adapters: tuple[SkippedAdapterOut, ...] = Field(
+        default=(),
+        description="Chosen methods that were not used for this origin, and why. A skipped method "
+        "sent nothing; it is never an attempt and never a success (ADR 0029).",
+    )
 
 
 class OriginPage(ApiModel):

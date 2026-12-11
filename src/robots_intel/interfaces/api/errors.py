@@ -72,6 +72,7 @@ DOMAIN_STATUS: dict[str, int] = {
     "no_usable_adapter": 503,
     "unknown_parser_profile": 400,
     "option_not_supported_on_queued_run": 422,
+    "egress_not_verified": 409,
     "run_state_conflict": 409,
 }
 """A domain error's HTTP status; any other code is 400."""

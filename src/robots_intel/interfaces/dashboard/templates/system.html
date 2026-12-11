@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}System health{% endblock %}
 {% block main %}
+<div class="page-head"><div><p class="eyebrow">System</p>
 <h1>System health</h1>
+</div></div>
+<div class="panel-card">
 <section id="health">
 <table class="data">
   <thead><tr><th scope="col">Component</th><th scope="col">State</th><th scope="col">Detail</th></tr></thead>
@@ -10,6 +13,13 @@
     <tr><th scope="row">Job worker</th><td class="{{ 'ok' if worker_running else 'bad' }}">{{ "running" if worker_running else "not running" }}</td><td>{{ "started with the API (one process only; open issue 39)" if run_worker else "disabled by server.run_worker" }}{% if state.stale_leases %}; {{ state.stale_leases }} stale lease(s){% endif %}</td></tr>
     <tr><th scope="row">Master Agent (diagnosis)</th><td class="{{ 'ok' if master_agent else 'bad' }}">{{ "enabled" if master_agent else "disabled" }}</td><td>Classifies why a retrieval failed. A provider is indicated, never confirmed.</td></tr>
     <tr><th scope="row">Retrieval ladder</th><td>{{ configured|join(" → ") }}</td><td>Escalates only when no answer arrived; stops on a challenge or a refusal.</td></tr>
+    <tr id="identity"><th scope="row">Bot identity</th><td class="{{ 'bad' if browser.user_agent_is_placeholder else 'ok' }}">{{ "placeholder contact" if browser.user_agent_is_placeholder else "configured" }}</td><td><code class="small">{{ browser.user_agent }}</code>, the same on all four rungs. Not Cloudflare-verified: verification needs Web Bot Auth or a published static egress, plus the owner's registration (ADR 0033).</td></tr>
+    <tr id="egress"><th scope="row">Egress region</th>
+      {% if egress is none %}<td>not required</td><td>No region or VPN tunnel is required (egress.required_country, egress.require_tunnel). Check browser health below also reads the VPN interfaces.</td>
+      {% else %}<td class="{{ 'ok' if egress.allows_requests else 'bad' }}">{{ egress.status.value }}</td>
+      <td>{{ egress.reason }}{% if egress.required_country %}; required {{ egress.required_country }}{% endif %}{% if egress.observed_country %}; provider ({{ egress.provider }}) says {{ egress.observed_country }}{% endif %}.
+        VPN interface: {% if egress.tunnels is none %}could not be read{% elif egress.tunnels %}{% for t in egress.tunnels %}{{ t.description }} ({{ "up" if t.up else "down" }}){% if not loop.last %}, {% endif %}{% endfor %}{% else %}none found{% endif %}.
+        {% if not egress.allows_requests %}<strong>Runs send nothing until this is verified.</strong>{% endif %}</td>{% endif %}</tr>
   </tbody>
 </table>
 {% for w in state.warnings %}<p class="warning">{{ w }}</p>{% endfor %}
@@ -36,4 +46,15 @@
 </form>
 <p class="hint">Launches each present browser once on this machine. Nothing is fetched.{% if checked %} Checked just now.{% endif %}</p>
 </section>
+<section id="browser-config">
+<h2>Browser configuration</h2>
+<dl class="facts">
+  <dt>Display mode</dt><dd>{{ "headless" if browser.browser_headless else "visible (headed), for local diagnosis only" }} <span class="hint">(retrieval.browser_headless; recorded in each attempt's profile, never changes the identity)</span></dd>
+  <dt>Launch timeout</dt><dd>{{ "%.0f"|format(browser.browser_launch_timeout_seconds) }} s <span class="hint">(retrieval.browser_launch_timeout_seconds)</span></dd>
+  <dt>After a failed launch</dt><dd>{% if browser.browser_launch_retry_seconds > 0 %}the same failure is reported for {{ "%.0f"|format(browser.browser_launch_retry_seconds) }} s instead of launching again{% else %}every attempt launches again{% endif %} <span class="hint">(retrieval.browser_launch_retry_seconds)</span></dd>
+  <dt>Camoufox build</dt><dd>{% if browser.camoufox_executable %}named by retrieval.camoufox_executable: <code class="small">{{ browser.camoufox_executable }}</code>{% else %}the installed build, found read-only{% endif %}. Nothing is ever downloaded or deleted.</dd>
+  <dt>Diagnostics</dt><dd>{% if browser.browser_diagnostics_dir %}on: each answered browser attempt writes a viewport screenshot and a JSON summary to <code class="small">{{ browser.browser_diagnostics_dir }}</code>. About 6 KB to 25 KB per attempt; files are never deleted or rotated by the platform, so the operator removes them. Capturing requests nothing and never changes a result.{% else %}off: nothing is written (set retrieval.browser_diagnostics_dir to an absolute directory to turn it on).{% endif %}</dd>
+</dl>
+</section>
+</div>
 {% endblock %}

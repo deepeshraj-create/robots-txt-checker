@@ -18,6 +18,7 @@ carried over deliberately.
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath, PureWindowsPath
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
@@ -70,6 +71,56 @@ class RetrievalSettings(BaseModel):
     both browser rungs serve only these hosts (and loopback), and a redirect
     may not carry a browser off them. Never taken from a request. ADR 0013.
     """
+
+    browser_headless: bool = True
+    """Run both browser rungs headless. ``False`` shows the window, for local diagnosis only; the
+    mode is recorded in the profile and never changes the pinned identity (ADR 0034)."""
+    browser_launch_timeout_seconds: Annotated[float, Field(gt=0, le=180)] = 30.0
+    """Playwright's own bound on starting a browser."""
+    browser_launch_retry_seconds: Annotated[float, Field(ge=0, le=3600)] = 300.0
+    """After a browser fails to launch, how long later attempts report that failure instead of
+    launching again. ``0`` retries every time."""
+    browser_diagnostics_dir: str | None = None
+    """An absolute directory for opt-in diagnostics: a viewport screenshot and a JSON summary of
+    each answered browser attempt. Unset: nothing is written (ADR 0034)."""
+
+    camoufox_executable: str | None = None
+    """The Camoufox binary's own path, when the camoufox package cannot find it.
+
+    Unset: the package's default fetch location. Set this when the build was
+    fetched by a process whose ``%LOCALAPPDATA%`` is redirected (an MSIX-packaged
+    app such as the Claude desktop app): such a build launches only by its real
+    path. It says *where* the one fixed build is; it changes nothing about the
+    identity, which stays pinned (ADR 0003, ADR 0031).
+    """
+
+    @field_validator("camoufox_executable")
+    @classmethod
+    def _camoufox_executable_is_a_binary_path(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        value = value.strip()
+        windows, posix = PureWindowsPath(value), PurePosixPath(value)
+        if not (windows.is_absolute() or posix.is_absolute()):
+            msg = f"retrieval.camoufox_executable must be an absolute path (got {value!r})."
+            raise ValueError(msg)
+        if windows.name.lower() not in {"camoufox.exe", "camoufox"}:
+            msg = (
+                "retrieval.camoufox_executable must name the camoufox binary itself "
+                f"(camoufox.exe or camoufox), got {windows.name!r}."
+            )
+            raise ValueError(msg)
+        return value
+
+    @field_validator("browser_diagnostics_dir")
+    @classmethod
+    def _diagnostics_dir_is_absolute(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        if not (PureWindowsPath(value).is_absolute() or PurePosixPath(value).is_absolute()):
+            msg = f"retrieval.browser_diagnostics_dir must be an absolute path (got {value!r})."
+            raise ValueError(msg)
+        return value
 
     @field_validator("browser_allowed_hosts")
     @classmethod
@@ -211,6 +262,34 @@ class DiscoverySettings(BaseModel):
         return self
 
 
+class EgressSettings(BaseModel):
+    """An optional egress-region requirement, for regional availability testing (ADR 0030).
+
+    Off by default. Detection and reporting only: nothing connects or switches a VPN,
+    and a requirement is never a way around a refusal (``NO_LOCATION_WORKAROUND``).
+    """
+
+    required_country: str | None = None
+    """ISO 3166-1 alpha-2, e.g. ``US``. Runs send nothing unless the provider places
+    ``diagnostics.egress_ip`` in this country."""
+    require_tunnel: bool = False
+    """Runs send nothing unless a VPN tunnel interface is up (Windows: ``Get-NetAdapter``)."""
+    check_cache_seconds: Annotated[float, Field(ge=0, le=600)] = 30.0
+    retry_seconds: Annotated[float, Field(gt=0, le=3600)] = 60.0
+    """How long a queued origin waits before the egress is checked again."""
+
+    @field_validator("required_country")
+    @classmethod
+    def _alpha_2(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        code = value.strip().upper()
+        if len(code) != 2 or not code.isascii() or not code.isalpha():  # noqa: PLR2004 - ISO alpha-2
+            msg = f"egress.required_country must be an ISO 3166-1 alpha-2 code such as US, got {value!r}"
+            raise ValueError(msg)
+        return code
+
+
 class HistorySettings(BaseModel):
     """Off by default. Never overrides a live result."""
 
@@ -311,6 +390,19 @@ class Settings(BaseSettings):
     observability: ObservabilitySettings = ObservabilitySettings()
     analysis: AnalysisSettings = AnalysisSettings()
     diagnostics: DiagnosticsSettings = DiagnosticsSettings()
+    egress: EgressSettings = EgressSettings()
+
+    @model_validator(mode="after")
+    def _egress_country_can_be_checked(self) -> Settings:
+        if self.egress.required_country is not None and (
+            self.diagnostics.egress_ip is None or self.diagnostics.ip_intel_provider == "none"
+        ):
+            msg = (
+                "egress.required_country needs diagnostics.egress_ip (configured, never discovered: "
+                "ADR 0014) and a diagnostics.ip_intel_provider to place it"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _private_addresses_only_locally(self) -> Settings:

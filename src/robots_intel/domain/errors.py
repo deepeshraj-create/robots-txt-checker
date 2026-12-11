@@ -18,6 +18,7 @@ __all__ = [
     "BrowserCrashedError",
     "ConfigurationError",
     "DomainError",
+    "EgressNotVerifiedError",
     "EmailAddressInputError",
     "FindingSchemaError",
     "HostNotAllowedError",
@@ -350,6 +351,12 @@ class UnsupportedRunOptionError(DomainError):
     """
 
     code = "option_not_supported_on_queued_run"
+
+
+class EgressNotVerifiedError(DomainError):
+    """The required egress region or tunnel is not verified, so nothing is sent (ADR 0030)."""
+
+    code = "egress_not_verified"
 
 
 class RunStateConflictError(DomainError):

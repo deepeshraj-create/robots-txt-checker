@@ -84,7 +84,21 @@ schema = schemathesis.pytest.from_fixture("fuzz_schema")
 
 @pytest.fixture(scope="module")
 def fuzz_schema(fuzz_app: Any) -> Any:
-    return schemathesis.openapi.from_asgi("/api/v1/openapi.json", fuzz_app)
+    return schemathesis.openapi.from_asgi("/api/v1/openapi.json", _from_loopback(fuzz_app))
+
+
+def _from_loopback(app: Any) -> Any:
+    """Schemathesis loads the schema through Starlette's TestClient, whose peer is the
+    string ``"testclient"``; the issue 46 guard refuses a peer that is not a loopback
+    address. Present the loader's requests as coming from 127.0.0.1, as a real local
+    client would. Test-only: production code trusts no such affordance."""
+
+    async def wrapped(scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") == "http":
+            scope = {**scope, "client": ("127.0.0.1", 50000)}
+        await app(scope, receive, send)
+
+    return wrapped
 
 
 @schema.parametrize()
@@ -92,7 +106,7 @@ def fuzz_schema(fuzz_app: Any) -> Any:
 def test_no_input_crashes_the_api_or_leaves_the_process(case: Any, fuzz_app: Any) -> None:
     from starlette.testclient import TestClient  # noqa: PLC0415
 
-    with TestClient(fuzz_app) as client:
+    with TestClient(fuzz_app, client=("127.0.0.1", 50000)) as client:
         response = case.call(session=client)
     if case.path == "/readyz" and response.status_code == 503:
         return  # documented: this fuzz database is deliberately not migrated, so not ready

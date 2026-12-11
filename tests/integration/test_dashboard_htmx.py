@@ -408,3 +408,40 @@ async def test_an_expired_session_sends_htmx_to_the_login_page(
     not_htmx = await keyed.get(tab, headers={"HX-Request": "false"}, follow_redirects=False)
     assert not_htmx.status_code == 303, "only HX-Request: true changes the answer"
     assert (await keyed.get("/dashboard/login", headers=HTMX_GET)).status_code == 200, "login stays open"
+
+
+async def retrieval_tab(dash: httpx.AsyncClient, local_container: Container, server: FixtureServer) -> str:
+    run_url = await started_run(dash, server)
+    await drain(local_container)
+    found = re.search(r'href="/dashboard/origins/([^"?]+)"', (await dash.get(run_url)).text)
+    assert found is not None
+    fragment = await dash.get(f"/dashboard/origins/{found.group(1)}/tab/retrieval", headers=HTMX_GET)
+    assert fragment.status_code == 200
+    return fragment.text
+
+
+async def test_the_retrieval_tab_explains_a_success_and_why_each_method_ran(
+    dash: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
+) -> None:
+    text = await retrieval_tab(dash, local_container, fixture_server)
+    assert 'id="retrieval-overview"' in text
+    assert "Automatic (no manual method selection)" in text
+    assert '<strong id="final-outcome">success</strong>' in text
+    assert "(not a success)" not in text
+    assert "First configured method." in text
+    assert '<th scope="col">Why invoked</th>' in text
+    assert fixture_server.log.paths == ("/robots.txt",)
+
+
+async def test_the_retrieval_tab_never_shows_a_challenge_as_a_success(
+    dash: httpx.AsyncClient, local_container: Container
+) -> None:
+    with FixtureServer(root_mode="challenge") as server:
+        text = await retrieval_tab(dash, local_container, server)
+        assert server.log.paths == ("/robots.txt",), "a challenge stops: one request, no fallback"
+    assert '<strong id="final-outcome">cloudflare_challenge</strong> (not a success)' in text
+    guidance = text.split('id="outcome-guidance"', 1)[1].split("</dl>", 1)[0]
+    assert "restriction set by the site" in guidance
+    assert "<dt>Fallback permitted by this outcome</dt><dd>no</dd>" in guidance
+    assert "<dt>Site owner action needed</dt><dd>yes</dd>" in guidance
+    assert "<dt>Successful method</dt><dd>none</dd>" in text

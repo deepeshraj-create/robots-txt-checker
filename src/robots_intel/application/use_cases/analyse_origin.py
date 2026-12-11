@@ -14,6 +14,7 @@ the legacy system got right and is worth keeping exactly.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
 
@@ -42,6 +43,7 @@ from robots_intel.domain.robots.models import AnalysisWarning, ParseResult, Rule
 from robots_intel.domain.robots.parser import parse_robots
 from robots_intel.domain.robots.rules import RulesReport, analyse_rules
 from robots_intel.domain.status import (
+    AdapterName,
     BotVerdict,
     ContentValidity,
     EffectivePolicyStatus,
@@ -78,6 +80,9 @@ class AnalysisOptions:
     """The bot catalogue (Stage 8, ADR 0020). ``None`` reports no catalogued bots."""
     compare_profiles: bool = True
     """Report where another parser profile would reach a different verdict for a catalogued bot."""
+    adapters: tuple[AdapterName, ...] | None = None
+    """The retrieval rungs this run chose, in order (ADR 0029). ``None``: the configured ladder.
+    Choosing rungs never changes *when* the ladder escalates: that is ``may_escalate`` alone."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,6 +190,8 @@ class AnalyseOrigin:
     most ``max_in_flight_per_host`` requests are open on the origin's host,
     whichever rung is making them. ``None`` only in tests that need no
     politeness."""
+    ladders: Callable[[tuple[AdapterName, ...]], AdapterLadder] | None = None
+    """Builds the ladder for a run's own rung selection (ADR 0029). ``None``: only ``ladder``."""
     diagnose: DiagnoseRetrieval | None = None
     """Runs after the ladder, outside the host hold: the probe it may run is
     its own connection, and holding the slot across it would delay the next
@@ -197,8 +204,11 @@ class AnalyseOrigin:
         *,
         correlation_id: str = "",
     ) -> OriginAnalysis:
+        ladder = self.ladder
+        if options.adapters is not None and self.ladders is not None:
+            ladder = self.ladders(options.adapters)
         async with self._hold(resource.origin.host):
-            outcome = await self.ladder.retrieve(
+            outcome = await ladder.retrieve(
                 RobotsFetchRequest(
                     resource=resource,
                     user_agent=options.user_agent,
@@ -209,7 +219,14 @@ class AnalyseOrigin:
                 )
             )
         if outcome.chosen is None:
-            raise NoUsableAdapterError(resource.url, reason=outcome.stop_reason)
+            reason = outcome.stop_reason
+            if outcome.skipped:
+                # Nothing was sent; say which methods were passed over and why, so the
+                # job's record shows it (ADR 0029). No status is invented for the origin.
+                reason = f"{reason}; nothing was sent: " + "; ".join(
+                    f"{skip.adapter.value}: {skip.reason}" for skip in outcome.skipped
+                )
+            raise NoUsableAdapterError(resource.url, reason=reason)
         analysis = self.interpret(resource, outcome.chosen, options, correlation_id=correlation_id)
         diagnosis = (
             await self.diagnose(

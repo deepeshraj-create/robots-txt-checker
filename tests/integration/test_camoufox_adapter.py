@@ -39,11 +39,16 @@ from robots_intel.infrastructure.retrieval.camoufox import (
     camoufox_availability,
     fixed_fingerprint,
 )
-from robots_intel.interfaces.composition import Container
+from robots_intel.interfaces.composition import Container, build_container
+from tests.conftest import configured_camoufox_executable
 from tests.fixtures.server import FixtureServer
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.async_api import Browser
+
+    from robots_intel.config import Settings
 
 pytest.importorskip("camoufox", reason="the 'camoufox' extra is not installed")
 
@@ -114,6 +119,59 @@ def test_deriving_the_identity_leaves_the_random_state_alone() -> None:
     random.seed(1234)
     fixed_fingerprint()
     assert random.random() == before  # noqa: S311 - same
+
+
+def test_no_executable_path_is_passed_unless_one_is_configured() -> None:
+    assert "executable_path" not in CamoufoxEngine().launch_options()
+
+
+def test_a_configured_executable_changes_where_not_who() -> None:
+    """ADR 0031: the path is the only difference; the identity stays pinned."""
+    default = CamoufoxEngine().launch_options()
+    located = CamoufoxEngine(executable=r"D:\browsers\camoufox.exe").launch_options()
+    assert located.pop("executable_path") == r"D:\browsers\camoufox.exe"
+    assert located == default
+
+
+def test_availability_reads_a_configured_build_without_launching_it(tmp_path: Path) -> None:
+    binary = tmp_path / "camoufox.exe"
+    binary.write_bytes(b"not launched")
+    (tmp_path / "version.json").write_text('{"version": "158.0.1", "build": "beta.41"}', encoding="utf-8")
+
+    availability = camoufox_availability(executable=str(binary))
+
+    assert availability.browser_present is True
+    assert availability.browser_path == str(binary)
+    assert availability.version == "158.0.1-beta.41"
+    assert availability.reason is None
+
+
+def test_availability_of_a_configured_build_without_its_version_file(tmp_path: Path) -> None:
+    binary = tmp_path / "camoufox.exe"
+    binary.write_bytes(b"not launched")
+    availability = camoufox_availability(executable=str(binary))
+    assert availability.browser_present is True
+    assert availability.version is None
+
+
+def test_a_configured_path_that_is_not_on_disk_is_reported_not_launched(tmp_path: Path) -> None:
+    availability = camoufox_availability(executable=str(tmp_path / "camoufox.exe"))
+    assert availability.browser_present is False
+    assert availability.reason is not None
+    assert "not on disk" in availability.reason
+
+
+async def test_the_container_passes_the_configured_executable(local_settings: Settings) -> None:
+    retrieval = local_settings.retrieval.model_copy(
+        update={"enable_camoufox": True, "camoufox_executable": r"C:\x\camoufox.exe"}
+    )
+    container = build_container(local_settings.model_copy(update={"retrieval": retrieval}))
+    try:
+        engines = [getattr(a, "engine", None) for a in await container.all_adapters()]
+    finally:
+        await container.aclose()
+    camoufox = [e for e in engines if isinstance(e, CamoufoxEngine)]
+    assert [e.executable for e in camoufox] == [r"C:\x\camoufox.exe"]
 
 
 def test_the_profile_names_the_seed_so_the_identity_is_traceable() -> None:
@@ -249,7 +307,7 @@ async def adapter(local_container: Container) -> AsyncIterator[BrowserRetrievalA
         ssrf_factory=local_container.ssrf_guard,
         clock=local_container.clock,
         rate_limiter=local_container.rate_limiter,
-        engine=CamoufoxEngine(),
+        engine=CamoufoxEngine(executable=configured_camoufox_executable()),
         allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     )
     health = await built.health()

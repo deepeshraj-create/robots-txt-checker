@@ -413,6 +413,19 @@ class SqlJobQueue:
             ).all()
             return len(rows)
 
+    async def failed_for_run(self, run_id: str, *, limit: int = 50) -> list[JobRecord]:
+        """A run's permanently failed jobs, oldest first, for the run page."""
+        async with self._session_factory() as session:
+            rows = (
+                await session.scalars(
+                    select(JobRow)
+                    .where(JobRow.run_id == run_id, JobRow.state == JobState.FAILED.value)
+                    .order_by(JobRow.created_at, JobRow.job_id)
+                    .limit(limit)
+                )
+            ).all()
+            return [self._to_record(row) for row in rows]
+
     async def get(self, job_id: str) -> JobRecord | None:
         """Read one job. Used by the dashboard and by the tests."""
         async with self._session_factory() as session:

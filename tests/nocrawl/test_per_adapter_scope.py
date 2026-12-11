@@ -35,6 +35,7 @@ from robots_intel.infrastructure.retrieval.camoufox import CamoufoxEngine
 from robots_intel.infrastructure.retrieval.curl import CurlCffiRetrievalAdapter
 from robots_intel.infrastructure.retrieval.http import HttpRetrievalAdapter
 from robots_intel.interfaces.composition import Container
+from tests.conftest import configured_camoufox_executable
 from tests.fixtures.server import ROOT_MODES, FixtureServer
 
 pytestmark = pytest.mark.nocrawl
@@ -69,7 +70,7 @@ BUILDERS: dict[AdapterName, Builder] = {
         ssrf_factory=container.ssrf_guard,
         clock=container.clock,
         rate_limiter=container.rate_limiter,
-        engine=CamoufoxEngine(),
+        engine=CamoufoxEngine(executable=configured_camoufox_executable()),
         allowed_hosts=frozenset(),  # loopback only, the Camoufox default (CF-29)
     ),
 }

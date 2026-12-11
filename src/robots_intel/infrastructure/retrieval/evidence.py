@@ -34,6 +34,7 @@ from robots_intel.application.ports.retrieval import (
     TimingBreakdown,
     TlsInfo,
 )
+from robots_intel.domain.diagnostics.challenges import CONFIRMING_HEADER, confirms_challenge
 from robots_intel.domain.diagnostics.http_headers import parse_retry_after
 from robots_intel.domain.robots.models import MAX_ROBOTS_BYTES
 from robots_intel.domain.robots.validation import ContentClassification
@@ -51,6 +52,7 @@ __all__ = [
     "TOO_MANY_REQUESTS",
     "ExecutionBuilder",
     "classify_outcome",
+    "confirmed_challenge",
     "detect_challenge",
     "digest_body",
     "redact_cookie",
@@ -131,6 +133,8 @@ class ExecutionBuilder:
     requested_url: str
     started_at: datetime
     started: float
+    user_agent: str = ""
+    """The identity this attempt sent, so every log line names both the adapter and the bot."""
     hops: list[RedirectHop] = field(default_factory=list)
     addresses: list[str] = field(default_factory=list)
     aborted: list[str] = field(default_factory=list)
@@ -191,6 +195,7 @@ class ExecutionBuilder:
         _logger.info(
             "retrieval_failed",
             adapter=str(self.adapter),
+            user_agent=self.user_agent,
             status=str(status),
             error_class=type(error).__name__,
         )
@@ -225,6 +230,17 @@ class ExecutionBuilder:
         detected_charset: str | None = None,
         addresses: Iterable[str] = (),
     ) -> AdapterExecution:
+        lowered = {name.lower(): value for name, value in headers}
+        _logger.info(
+            "retrieval_answered",
+            adapter=str(self.adapter),
+            user_agent=self.user_agent,
+            status=str(status),
+            http_status=http_status,
+            content_type=classification.content_type,
+            cf_ray=lowered.get("cf-ray"),
+            cf_mitigated=lowered.get("cf-mitigated"),
+        )
         return self.build(
             finished_at=finished_at,
             final_url=final_url,
@@ -312,12 +328,49 @@ def detect_challenge(headers: Iterable[tuple[str, str]], body: bytes) -> str | N
     return None
 
 
+def confirmed_challenge(headers: Iterable[tuple[str, str]]) -> str | None:
+    """The ``cf-mitigated`` value when it confirms a challenge, else ``None``.
+
+    Read with the Master Agent's own rule (``confirms_challenge``), so retrieval and diagnosis
+    agree on what confirms.
+    """
+    for name, value in headers:
+        if name.lower() == CONFIRMING_HEADER and confirms_challenge(value):
+            return value
+    return None
+
+
+_ANSWER_STATUSES: Final = frozenset(
+    {RetrievalStatus.SUCCESS, RetrievalStatus.REDIRECTED_SUCCESS, RetrievalStatus.OVERSIZE}
+)
+
+
+def is_content_encoded(content_encoding: str | None) -> bool:
+    """Whether the body on the wire was content-encoded (gzip, deflate, br...), not identity."""
+    if content_encoding is None:
+        return False
+    codings = [c.strip().lower() for c in content_encoding.split(",") if c.strip()]
+    return any(c != "identity" for c in codings)
+
+
+def undecodable(status: RetrievalStatus) -> RetrievalStatus:
+    """The status of an answer whose body could not be decoded (open issue 42).
+
+    The server answered, so this is never a connection failure: that would escalate to the next
+    rung, and a second client decodes the same bytes the same way. A body that would have been
+    read as a file is ``INVALID_CONTENT``; any other status (a challenge, a 404, a 5xx) stands,
+    because it is decided by the status line and headers, which did arrive.
+    """
+    return RetrievalStatus.INVALID_CONTENT if status in _ANSWER_STATUSES else status
+
+
 def classify_outcome(  # noqa: PLR0911 - a flat status map, one return per outcome
     http_status: int,
     classification: ContentClassification,
     body: RawBody,
     *,
     challenge: str | None,
+    confirmed: str | None = None,
     redirected: bool = False,
 ) -> RetrievalStatus:
     """Map one answer onto the retrieval axis. The same map for every adapter.
@@ -326,7 +379,16 @@ def classify_outcome(  # noqa: PLR0911 - a flat status map, one return per outco
     ``INVALID_CONTENT``, not a success, because treating it as a robots.txt
     would report a file with no rules — indistinguishable from a permissive
     one.
+
+    ``confirmed`` (``cf-mitigated: challenge``) outranks the status code too: at any status the
+    answer is a challenge. Without it a challenged 404 became ``NOT_FOUND`` — full allow — and a
+    challenged 200 became ``INVALID_CONTENT`` (the Master Agent's defects
+    ``CHALLENGE_TREATED_AS_MISSING_ROBOTS`` and ``CHALLENGE_PARSED_AS_CONTENT``). A forged header
+    can only make this system stop, the safe direction. Body markers alone still count only on
+    403/429/503: a real robots.txt commonly disallows ``/cdn-cgi/challenge-platform/``.
     """
+    if confirmed is not None:
+        return RetrievalStatus.CHALLENGE_DETECTED
     if challenge is not None and http_status in CHALLENGE_STATUSES:
         return RetrievalStatus.CHALLENGE_DETECTED
     if http_status == TOO_MANY_REQUESTS:

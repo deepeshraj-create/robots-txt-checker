@@ -525,9 +525,6 @@
           "options": {
             "$ref": "#/components/schemas/RunOptionsIn",
             "default": {
-              "adapters": [
-                "http"
-              ],
               "discover_hosts": false,
               "ignore_cache": false,
               "include_history": false,
@@ -1160,6 +1157,15 @@
             "title": "Robots Url",
             "type": "string"
           },
+          "skipped_adapters": {
+            "default": [],
+            "description": "Chosen methods that were not used for this origin, and why. A skipped method sent nothing; it is never an attempt and never a success (ADR 0029).",
+            "items": {
+              "$ref": "#/components/schemas/SkippedAdapterOut"
+            },
+            "title": "Skipped Adapters",
+            "type": "array"
+          },
           "source": {
             "title": "Source",
             "type": "string"
@@ -1612,14 +1618,19 @@
         "additionalProperties": false,
         "properties": {
           "adapters": {
-            "default": [
-              "http"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AdapterName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "items": {
-              "$ref": "#/components/schemas/AdapterName"
-            },
-            "title": "Adapters",
-            "type": "array"
+            "description": "Retrieval methods for this run, tried in this order; null uses the server's configured ladder. A later method is tried only when the earlier one got no answer (timeout, connection or TLS failure), never after a challenge or a refusal (ADR 0009, ADR 0029).",
+            "title": "Adapters"
           },
           "discover_hosts": {
             "default": false,
@@ -1675,6 +1686,21 @@
       "RunOut": {
         "additionalProperties": false,
         "properties": {
+          "adapters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AdapterName"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The retrieval methods this run chose, in order; null for a run stored before they were recorded (ADR 0029).",
+            "title": "Adapters"
+          },
           "completed_count": {
             "title": "Completed Count",
             "type": "integer"
@@ -1831,6 +1857,24 @@
           "cross_host"
         ],
         "title": "SitemapOut",
+        "type": "object"
+      },
+      "SkippedAdapterOut": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter": {
+            "$ref": "#/components/schemas/AdapterName"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "adapter",
+          "reason"
+        ],
+        "title": "SkippedAdapterOut",
         "type": "object"
       },
       "UploadIn": {
@@ -2005,6 +2049,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2111,6 +2165,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -2229,6 +2293,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2335,6 +2409,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -2462,6 +2546,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2573,6 +2667,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -2686,6 +2790,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -2797,6 +2911,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -2945,6 +3069,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3053,6 +3187,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "text/plain": {
@@ -3160,6 +3304,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -3271,6 +3425,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -3398,6 +3562,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3502,6 +3676,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -3611,6 +3795,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -3718,6 +3912,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -3829,6 +4033,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -3945,6 +4159,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -4063,6 +4287,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -4271,6 +4505,16 @@
             },
             "description": "Missing or invalid API key."
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+          },
           "404": {
             "content": {
               "application/json": {
@@ -4378,6 +4622,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {
@@ -4501,6 +4755,16 @@
               }
             },
             "description": "Missing or invalid API key."
+          },
+          "403": {
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "remote_access_refused: the client is not on this machine and remote access is not configured (server.allow_remote_bind and server.api_key, ADR 0005)."
           },
           "404": {
             "content": {

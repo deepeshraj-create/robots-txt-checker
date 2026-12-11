@@ -26,6 +26,7 @@ from robots_intel.application.ports.sources import HistorySource, HostDiscoveryS
 from robots_intel.application.use_cases.adapter_status import ReportAdapters
 from robots_intel.application.use_cases.analyse_origin import AnalyseOrigin, AnalysisOptions
 from robots_intel.application.use_cases.analyse_run import AnalyseRun
+from robots_intel.application.use_cases.check_egress import CheckEgress
 from robots_intel.application.use_cases.collect_history import CollectHistory, HistoryOptions
 from robots_intel.application.use_cases.diagnose_retrieval import DiagnoseRetrieval, DiagnosisOptions
 from robots_intel.application.use_cases.discover_hosts import DiscoverHosts, DiscoveryOptions
@@ -40,6 +41,7 @@ from robots_intel.application.use_cases.run_control import CancelRun, ResumeRun,
 from robots_intel.application.use_cases.stored_results import StoredResults
 from robots_intel.config import Settings
 from robots_intel.domain.bots.models import BotCatalogue
+from robots_intel.domain.errors import ConfigurationError
 from robots_intel.domain.status import AdapterName, ParserProfile
 from robots_intel.infrastructure.bots.catalogue import load_catalogue
 from robots_intel.infrastructure.discovery.client import EvidenceClient
@@ -49,6 +51,7 @@ from robots_intel.infrastructure.discovery.sources import (
 )
 from robots_intel.infrastructure.history.requests import check_archive_request
 from robots_intel.infrastructure.history.sources import CommonCrawlHistorySource, WaybackHistorySource
+from robots_intel.infrastructure.network.interfaces import SystemNetworkInterfaces
 from robots_intel.infrastructure.network.ip_intel import (
     HttpIpIntelligence,
     MockIpIntelligence,
@@ -69,6 +72,7 @@ from robots_intel.infrastructure.persistence.schema_version import (
     SchemaVersion,
     read_schema_version,
 )
+from robots_intel.infrastructure.persistence.statistics import SqlStatistics
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
 from robots_intel.infrastructure.retrieval.browser import (
     BrowserEngine,
@@ -131,11 +135,14 @@ class Container:
     serves the API only, which is a valid deployment and is reported as such."""
     _adapters: list[RetrievalAdapter] = field(default_factory=list, repr=False)
     _ladder: AdapterLadder | None = field(default=None, repr=False)
+    _ladders: dict[tuple[AdapterName, ...], AdapterLadder] = field(default_factory=dict, repr=False)
+    """Per-run rung selections (ADR 0029), one ladder each, sharing the rungs in ``_adapters``."""
     _ip_intelligence: IpIntelligence | None = field(default=None, repr=False)
     _evidence_client: EvidenceClient | None = field(default=None, repr=False)
     _history_client: EvidenceClient | None = field(default=None, repr=False)
     _catalogue: BotCatalogue | None = field(default=None, repr=False)
     _adapter_report: ReportAdapters | None = field(default=None, repr=False)
+    _egress: CheckEgress | None = field(default=None, repr=False)
     """One instance, so its health-check lock is shared by every request."""
     _browser_slots: asyncio.Semaphore | None = field(default=None, repr=False)
     """One semaphore for every browser rung, sized by ``retrieval.browser_concurrency``."""
@@ -214,34 +221,84 @@ class Container:
         """
         if self._ladder is not None:
             return self._ladder
-
-        retrieval = self.settings.retrieval
-        adapters: list[RetrievalAdapter] = [self.retrieval_adapter()]
-        if retrieval.enable_curl_cffi:
-            adapters.append(
-                CurlCffiRetrievalAdapter(
-                    policy_factory=self.retrieval_policy,
-                    ssrf_factory=self.ssrf_guard,
-                    clock=self.clock,
-                    rate_limiter=self.rate_limiter,
-                    impersonate=retrieval.curl_cffi_profile,
-                )
-            )
-        if retrieval.enable_playwright:
-            adapters.append(self._browser_adapter(ChromiumEngine(), retrieval.browser_allow_list))
-        if retrieval.enable_camoufox:
-            # Never ``None``: an empty list confines Camoufox to loopback (CF-29).
-            adapters.append(
-                self._browser_adapter(CamoufoxEngine(), frozenset(retrieval.browser_allowed_hosts))
-            )
-
-        self._adapters = adapters
-        self._ladder = AdapterLadder(adapters)
+        self._ladder = AdapterLadder([self._rung(name) for name in self.configured_adapters()])
         return self._ladder
+
+    def ladder_for(self, names: tuple[AdapterName, ...]) -> AdapterLadder:
+        """The ladder for a run's own rung selection, in the order chosen (ADR 0029).
+
+        Any rung may be chosen, enabled in the configuration or not: the configuration only sets
+        the default. What a rung may do is unchanged by choosing it: every request still passes
+        the one policy, SSRF guard and rate limiter, a browser still aborts everything but the
+        robots.txt (Camoufox confined by ``browser_allowed_hosts``, loopback only when empty),
+        and the ladder still escalates only past a no-answer status (``may_escalate``).
+        """
+        if not names or len(set(names)) != len(names):
+            msg = f"a rung selection must be non-empty and without repeats: {names!r}"
+            raise ConfigurationError(msg)
+        if names == self.configured_adapters():
+            return self.retrieval_ladder()
+        ladder = self._ladders.get(names)
+        if ladder is None:
+            ladder = AdapterLadder([self._rung(name) for name in names])
+            self._ladders[names] = ladder
+        return ladder
+
+    def _rung(self, name: AdapterName) -> RetrievalAdapter:
+        """One adapter per rung per container, built on first use and closed by ``aclose``."""
+        for existing in self._adapters:
+            if existing.name is name:
+                return existing
+        if name is AdapterName.HTTP:
+            return self.retrieval_adapter()
+        retrieval = self.settings.retrieval
+        adapter: RetrievalAdapter
+        if name is AdapterName.CURL_CFFI:
+            adapter = CurlCffiRetrievalAdapter(
+                policy_factory=self.retrieval_policy,
+                ssrf_factory=self.ssrf_guard,
+                clock=self.clock,
+                rate_limiter=self.rate_limiter,
+                impersonate=retrieval.curl_cffi_profile,
+            )
+        elif name is AdapterName.PLAYWRIGHT:
+            adapter = self._chromium_adapter()
+        else:
+            adapter = self._camoufox_adapter()
+        self._adapters.append(adapter)
+        return adapter
+
+    def browser_adapters(self) -> tuple[BrowserRetrievalAdapter, BrowserRetrievalAdapter]:
+        """The two browser rungs, built from settings, in ladder order: Playwright, then Camoufox.
+
+        New, unregistered instances: the caller closes them. ``retrieval_adapter``'s cached rungs
+        and ``all_adapters`` are built by the same two methods, so they cannot differ.
+        """
+        return self._chromium_adapter(), self._camoufox_adapter()
+
+    def _chromium_adapter(self) -> BrowserRetrievalAdapter:
+        retrieval = self.settings.retrieval
+        engine = ChromiumEngine(
+            headless=retrieval.browser_headless,
+            launch_timeout_seconds=retrieval.browser_launch_timeout_seconds,
+        )
+        return self._browser_adapter(engine, retrieval.browser_allow_list)
+
+    def _camoufox_adapter(self) -> BrowserRetrievalAdapter:
+        retrieval = self.settings.retrieval
+        engine = CamoufoxEngine(
+            headless=retrieval.browser_headless,
+            executable=retrieval.camoufox_executable,
+            launch_timeout_seconds=retrieval.browser_launch_timeout_seconds,
+        )
+        # Never ``None``: an empty list confines Camoufox to loopback (CF-29).
+        return self._browser_adapter(engine, frozenset(retrieval.browser_allowed_hosts))
 
     def _browser_adapter(
         self, engine: BrowserEngine, allowed_hosts: frozenset[str] | None
     ) -> BrowserRetrievalAdapter:
+        retrieval = self.settings.retrieval
+        directory = retrieval.browser_diagnostics_dir
         return BrowserRetrievalAdapter(
             policy_factory=self.retrieval_policy,
             ssrf_factory=self.ssrf_guard,
@@ -250,6 +307,8 @@ class Container:
             engine=engine,
             allowed_hosts=allowed_hosts,
             browser_slots=self._browser_slots,
+            launch_retry_seconds=retrieval.browser_launch_retry_seconds,
+            diagnostics_dir=Path(directory) if directory else None,
         )
 
     def ip_intelligence(self) -> IpIntelligence:
@@ -272,6 +331,21 @@ class Container:
                 provider = NoIpIntelligence()
             self._ip_intelligence = provider
         return self._ip_intelligence
+
+    def check_egress(self) -> CheckEgress:
+        """The egress-region check (ADR 0030). One instance, so its short cache is shared."""
+        if self._egress is None:
+            egress = self.settings.egress
+            self._egress = CheckEgress(
+                interfaces=SystemNetworkInterfaces(),
+                ip_intelligence=self.ip_intelligence(),
+                clock=self.clock,
+                required_country=egress.required_country,
+                require_tunnel=egress.require_tunnel,
+                egress_ip=self.settings.diagnostics.egress_ip,
+                cache_seconds=egress.check_cache_seconds,
+            )
+        return self._egress
 
     def diagnose_retrieval(self) -> DiagnoseRetrieval | None:
         """The Master Agent, wired (Stage 6e). ``None`` when diagnostics are off."""
@@ -301,6 +375,7 @@ class Container:
         return AnalyseRun(
             analyse_origin=AnalyseOrigin(
                 ladder=self.retrieval_ladder(),
+                ladders=self.ladder_for,
                 clock=self.clock,
                 rate_limiter=self.rate_limiter,
                 diagnose=self.diagnose_retrieval(),
@@ -336,6 +411,9 @@ class Container:
                     catalogue=self.bot_catalogue(),
                     rate_limiter=self.rate_limiter,
                     breaker_defer_seconds=self.rate_limiter.breaker_seconds,
+                    jobs=self.jobs,
+                    egress=self.check_egress() if self.check_egress().enabled else None,
+                    egress_retry_seconds=self.settings.egress.retry_seconds,
                 )
             },
             clock=self.clock,
@@ -346,6 +424,10 @@ class Container:
         )
 
     # -- the API's use cases (Stage 9b, ADR 0022) ------------------------ #
+
+    def statistics(self) -> SqlStatistics:
+        """Read-only aggregates for the dashboard (ADR 0028). Never writes, never makes a request."""
+        return SqlStatistics(self.session_factory)
 
     def stored_results(self) -> StoredResults:
         """Stored runs and origins rebuilt from evidence. Never makes a request."""
@@ -394,6 +476,9 @@ class Container:
             enqueue=self.enqueue_run(),
             options=options,
             configured_adapters=self.configured_adapters(),
+            discovery=self.discovery_options(),
+            history=self.history_options(),
+            egress=self.check_egress(),
         )
 
     def cancel_run(self) -> CancelRun:
@@ -423,8 +508,7 @@ class Container:
                 rate_limiter=self.rate_limiter,
                 impersonate=retrieval.curl_cffi_profile,
             ),
-            self._browser_adapter(ChromiumEngine(), retrieval.browser_allow_list),
-            self._browser_adapter(CamoufoxEngine(), frozenset(retrieval.browser_allowed_hosts)),
+            *self.browser_adapters(),
         ]
 
     def report_adapters(self) -> ReportAdapters:
@@ -598,6 +682,7 @@ class Container:
             await adapter.aclose()
         self._adapters = []
         self._ladder = None
+        self._ladders = {}
         if self._ip_intelligence is not None:
             await self._ip_intelligence.aclose()
             self._ip_intelligence = None

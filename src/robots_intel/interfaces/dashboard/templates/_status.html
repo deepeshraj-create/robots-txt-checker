@@ -1,0 +1,5 @@
+<ul class="lights">
+  <li><i class="dot {{ 'ok' if database else 'bad' }}"></i>Database <strong class="{{ 'ok' if database else 'bad' }}">{{ "connected" if database else "unreachable" }}</strong></li>
+  <li><i class="dot {{ 'ok' if worker else 'bad' }}"></i>Worker <strong class="{{ 'ok' if worker else 'bad' }}">{{ "running" if worker else "stopped" }}</strong></li>
+  <li><i class="dot {{ 'info' if in_flight else 'idle' }}"></i>Runs in flight <strong>{{ in_flight }}</strong></li>
+</ul>

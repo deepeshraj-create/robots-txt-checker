@@ -1,0 +1,91 @@
+{# The plain-language summary of one origin: shared by the slide-over panel. Every value comes from storage. #}
+{% set a = page.analysis %}{% set o = page.origin %}{% set t = page.last_attempt %}
+{% set fully = a.bots|selectattr("verdict.value", "equalto", "fully_blocked")|list %}
+{% set partly = a.bots|selectattr("verdict.value", "equalto", "partially_blocked")|list %}
+{% set allowed = a.bots|selectattr("verdict.value", "equalto", "allowed")|list %}
+<div class="verdict-box policy-box-{{ a.policy_status.value }}">
+  <p class="verdict-title">
+  {% if a.policy_status.value == "rules_apply" %}robots.txt was read and its rules apply.
+  {% elif a.policy_status.value == "full_allow" %}No robots.txt was found, so by convention nothing is disallowed.
+  {% elif a.policy_status.value == "full_disallow" %}{% if o.retrieval_status and o.retrieval_status.value == "server_error" %}The server answered with an error, so under RFC 9309 everything is treated as disallowed.{% else %}robots.txt disallows everything.{% endif %}
+  {% else %}robots.txt could not be read: the policy is unknown. That is never permission to crawl.{% endif %}
+  </p>
+  {% if a.bots %}<p class="small">Of {{ a.bots|length }} catalogued bots: {{ fully|length }} fully blocked, {{ partly|length }} partly blocked, {{ allowed|length }} allowed, {{ a.bots|length - fully|length - partly|length - allowed|length }} unknown.</p>{% endif %}
+</div>
+
+<h3>Retrieval</h3>
+<dl class="facts">
+  <dt>Retrieval status</dt><dd><span class="chip rs-{{ o.retrieval_status.value if o.retrieval_status else 'pending' }}">{{ o.retrieval_status.value if o.retrieval_status else "pending" }}</span></dd>
+  <dt>Policy status</dt><dd><span class="policy policy-{{ a.policy_status.value }}">{{ a.policy_status.value }}</span></dd>
+  {% if t %}
+  <dt>HTTP status</dt><dd>{{ t.http_status if t.http_status is not none else "no HTTP answer" }}</dd>
+  <dt>Adapter</dt><dd>{{ t.adapter.value }} {{ t.adapter_version }} · {{ t.profile }}</dd>
+  <dt>Requested</dt><dd><code>{{ t.requested_url }}</code></dd>
+  <dt>Final URL</dt><dd><code>{{ t.final_url }}</code>{% if t.redirect_chain %} after {{ t.redirect_chain|length }} redirect(s){% endif %}</dd>
+  <dt>Time</dt><dd>{{ "%.0f"|format(t.total_ms) }} ms · {{ t.finished_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC</dd>
+  {% if t.resolved_ips %}<dt>Resolved IPs</dt><dd><code>{{ t.resolved_ips|join(", ") }}</code></dd>{% endif %}
+  {% if t.error_class %}<dt>Error</dt><dd><code>{{ t.error_class }}</code></dd>{% endif %}
+  {% endif %}
+  <dt>Attempts</dt><dd>{{ page.attempts|length }}</dd>
+</dl>
+{% set last = page.responses|last if page.responses else none %}
+{% if last and last.error_detail %}<p class="warning">{{ last.error_detail }}</p>{% endif %}
+{% if last and last.headers %}
+<details class="expand">
+  <summary>Response headers ({{ last.headers|length }}; cookie values redacted)</summary>
+  <dl class="headers">{% for name, value in last.headers %}<dt>{{ name }}</dt><dd><code>{{ value }}</code></dd>{% endfor %}</dl>
+</details>
+{% endif %}
+
+{% set d = a.diagnosis %}
+<h3>Diagnosis</h3>
+{% if d %}
+<dl class="facts">
+  <dt>Provider</dt><dd><span class="chip prov-{{ d.provider.value }}">{{ d.provider.value }}</span> <span class="small">{{ d.confidence }}, never confirmed</span></dd>
+  <dt>Challenge</dt><dd>{{ d.challenge_class.value }}</dd>
+  <dt>Root cause</dt><dd>{{ d.root_cause.value }}</dd>
+</dl>
+<p class="small">{{ d.explanation }}</p>
+{% else %}<p class="hint">No diagnosis was stored.</p>{% endif %}
+
+<h3>Rules</h3>
+{% set dis = page.disallowed %}{% set alw = page.allowed %}
+{% if dis or alw %}
+<div class="rule-chips">
+  {% for row in dis[:40] %}<span class="code-chip chip-disallow" title="line {{ row.rule.line }} · {{ row.tokens|join(', ') }}">Disallow: {{ row.rule.pattern }}</span>{% endfor %}
+  {% for row in alw[:40] %}<span class="code-chip chip-allow" title="line {{ row.rule.line }} · {{ row.tokens|join(', ') }}">Allow: {{ row.rule.pattern }}</span>{% endfor %}
+</div>
+{% if dis|length > 40 or alw|length > 40 %}<p class="hint">Showing the first 40 of each. The Allowed and Disallowed tabs list them all.</p>{% endif %}
+{% else %}<p class="hint">No Allow or Disallow rule.</p>{% endif %}
+
+<h3>Bots</h3>
+{% if a.bots %}
+<ul class="bot-list">
+  {% for b in a.bots %}
+  <li><code>{{ b.token }}</code><span class="small">{{ b.operator }} · {{ b.purpose }}</span><span class="verdict verdict-{{ b.verdict.value }}">{{ b.verdict.value }}</span></li>
+  {% endfor %}
+</ul>
+{% else %}<p class="hint">No bot was evaluated.</p>{% endif %}
+
+<h3>Warnings</h3>
+{% if a.warnings %}
+<ul class="warn-list">{% for w in a.warnings[:10] %}<li><span class="chip sev-{{ w.severity.value }}">{{ w.severity.value }}</span> {{ w.message }}{% if w.line is not none %} <span class="small">line {{ w.line }}</span>{% endif %}</li>{% endfor %}</ul>
+{% if a.warnings|length > 10 %}<p class="hint">{{ a.warnings|length - 10 }} more on the Warnings tab.</p>{% endif %}
+{% else %}<p class="hint">No warning.</p>{% endif %}
+
+<h3>Raw robots.txt</h3>
+{% if a.directives %}
+<table class="raw">
+  <tbody>{% for dl in a.directives[:60] %}<tr class="{{ line_class(dl.classification) }}"><th scope="row">{{ dl.line }}</th><td><code>{{ dl.raw }}</code></td></tr>{% endfor %}</tbody>
+</table>
+{% if a.directives|length > 60 %}<p class="hint">First 60 of {{ a.directives|length }} lines. The Raw tab shows every line.</p>{% endif %}
+{% else %}<p class="hint">No robots.txt body was read.</p>{% endif %}
+
+<h3>Provenance</h3>
+<dl class="facts">
+  <dt>Run</dt><dd><a href="/dashboard/runs/{{ page.run_id }}"><code>{{ page.run_id }}</code></a></dd>
+  <dt>Origin id</dt><dd><code>{{ o.origin_id }}</code></dd>
+  <dt>Parser</dt><dd>{{ a.parser_version }}</dd>
+  <dt>Body SHA-256</dt><dd>{% if page.live_sha256 %}<code>{{ page.live_sha256 }}</code>{% else %}none stored{% endif %}</dd>
+  <dt>Source</dt><dd>{{ o.source }}</dd>
+</dl>

@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from robots_intel.application.inputs import plan_origins
 from robots_intel.application.ports.retrieval import AdapterAvailability, RobotsFetchRequest
 from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, StopReason
-from robots_intel.config import Settings
+from robots_intel.config import RetrievalSettings, Settings
 from robots_intel.domain.errors import (
     BrowserCrashedError,
     ConfigurationError,
@@ -305,9 +305,18 @@ BASE: dict[str, Any] = {
 }
 
 
+LOCATION_ONLY = frozenset({"executable_path", "timeout"})
+"""Options that say where the build is (ADR 0031) or how long it may take to start (ADR 0034),
+never what identity it presents."""
+
+
 def test_cf_29_the_fixed_options_pass() -> None:
     check_camoufox_options(BASE)
-    assert set(BASE) == ALLOWED_LAUNCH_OPTIONS
+    assert set(BASE) | LOCATION_ONLY == ALLOWED_LAUNCH_OPTIONS
+
+
+def test_cf_29_the_fixed_options_with_a_binary_path_pass() -> None:
+    check_camoufox_options({**BASE, "executable_path": r"C:\camoufox\camoufox.exe"})
 
 
 @pytest.mark.parametrize("option", sorted(FORBIDDEN_LAUNCH_OPTIONS))
@@ -344,3 +353,42 @@ def test_cf_29_the_engines_own_options_pass_the_gate() -> None:
     pytest.importorskip("camoufox")
     options = CamoufoxEngine().launch_options()
     assert set(options) <= ALLOWED_LAUNCH_OPTIONS
+
+
+# --------------------------------------------------------------------------- #
+# retrieval.camoufox_executable (ADR 0031): where the build is, never who it is
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        r"C:\Users\me\AppData\Local\camoufox\camoufox.exe",
+        "/opt/camoufox/camoufox",
+        r"D:\browsers\CAMOUFOX.EXE",
+    ],
+)
+def test_an_absolute_camoufox_binary_path_is_accepted(path: str) -> None:
+    settings = Settings(retrieval=RetrievalSettings(camoufox_executable=f"  {path} "))
+    assert settings.retrieval.camoufox_executable == path
+
+
+def test_a_blank_camoufox_path_means_the_package_default() -> None:
+    assert (
+        Settings(retrieval=RetrievalSettings(camoufox_executable="  ")).retrieval.camoufox_executable is None
+    )
+    assert Settings().retrieval.camoufox_executable is None
+
+
+@pytest.mark.parametrize(
+    ("path", "fragment"),
+    [
+        ("camoufox.exe", "absolute path"),
+        (r"browsers\camoufox.exe", "absolute path"),
+        (r"C:\Windows\System32\cmd.exe", "camoufox binary itself"),
+        ("/usr/bin/firefox", "camoufox binary itself"),
+    ],
+)
+def test_a_camoufox_path_that_is_not_an_absolute_camoufox_binary_is_refused(path: str, fragment: str) -> None:
+    with pytest.raises(ValidationError, match=fragment):
+        Settings(retrieval=RetrievalSettings(camoufox_executable=path))

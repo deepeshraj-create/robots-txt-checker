@@ -52,9 +52,12 @@ stored and parsed, not what was transferred.
 from __future__ import annotations
 
 import asyncio
+import json
+import secrets
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 from urllib.parse import urljoin
 
@@ -85,6 +88,7 @@ from robots_intel.domain.errors import (
 from robots_intel.domain.robots.validation import classify_content
 from robots_intel.domain.status import AdapterName, RetrievalStatus
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
+from robots_intel.infrastructure.observability.logging import get_logger
 from robots_intel.infrastructure.retrieval.addressing import (
     approve_host,
     approved_addresses,
@@ -94,6 +98,7 @@ from robots_intel.infrastructure.retrieval.evidence import (
     REDIRECT_STATUSES,
     ExecutionBuilder,
     classify_outcome,
+    confirmed_challenge,
     detect_challenge,
     digest_body,
     redact_header_pairs,
@@ -105,6 +110,7 @@ if TYPE_CHECKING:
         APIResponse,
         Browser,
         BrowserContext,
+        Page,
         Playwright,
         Route,
     )
@@ -115,9 +121,13 @@ __all__ = [
     "BrowserEngine",
     "BrowserRetrievalAdapter",
     "ChromiumEngine",
+    "capture_diagnostics",
+    "close_browser",
     "honest_request_headers",
     "playwright_availability",
 ]
+
+_logger = get_logger(__name__)
 
 ADAPTER_VERSION: Final = "1.1.0"
 """1.1.0: every hop is sent with our User-Agent forced in (open issue 35)."""
@@ -140,6 +150,10 @@ beacons and sync each talk to servers of their own, outside any page's context
 and therefore outside ``context.route``. Nothing here changes how the browser
 presents itself — the profile stays Chromium's default (ADR 0003).
 """
+
+DIAGNOSTIC_STEP_SECONDS: Final = 5.0
+"""The most any one diagnostic step (screenshot, title, text length) may take. A diagnostic that
+hangs must never hold the attempt, its browser slot or its context open (ADR 0034)."""
 
 
 async def playwright_availability(
@@ -246,15 +260,44 @@ class BrowserEngine(Protocol):
     async def aclose(self) -> None: ...
 
 
+async def close_browser(browser: Browser | None, driver: Playwright | None) -> list[str]:
+    """Close a browser, then stop its Playwright driver, whatever state they are in.
+
+    At shutdown the driver process can already be gone: Ctrl-C reaches the
+    driver as well as the server, and ``Browser.close`` then raises
+    ``Connection closed while reading from the driver``. Raising here turned an
+    ordinary stop into "Application shutdown failed", and skipped every
+    adapter and the database after this one. Each step's failure is returned
+    as text for the caller to report; neither step is skipped because the
+    other failed. Nothing about retrieval depends on this: it runs only when
+    the engine is being thrown away.
+    """
+    problems: list[str] = []
+    if browser is not None:
+        try:
+            await browser.close()
+        except Exception as error:
+            problems.append(f"browser.close: {type(error).__name__}: {error}")
+    if driver is not None:
+        try:
+            await driver.stop()
+        except Exception as error:
+            problems.append(f"driver.stop: {type(error).__name__}: {error}")
+    return problems
+
+
 @dataclass(slots=True)
 class ChromiumEngine:
     """Playwright's own Chromium, headless, with its default profile."""
 
     headless: bool = True
+    """``retrieval.browser_headless``; recorded in the profile (ADR 0034)."""
     browser_name: str = "chromium"
     """Fixed. Only Chromium is installed on this host (docs/LIMITATIONS.md)."""
 
     adapter: AdapterName = AdapterName.PLAYWRIGHT
+    launch_timeout_seconds: float = 30.0
+    """``retrieval.browser_launch_timeout_seconds``: Playwright's own bound on starting."""
 
     _driver: Playwright | None = field(default=None, init=False, repr=False)
     _browser: Browser | None = field(default=None, init=False, repr=False)
@@ -263,6 +306,14 @@ class ChromiumEngine:
     def profile(self) -> str:
         mode = "headless" if self.headless else "headed"
         return f"playwright-{self.browser_name}-{mode}"
+
+    def launch_options(self) -> dict[str, object]:
+        """The launch options, as a value a test can read: mode, background traffic off, a bound."""
+        return {
+            "headless": self.headless,
+            "args": list(LAUNCH_ARGS),
+            "timeout": self.launch_timeout_seconds * 1000,
+        }
 
     @property
     def description(self) -> str:
@@ -289,19 +340,20 @@ class ChromiumEngine:
             from playwright.async_api import async_playwright  # noqa: PLC0415 - optional dependency
 
             self._driver = await async_playwright().start()
-        self._browser = await getattr(self._driver, self.browser_name).launch(
-            headless=self.headless,
-            args=list(LAUNCH_ARGS),
-        )
+        try:
+            self._browser = await getattr(self._driver, self.browser_name).launch(**self.launch_options())
+        except BaseException:
+            # A failed launch leaves no node driver behind for the next attempt to inherit.
+            await self.aclose()
+            raise
         return self._browser
 
     async def aclose(self) -> None:
-        if self._browser is not None:
-            await self._browser.close()
-            self._browser = None
-        if self._driver is not None:
-            await self._driver.stop()
-            self._driver = None
+        browser, driver = self._browser, self._driver
+        self._browser = None
+        self._driver = None
+        for problem in await close_browser(browser, driver):
+            _logger.warning("browser_close_failed", adapter=self.adapter.value, detail=problem)
 
 
 @dataclass(slots=True)
@@ -324,8 +376,18 @@ class BrowserRetrievalAdapter:
     """Shared by every browser rung: at most ``retrieval.browser_concurrency`` browser
     fetches at once across the process (Stage 9a, ADR 0021). ``None``: unbounded,
     which is only safe when one caller fetches at a time, as the synchronous run does."""
+    launch_retry_seconds: float = 300.0
+    """``retrieval.browser_launch_retry_seconds``: after a launch fails, how long every later
+    attempt reports the same failure instead of starting the browser again. A broken install
+    (Camoufox's ``spawn UNKNOWN`` inside an MSIX app) otherwise costs a launch per origin. ``0``
+    retries every time (ADR 0034)."""
+    diagnostics_dir: Path | None = None
+    """``retrieval.browser_diagnostics_dir``: when set, each answered attempt writes a viewport
+    screenshot and a JSON summary of the rendered target there. Off by default (ADR 0034)."""
+    monotonic: Callable[[], float] = time.monotonic
 
     name: AdapterName = field(init=False)
+    _launch_failure: tuple[float, str] | None = field(default=None, init=False, repr=False)
     """Taken from the engine, not passed in.
 
     A field rather than a property because the ``RetrievalAdapter`` port
@@ -360,7 +422,8 @@ class BrowserRetrievalAdapter:
         try:
             browser = await self.engine.launch()
         except Exception as error:
-            return self._health(started, healthy=False, detail=f"{type(error).__name__}: {error}")
+            detail = f"{type(error).__name__}: {error}"
+            return self._health(started, healthy=False, detail=self._with_hint(detail))
 
         detail = f"{self.profile} {browser.version} launched"
         if base_url is None:
@@ -402,6 +465,7 @@ class BrowserRetrievalAdapter:
             requested_url=request.resource.url,
             started_at=self.clock.now(),
             started=time.perf_counter(),
+            user_agent=request.user_agent,
         )
         try:
             return await self._attempt(request, policy, guard, builder)
@@ -453,6 +517,7 @@ class BrowserRetrievalAdapter:
                 str(self.name),
                 reason=f"{host} is not on retrieval.browser_allowed_hosts; nothing was requested",
             )
+        self._refuse_recent_launch_failure()
         builder.note_addresses(approve_host(guard, host, port))
         if self.rate_limiter is not None:
             await self.rate_limiter.acquire(host)
@@ -467,9 +532,10 @@ class BrowserRetrievalAdapter:
             # first version of this adapter reported it as
             # ``connection_failure`` — a sentence the fixture server's empty
             # request log contradicted.
-            raise AdapterUnavailableError(
-                str(self.name), reason=f"{type(error).__name__}: {error}"
-            ) from error
+            detail = self._with_hint(f"{type(error).__name__}: {error}")
+            self._launch_failure = (self.monotonic(), detail)
+            raise AdapterUnavailableError(str(self.name), reason=detail) from error
+        self._launch_failure = None
         context = await self._new_context(browser, request)
         leash = _Leash(
             policy=policy,
@@ -507,7 +573,25 @@ class BrowserRetrievalAdapter:
             if leash.captured is None:  # pragma: no cover - goto would have raised
                 msg = "the browser never requested the target document"
                 raise RuntimeError(msg)
-            return self._finish(leash.captured, request, builder, guard, host)
+            execution = self._finish(leash.captured, request, builder, guard, host)
+            if self.diagnostics_dir is not None:
+                await capture_diagnostics(
+                    page,
+                    self.diagnostics_dir,
+                    stem=f"{self.name.value}-{self.clock.now():%Y%m%dT%H%M%S%fZ}-{secrets.token_hex(3)}",
+                    summary={
+                        "adapter": self.name.value,
+                        "profile": self.profile,
+                        "user_agent": request.user_agent,
+                        "requested_url": request.resource.url,
+                        "final_url": execution.final_url,
+                        "status": execution.status.value,
+                        "http_status": execution.http_status,
+                        "raw_bytes": execution.body.length if execution.body is not None else None,
+                        "correlation_id": request.correlation_id,
+                    },
+                )
+            return execution
         finally:
             await context.close()
 
@@ -533,6 +617,7 @@ class BrowserRetrievalAdapter:
             classification,
             body,
             challenge=challenge,
+            confirmed=confirmed_challenge(headers),
             redirected=bool(builder.hops),
         )
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
@@ -555,6 +640,27 @@ class BrowserRetrievalAdapter:
         )
 
     # -- the pieces -------------------------------------------------------- #
+
+    def _refuse_recent_launch_failure(self) -> None:
+        """Report a recent launch failure again instead of starting the browser again."""
+        if self._launch_failure is None or self.launch_retry_seconds <= 0:
+            return
+        failed_at, detail = self._launch_failure
+        waited = self.monotonic() - failed_at
+        if waited >= self.launch_retry_seconds:
+            return
+        raise AdapterUnavailableError(
+            str(self.name),
+            reason=(
+                f"the launch failed {waited:.0f} s ago and is not retried until "
+                f"{self.launch_retry_seconds:.0f} s have passed: {detail}"
+            ),
+        )
+
+    def _with_hint(self, detail: str) -> str:
+        hint_for = getattr(self.engine, "launch_hint", None)
+        hint = hint_for(detail) if callable(hint_for) else None
+        return f"{detail}. Hint: {hint}" if hint else detail
 
     async def _new_context(self, browser: Browser, request: RobotsFetchRequest) -> BrowserContext:
         """A fresh context: our User-Agent, no stored state, no cookie to reuse.
@@ -592,6 +698,50 @@ class BrowserRetrievalAdapter:
             error,
             addresses=approved_addresses(guard),
         )
+
+
+async def capture_diagnostics(
+    page: Page, directory: Path, *, stem: str, summary: Mapping[str, object]
+) -> Path | None:
+    """A viewport screenshot and a rendered summary of the target document, for a person to read.
+
+    Taken after the evidence is final, from the page already loaded, so it requests nothing: every
+    route still goes through the leash, which aborts anything that is not the target. Each step is
+    bounded by ``DIAGNOSTIC_STEP_SECONDS`` and any failure is logged and swallowed — a diagnostic
+    never changes a status. Files are created exclusively (``x`` mode) under a fresh random name,
+    so nothing is ever overwritten. Returns the JSON path, or ``None`` when nothing was written.
+    """
+    step = DIAGNOSTIC_STEP_SECONDS
+    try:
+        png = await asyncio.wait_for(page.screenshot(full_page=False, timeout=step * 1000), step)
+        title = await asyncio.wait_for(page.title(), step)
+        chars = await asyncio.wait_for(
+            page.evaluate("() => document.body ? document.body.innerText.length : 0"), step
+        )
+        record = {
+            **summary,
+            "rendered_title": title[:200],
+            "rendered_text_chars": int(chars),
+            "screenshot": f"{stem}.png",
+            "screenshot_bytes": len(png),
+        }
+        target = await asyncio.to_thread(_write_diagnostics, directory, stem, png, record)
+    except Exception as error:
+        _logger.warning("browser_diagnostics_failed", detail=f"{type(error).__name__}: {error}"[:300])
+        return None
+    _logger.info("browser_diagnostics_saved", path=str(target), screenshot_bytes=len(png))
+    return target
+
+
+def _write_diagnostics(directory: Path, stem: str, png: bytes, record: Mapping[str, object]) -> Path:
+    """Create both files exclusively: an existing name is an error, never an overwrite."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / f"{stem}.png").open("xb") as handle:
+        handle.write(png)
+    target = directory / f"{stem}.json"
+    with target.open("x", encoding="utf-8") as handle:
+        json.dump(dict(record), handle, indent=1)
+    return target
 
 
 def honest_request_headers(browser_headers: Mapping[str, str], user_agent: str) -> dict[str, str]:

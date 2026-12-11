@@ -332,7 +332,10 @@ class SocketNetworkProbe:
         (``docs/LIMITATIONS.md`` §2.5).
         """
         context = self._context(verify=verify)
-        hostname = None if _is_ip_literal(request.host) else request.host
+        # An IP literal is passed too, without its brackets: ``ssl`` sends no SNI
+        # for an address and verifies it against the certificate's IP entries.
+        # ``None`` on a verifying context raises ValueError before any handshake.
+        hostname = request.host.strip("[]") if _is_ip_literal(request.host) else request.host
         with (
             socket.create_connection((address, request.port), timeout=request.timeout_seconds) as raw,
             context.wrap_socket(raw, server_hostname=hostname) as secure,

@@ -1,33 +1,147 @@
 {% extends "base.html" %}
 {% block title %}Overview{% endblock %}
 {% block main %}
-<h1>Overview</h1>
-<section class="cards">
-  <div class="card"><h2>Readiness</h2><p class="{{ 'ok' if ready else 'bad' }}">{{ "ready" if ready else "not ready" }}</p></div>
-  <div class="card"><h2>Job worker</h2><p class="{{ 'ok' if worker else 'bad' }}">{{ "running" if worker else "not running: runs will not progress" }}</p></div>
-  <div class="card"><h2>Start</h2><p><a class="button" href="/dashboard/new">New analysis</a></p></div>
+{% set s = summary %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Dashboard</p>
+    <h1>Overview</h1>
+    <p class="lede">{% if s.origins_total %}{{ s.origins_finished }} origin(s) analysed across {{ s.runs_total }} run(s): {{ s.retrieval_ok }} served a robots.txt, {{ s.robots_missing }} had none, and {{ s.retrieval_failed }} could not be read{% if s.runs_active %}; {{ s.runs_active }} run(s) in flight{% endif %}.{% else %}Nothing has been analysed on this server yet.{% endif %}</p>
+    <p class="small">Every figure is counted from this server's database. An origin is one row of one run.</p>
+  </div>
+  <a class="button" href="/dashboard/new">+ New analysis</a>
+</div>
+
+<section class="cards" aria-label="Headline figures">
+  <div class="card kpi tone-accent"><h2>Origins analysed</h2><p class="big">{{ s.origins_finished }}</p><p class="kpi-sub">{{ s.distinct_hosts }} distinct · {{ s.origins_total - s.origins_finished }} not yet retrieved</p></div>
+  <div class="card kpi tone-ok"><h2>Retrieved robots.txt</h2><p class="big">{{ s.retrieval_ok }}</p><p class="kpi-sub">{{ s.robots_missing }} answered "no file" (404)</p></div>
+  <div class="card kpi tone-bad"><h2>Failed retrievals</h2><p class="big">{{ s.retrieval_failed }}</p><p class="kpi-sub">no usable answer</p></div>
+  <div class="card kpi tone-warn"><h2>Restricted origins</h2><p class="big">{{ s.restricted }}</p><p class="kpi-sub">block at least one bot · {{ s.fully_disallowed }} disallow all</p></div>
+  <div class="card kpi tone-violet"><h2>Cloudflare challenges</h2><p class="big">{{ s.challenges_cloudflare }}</p><p class="kpi-sub">{{ s.challenges_total }} challenges in all · stopped, never bypassed</p></div>
+  <div class="card kpi tone-violet"><h2>Other firewalls indicated</h2><p class="big">{{ s.other_firewall }}</p><p class="kpi-sub">a provider is indicated, never confirmed</p></div>
+  <div class="card kpi tone-info"><h2>Jobs pending / running</h2><p class="big">{{ s.jobs_pending }} / {{ s.jobs_running }}</p><p class="kpi-sub">{{ s.runs_active }} active run(s){% if s.jobs_failed %} · {{ s.jobs_failed }} failed job(s){% endif %}</p></div>
+  <div class="card kpi tone-ok"><h2>Completed analyses</h2><p class="big">{{ s.runs_finished }}</p><p class="kpi-sub">of {{ s.runs_total }} run(s) · {{ s.exports_total }} export(s)</p></div>
 </section>
+
 {% for w in warnings %}<p class="warning">{{ w }}</p>{% endfor %}
-<h2>Runs</h2>
-{% if runs %}
-<table class="data">
-  <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Created</th><th scope="col">Origins</th><th scope="col">Completed</th><th scope="col">Failed</th><th scope="col">Note</th></tr></thead>
-  <tbody>
-  {% for run in runs %}
-  <tr>
-    <td><a href="/dashboard/runs/{{ run.run_id }}">{{ run.run_id }}</a></td>
-    <td><span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></td>
-    <td>{{ run.created_at.isoformat() }}</td>
-    <td>{{ run.origin_count }}</td>
-    <td>{{ run.completed_count }}</td>
-    <td>{{ run.failed_count }}</td>
-    <td>{{ run.note or "" }}</td>
-  </tr>
-  {% endfor %}
-  </tbody>
-</table>
-{% if next_cursor %}<p><a href="/dashboard?cursor={{ next_cursor|urlencode }}">Older runs</a></p>{% endif %}
-{% else %}
-<p>No runs yet. <a href="/dashboard/new">Start an analysis</a>.</p>
-{% endif %}
+
+<section class="panel-card needs" aria-labelledby="needs-h">
+  <header><h2 id="needs-h">Needs you</h2><a class="small" href="/dashboard/diagnostics">Diagnostics</a></header>
+  {% if needs %}
+  <p class="hint">Origins whose robots.txt could not be read, grouped by cause. Their policy is <em>unknown</em>, or <em>full_disallow</em> after a server error (RFC 9309). Challenges and refusals are never retried around.</p>
+  <ul class="needs-list">
+    {% for g in needs %}
+    <li>
+      <a href="/dashboard/results?retrieval_status={{ g.status|urlencode }}"><span class="chip rs-{{ g.status }}">{{ g.status }}</span></a>
+      <strong class="needs-count">{{ g.count }}</strong>
+      <span class="needs-hosts"><span class="needs-cause">{{ retrieval_causes.get(g.status, "") }}</span>{% for origin_id, host in g.examples %}<a href="/dashboard/origins/{{ origin_id }}">{{ host }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if g.count > g.examples|length %} and {{ g.count - g.examples|length }} more{% endif %}</span>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}<p class="all-clear"><i class="dot ok"></i>Nothing needs you: every retrieved origin answered.</p>{% endif %}
+</section>
+
+<div class="grid-2">
+  <section class="panel-card" aria-labelledby="activity-h">
+    <header><h2 id="activity-h">Retrieval activity · last {{ activity|length }} days</h2><span class="small">{{ s.attempts_total }} attempt(s) stored</span></header>
+    {% set peak = [activity|map(attribute="attempts")|max, 1]|max %}
+    {% if activity|sum(attribute="attempts") %}
+    <svg class="chart" viewBox="0 0 560 150" preserveAspectRatio="none" role="img" aria-label="Attempts per day, answered and failed">
+      {% for frac in [0, 0.5, 1] %}<line class="grid-line" x1="0" x2="560" y1="{{ 10 + 115 * frac }}" y2="{{ 10 + 115 * frac }}"/>{% endfor %}
+      {% for d in activity %}
+      {% set x = 8 + loop.index0 * 39 %}
+      {% set h_ok = 115 * d.answered / peak %}
+      {% set h_bad = 115 * d.failed / peak %}
+      <rect class="bar-ok" x="{{ x }}" y="{{ 125 - h_ok }}" width="26" height="{{ h_ok }}" rx="3"><title>{{ d.day.isoformat() }}: {{ d.answered }} answered</title></rect>
+      <rect class="bar-bad" x="{{ x }}" y="{{ 125 - h_ok - h_bad }}" width="26" height="{{ h_bad }}" rx="3"><title>{{ d.day.isoformat() }}: {{ d.failed }} failed</title></rect>
+      {% if loop.index0 % 2 == 0 or loop.last %}<text class="axis" x="{{ x + 13 }}" y="142" text-anchor="middle">{{ d.day.strftime("%d %b") }}</text>{% endif %}
+      {% endfor %}
+    </svg>
+    <div class="legend-row"><span><i class="swatch ok"></i>answered (robots.txt or 404)</span><span><i class="swatch bad"></i>failed</span><span>peak {{ peak }} / day</span></div>
+    {% else %}
+    <div class="empty"><strong>No retrievals in the last {{ activity|length }} days</strong>Start an analysis to see daily activity here.</div>
+    {% endif %}
+  </section>
+
+  <section class="panel-card" aria-labelledby="health-h">
+    <header><h2 id="health-h">System health</h2><a class="small" href="/dashboard/system">Details</a></header>
+    <ul class="health-list">
+      <li><span><i class="dot {{ 'ok' if ready else 'bad' }}"></i>Readiness</span><strong class="{{ 'ok' if ready else 'bad' }}">{{ "ready" if ready else "not ready" }}</strong></li>
+      <li><span><i class="dot {{ 'ok' if database else 'bad' }}"></i>Database</span><span>{{ "connected" if database else "unreachable" }}{% if database %} · {{ "migrated" if at_head else "not at migration head" }}{% endif %}</span></li>
+      <li><span><i class="dot {{ 'ok' if worker else 'bad' }}"></i>Job worker</span><strong class="{{ 'ok' if worker else 'bad' }}">{{ "running" if worker else "not running: runs will not progress" }}</strong></li>
+      <li><span><i class="dot ok"></i>Retrieval ladder</span><code>{{ configured|join(" → ") }}</code></li>
+    </ul>
+    <h3>Adapters</h3>
+    <ul class="health-list">
+      {% for a in adapters %}
+      <li><span><i class="dot {{ 'ok' if a.usable else 'warn' }}"></i>{{ a.adapter.value }}{% if a.version %} <span class="small">{{ a.version }}</span>{% endif %}</span><span class="small">{{ "enabled" if a.adapter.value in configured else "off" }} · {{ "usable" if a.usable else "not usable here" }}</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<div class="grid-3">
+  <section class="panel-card" aria-labelledby="rs-h">
+    <h2 id="rs-h">Retrieval status</h2>
+    {% set total_rs = [breakdown.retrieval|sum(attribute=1), 1]|max %}
+    {% if breakdown.retrieval %}
+    <ul class="meter-list">{% for name, count in breakdown.retrieval %}<li><a href="/dashboard/results?retrieval_status={{ name|urlencode }}"><span class="chip rs-{{ name }}">{{ name }}</span></a><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8" rx="4"/><rect class="fill" width="{{ 100 * count / total_rs }}" height="8" rx="4"/></svg><span class="count">{{ count }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="hint">No origin has been retrieved yet.</p>{% endif %}
+  </section>
+  <section class="panel-card" aria-labelledby="ps-h">
+    <h2 id="ps-h">Policy status</h2>
+    {% set total_ps = [breakdown.policy|sum(attribute=1), 1]|max %}
+    {% if breakdown.policy %}
+    <ul class="meter-list">{% for name, count in breakdown.policy %}<li><a href="/dashboard/results?policy_status={{ name|urlencode }}"><span class="policy policy-{{ name }}">{{ name }}</span></a><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8" rx="4"/><rect class="fill" width="{{ 100 * count / total_ps }}" height="8" rx="4"/></svg><span class="count">{{ count }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="hint">No policy has been read yet.</p>{% endif %}
+  </section>
+  <section class="panel-card" aria-labelledby="pv-h">
+    <h2 id="pv-h">Protection provider (indicated)</h2>
+    {% set total_pv = [breakdown.provider|sum(attribute=1), 1]|max %}
+    {% if breakdown.provider %}
+    <ul class="meter-list">{% for name, count in breakdown.provider %}<li><a href="/dashboard/results?provider={{ name|urlencode }}"><span class="chip prov-{{ name }}">{{ name }}</span></a><svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8" rx="4"/><rect class="fill" width="{{ 100 * count / total_pv }}" height="8" rx="4"/></svg><span class="count">{{ count }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="hint">No diagnosis stored yet.</p>{% endif %}
+  </section>
+</div>
+
+<div class="grid-2">
+  <section class="panel-card" aria-labelledby="runs-h">
+    <header><h2 id="runs-h">Latest runs</h2><a class="small" href="/dashboard/runs">All runs</a></header>
+    {% if runs %}
+    <table class="data">
+      <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Created</th><th scope="col" class="num">Origins</th><th scope="col" class="num">Done</th><th scope="col" class="num">Failed</th></tr></thead>
+      <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a href="/dashboard/runs/{{ run.run_id }}"><code>{{ run.run_id }}</code></a>{% if run.note %}<span class="sub">{{ run.note }}</span>{% endif %}</td>
+        <td><span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></td>
+        <td>{{ run.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</td>
+        <td class="num">{{ run.origin_count }}</td>
+        <td class="num">{{ run.completed_count }}</td>
+        <td class="num">{{ run.failed_count }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if next_cursor %}<p><a href="/dashboard/runs?cursor={{ next_cursor|urlencode }}">Older runs</a></p>{% endif %}
+    {% else %}
+    <div class="empty"><strong>No runs yet.</strong><a href="/dashboard/new">Start an analysis</a> to see it here.</div>
+    {% endif %}
+  </section>
+
+  <section class="panel-card" aria-labelledby="recent-h">
+    <header><h2 id="recent-h">Recent activity</h2><a class="small" href="/dashboard/diagnostics">Diagnostics</a></header>
+    {% if recent %}
+    <ul class="activity">
+      {% for a in recent %}
+      <li>
+        <span class="chip rs-{{ a.status }}">{{ a.status }}</span>
+        <span><a class="host" href="/dashboard/origins/{{ a.origin_id }}">{{ a.host }}</a><span class="sub">{{ a.adapter }} · {% if a.http_status is not none %}HTTP {{ a.http_status }} · {% endif %}{{ "%.0f"|format(a.total_ms) }} ms</span></span>
+        <span class="small">{{ a.finished_at.strftime("%d %b %H:%M") }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}<div class="empty"><strong>Nothing yet</strong>Retrieval attempts appear here as runs progress.</div>{% endif %}
+  </section>
+</div>
 {% endblock %}

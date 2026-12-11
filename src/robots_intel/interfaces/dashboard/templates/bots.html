@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Bot policies{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Insights</p>
+    <h1>Bot policies</h1>
+    <p>How each catalogued bot fares across every analysed origin, counted from stored per-bot verdicts. Catalogue version <code>{{ catalogue_version }}</code>, {{ entries|length }} bots.</p>
+  </div>
+  <a class="button secondary" href="/dashboard/results">All results</a>
+</div>
+<p class="hint">A verdict is only meaningful beside its policy status: <em>allowed</em> because no robots.txt exists is not the same as <em>allowed</em> by the rules. Click a count to list those origins in Results. <em>Origins</em> counts the origins with a stored verdict for that bot: verdicts are stored only where a robots.txt body was parsed, so origins with no file (404), a server error or a challenge are not counted here.</p>
+<div class="table-wrap">
+<table class="data" id="bot-policies">
+  <thead><tr><th scope="col">Bot</th><th scope="col">Operator · purpose</th><th scope="col">Distribution</th>{% for v in verdict_values %}<th scope="col" class="num">{{ v }}</th>{% endfor %}<th scope="col" class="num">Origins</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  {% set c = found.get(e.token) %}
+  <tr>
+    <th scope="row"><code>{{ e.token }}</code><span class="sub">{{ e.name }} · {{ "verified" if e.verified else "unverified" }}</span></th>
+    <td>{{ e.operator }}<span class="sub">{{ e.purpose.value }}</span></td>
+    <td>
+      {% if c and c.total %}
+      <svg class="stacked" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label="{% for v in verdict_values %}{{ v }} {{ c.count(v) }}{% if not loop.last %}, {% endif %}{% endfor %}">
+        {% set ns = namespace(x=0) %}
+        {% for v in verdict_values %}{% set w = 100 * c.count(v) / c.total %}{% if w %}<rect class="s-{{ v }}" x="{{ ns.x }}" width="{{ w }}" height="10"/>{% endif %}{% set ns.x = ns.x + w %}{% endfor %}
+      </svg>
+      {% else %}<span class="muted">not analysed yet</span>{% endif %}
+    </td>
+    {% for v in verdict_values %}
+    <td class="num">{% if c and c.count(v) %}<a href="/dashboard/results?bot={{ e.token|urlencode }}&amp;bot_verdict={{ v }}">{{ c.count(v) }}</a>{% else %}<span class="muted">0</span>{% endif %}</td>
+    {% endfor %}
+    <td class="num">{{ c.total if c else 0 }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="legend-row">{% for v in verdict_values %}<span><i class="swatch s-{{ v }}"></i>{{ v }}</span>{% endfor %}</div>
+{% endblock %}

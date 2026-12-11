@@ -29,6 +29,7 @@ from typing import Annotated, Any, Final
 from fastapi import APIRouter, Query, Request, status
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from sqlalchemy.engine import make_url
 from starlette.datastructures import FormData, UploadFile
 
 from robots_intel.application.use_cases.export_run import REPORT_FORMATS, ExportOptions
@@ -42,11 +43,11 @@ from robots_intel.domain.errors import (
     UnsupportedRunOptionError,
 )
 from robots_intel.domain.status import (
-    AdapterName,
     BotVerdict,
     EffectivePolicyStatus,
     ParserProfile,
     ProviderName,
+    RetrievalStatus,
 )
 from robots_intel.infrastructure.inputs.upload import UploadLimits, read_upload
 from robots_intel.interfaces.api.downloads import find_export_file
@@ -72,9 +73,11 @@ from robots_intel.interfaces.dashboard.security import (
 )
 from robots_intel.interfaces.dashboard.views import (
     ACTIVE_STATES,
+    RETRIEVAL_CAUSES,
     TABS,
     DiscoveredOut,
     OriginPage,
+    ResponseDetail,
     line_class,
     tab_label,
 )
@@ -100,11 +103,15 @@ templates: Final = Environment(
     trim_blocks=True,
     lstrip_blocks=True,
 )
-templates.globals.update(tabs=TABS, line_class=line_class, htmx_integrity=HTMX_SHA384)
+templates.globals.update(
+    tabs=TABS, line_class=line_class, htmx_integrity=HTMX_SHA384, retrieval_causes=RETRIEVAL_CAUSES
+)
 
 router = APIRouter(prefix="/dashboard", include_in_schema=False)
 
 PAGE_SIZE: Final = 50
+OVERVIEW_RUNS: Final = 6
+ACTIVITY_DAYS: Final = 14
 _SOURCE_LIMIT: Final = 120
 
 
@@ -169,6 +176,27 @@ def _see_other(url: str) -> RedirectResponse:
 async def _form(request: Request, container: Container | None = None) -> FormData:
     limit = container.settings.analysis.max_upload_bytes if container is not None else 1024 * 1024
     return await request.form(max_files=1, max_fields=64, max_part_size=limit)
+
+
+async def _cut_off_multipart(request: Request) -> bool:
+    """Whether a multipart body stops before its closing boundary (an interrupted upload).
+
+    The multipart parser accepts such a body and keeps whatever part it had begun, so a cut-off
+    file would otherwise be reviewed as if it were the whole file. The body is already bounded by
+    the request-size middleware, and Starlette caches it for the form parser that follows.
+    """
+    content_type = request.headers.get("content-type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        return False
+    boundary = ""
+    for parameter in content_type.split(";")[1:]:
+        name, _, value = parameter.strip().partition("=")
+        if name.lower() == "boundary":
+            boundary = value.strip().strip('"')
+    if not boundary:
+        return True
+    body = await request.body()
+    return not body.rstrip(b"\r\n").endswith(b"--" + boundary.encode("latin-1") + b"--")
 
 
 def _forbidden(request: Request) -> HTMLResponse:
@@ -242,15 +270,18 @@ async def logout(request: Request) -> Response:
 
 @router.get("", response_model=None)
 async def overview(request: Request, cursor: Annotated[str | None, Query(max_length=200)] = None) -> Response:
+    """Headline figures, activity and health, every number read from storage (ADR 0028)."""
     container = _container(request)
     if container is None:
         return _unavailable(request)
     try:
         async with container.unit_of_work() as uow:
-            page = await uow.runs.list(cursor=cursor, limit=PAGE_SIZE)
+            page = await uow.runs.list(cursor=cursor, limit=OVERVIEW_RUNS)
     except ConfigurationError:
         return error_page(request, 400, "Invalid page", "That page cursor is not valid.")
     state = await container.readiness()
+    stats = container.statistics()
+    adapters = [adapter_out(s) for s in await container.report_adapters()(check_health=False)]
     return render(
         request,
         "overview.html",
@@ -259,7 +290,16 @@ async def overview(request: Request, cursor: Annotated[str | None, Query(max_len
             "next_cursor": page.next_cursor,
             "ready": state.ready,
             "worker": state.job_worker,
+            "database": state.database,
+            "at_head": state.schema.at_head,
             "warnings": state.warnings,
+            "summary": await stats.summary(),
+            "breakdown": await stats.breakdown(),
+            "activity": await stats.daily_activity(now=container.clock.now(), days=ACTIVITY_DAYS),
+            "recent": await stats.recent_attempts(limit=8),
+            "needs": await stats.needs_attention(),
+            "adapters": adapters,
+            "configured": [str(a) for a in container.configured_adapters()],
         },
     )
 
@@ -272,10 +312,10 @@ async def overview(request: Request, cursor: Annotated[str | None, Query(max_len
 def _defaults(container: Container) -> dict[str, Any]:
     return {
         "profiles": [p.value for p in ParserProfile],
-        "all_adapters": [a.value for a in AdapterName],
         "configured": [a.value for a in container.configured_adapters()],
         "max_rows": container.settings.analysis.max_input_rows,
         "max_bytes": container.settings.analysis.max_upload_bytes,
+        "kept": None,
     }
 
 
@@ -287,19 +327,17 @@ async def new_analysis(request: Request) -> Response:
     return render(request, "new.html", {**_defaults(container), "error": None, "text": ""})
 
 
-def _options(form: FormData, container: Container) -> tuple[dict[str, Any], list[str]]:
+def _options(form: FormData) -> tuple[dict[str, Any], list[str]]:
     """The options as submitted, and why any of them could not be read."""
     problems: list[str] = []
     profile = str(form.get("parser_profile") or ParserProfile.RFC9309.value)
     if profile not in {p.value for p in ParserProfile}:
         problems.append(f"Unknown parser profile {profile[:40]!r}.")
         profile = ParserProfile.RFC9309.value
-    adapters: list[str] = []
-    for value in form.getlist("adapters"):
-        if isinstance(value, str) and value in {a.value for a in AdapterName}:
-            adapters.append(value)
-        else:
-            problems.append("An unknown adapter was submitted.")
+    # Retrieval method selection was removed from the dashboard (ADR 0032): every run is
+    # automatic. The orchestrator always walks the configured ladder in its fixed order and
+    # escalates only on a no-answer status (``may_escalate``). Any ``adapters``/``adapter_order``
+    # field a stale form still submits is ignored here, never read into the request.
     probes_text = str(form.get("probe_paths") or "/")
     probes = [line.strip() for line in probes_text.splitlines() if line.strip()][:20]
     options = {
@@ -309,7 +347,6 @@ def _options(form: FormData, container: Container) -> tuple[dict[str, Any], list
         "include_history": form.get("include_history") == "on",
         "parser_profile": profile,
         "probe_paths": probes or ["/"],
-        "adapters": adapters or [a.value for a in container.configured_adapters()],
         "note": str(form.get("note") or "")[:500] or None,
     }
     return options, problems
@@ -325,7 +362,7 @@ def _run_request(rows: list[tuple[int, str]], source: str, options: dict[str, An
         include_history=options["include_history"],
         parser_profile=ParserProfile(options["parser_profile"]),
         probe_paths=tuple(options["probe_paths"]),
-        adapters=tuple(AdapterName(a) for a in options["adapters"]),
+        adapters=None,  # automatic: StartRun uses the configured ladder in its fixed order (ADR 0032)
         note=options["note"],
     )
 
@@ -379,6 +416,7 @@ def _review(
             "plan": plan_out(plan),
             "refused": refused,
             "options": options,
+            "configured": [a.value for a in container.configured_adapters()],
             "options_json": json.dumps(options, sort_keys=True),
             "rows_json": json.dumps(rows, ensure_ascii=False),
             "source": source,
@@ -388,12 +426,41 @@ def _review(
     )
 
 
+@router.post("/new/edit", response_model=None)
+async def edit_input(request: Request) -> Response:
+    """Back from the review to the form with every reviewed row and option kept.
+
+    Rejected rows come back too, one per line, so they can be corrected or removed. The rows
+    are the review's own (``rows_json``); nothing is requested.
+    """
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    form = await _form(request, container)
+    if not csrf_ok(request, form.get(CSRF_FIELD)):
+        return _forbidden(request)
+    rows = _decode_rows(form.get("rows_json"), container.settings.analysis.max_input_rows)
+    if rows is None:
+        return error_page(request, 400, "Review again", "The reviewed input was not readable. Start again.")
+    options, _ = _options(form)
+    text = "\n".join(value for _, value in sorted(rows))
+    context = {**_defaults(container), "error": None, "text": text[:100_000], "kept": options}
+    return render(request, "new.html", context)
+
+
 @router.post("/new/review", response_model=None)
 async def review(request: Request) -> Response:
     """Validate pasted or uploaded input and show the plan. Never starts a run."""
     container = _container(request)
     if container is None:
         return _unavailable(request)
+    if await _cut_off_multipart(request):
+        return error_page(
+            request,
+            400,
+            "Upload incomplete",
+            "The upload ended before the file did, so nothing was read. Choose the file and submit it again.",
+        )
     form = await _form(request, container)
     try:
         return await _review_form(request, container, form)
@@ -404,7 +471,7 @@ async def review(request: Request) -> Response:
 async def _review_form(request: Request, container: Container, form: FormData) -> Response:
     if not csrf_ok(request, form.get(CSRF_FIELD)):
         return _forbidden(request)
-    options, problems = _options(form, container)
+    options, problems = _options(form)
     text = str(form.get("urls") or "")
     try:
         rows, source = await _rows_from_form(form, container)
@@ -458,7 +525,7 @@ async def start_run(request: Request) -> Response:
     if not csrf_ok(request, form.get(CSRF_FIELD)):
         return _forbidden(request)
     rows = _decode_rows(form.get("rows_json"), container.settings.analysis.max_input_rows)
-    options, problems = _options(form, container)
+    options, problems = _options(form)
     source = _source_name(str(form.get("source") or "dashboard"))
     if rows is None or problems:
         return error_page(request, 400, "Review again", "The reviewed input was not readable. Start again.")
@@ -524,8 +591,20 @@ async def _run_context(container: Container, run_id: str) -> dict[str, Any] | No
 async def runs_index(
     request: Request, cursor: Annotated[str | None, Query(max_length=200)] = None
 ) -> Response:
-    """The run list, which the overview also shows."""
-    return await overview(request, cursor)
+    """Every run, newest first: the analysis history."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    try:
+        async with container.unit_of_work() as uow:
+            page = await uow.runs.list(cursor=cursor, limit=PAGE_SIZE)
+    except ConfigurationError:
+        return error_page(request, 400, "Invalid page", "That page cursor is not valid.")
+    return render(
+        request,
+        "runs.html",
+        {"runs": [run_out(r) for r in page.items], "next_cursor": page.next_cursor, "cursor": cursor},
+    )
 
 
 @router.get("/runs/{run_id}", response_model=None)
@@ -572,6 +651,15 @@ async def run_page(
         "run.html",
         {
             **context,
+            "run_breakdown": await container.statistics().breakdown(run_id=run_id),
+            "failed_jobs": [
+                {
+                    "origin": json.loads(job.payload).get("origin_key", "?"),
+                    "tries": job.attempts,
+                    "why": job.last_error or "no reason was recorded",
+                }
+                for job in await container.jobs.failed_for_run(run_id)
+            ],
             "origins": page_items,
             "next_cursor": next_cursor,
             "filters": chosen,
@@ -668,6 +756,14 @@ async def _origin_page(
         live_sha256=live,
         run_id=stored.run.run_id,
         catalogue_note=stored.catalogue_note,
+        responses=tuple(
+            ResponseDetail(
+                sequence=a.sequence,
+                headers=a.execution.headers,
+                error_detail=a.execution.error_detail,
+            )
+            for a in stored.attempts
+        ),
     )
     if from_sha and to_sha:
         try:
@@ -709,6 +805,31 @@ async def _origin_response(
 
 
 _SHA: Final = r"^[0-9a-f]{64}$"
+
+
+@router.get("/origins/{origin_id}/panel", response_model=None)
+async def origin_panel(request: Request, origin_id: str) -> Response:
+    """The slide-over summary HTMX opens from Results; the link without HTMX opens the full page."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    found = await _origin_page(container, origin_id, None, None)
+    if found == "missing":
+        return error_page(request, 404, "Origin not found", f"There is no origin {origin_id!r}.")
+    if isinstance(found, str):
+        return error_page(
+            request,
+            404,
+            "Not retrieved yet",
+            "This origin has no stored retrieval yet. Its run may still be in progress.",
+        )
+    return render(request, "_panel.html", {"page": found})
+
+
+@router.get("/panel/close", response_model=None)
+async def close_panel() -> Response:
+    """An empty drawer: what HTMX swaps in when the panel is closed."""
+    return HTMLResponse('<div id="drawer" class="drawer-slot"></div>')
 
 
 @router.get("/origins/{origin_id}", response_model=None)
@@ -810,6 +931,10 @@ async def _system(request: Request, *, check_health: bool) -> Response:
     state = await container.readiness()
     adapters = [adapter_out(s) for s in await container.report_adapters()(check_health=check_health)]
     settings = container.settings
+    # ADR 0030: read when a region or tunnel is required, or on the explicit health check
+    # (the adapter list is read from this machine; nothing is sent anywhere else).
+    egress_check = container.check_egress()
+    egress = await egress_check(fresh=check_health) if egress_check.enabled or check_health else None
     return render(
         request,
         "system.html",
@@ -821,7 +946,24 @@ async def _system(request: Request, *, check_health: bool) -> Response:
             "run_worker": settings.server.run_worker,
             "worker_running": container.worker_running,
             "configured": [str(a) for a in container.configured_adapters()],
+            "egress": egress,
+            "browser": settings.retrieval,
         },
+    )
+
+
+@router.get("/status", response_model=None)
+async def status_lights(request: Request) -> Response:
+    """The sidebar's status lights, polled by HTMX: database, worker and runs in flight."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    state = await container.readiness()
+    in_flight = await container.statistics().runs_in_flight() if state.database else 0
+    return render(
+        request,
+        "_status.html",
+        {"database": state.database, "worker": state.job_worker, "in_flight": in_flight},
     )
 
 
@@ -837,3 +979,161 @@ async def system_check(request: Request) -> Response:
     if not csrf_ok(request, form.get(CSRF_FIELD)):
         return _forbidden(request)
     return await _system(request, check_health=True)
+
+
+# --------------------------------------------------------------------------- #
+# Cross-run pages: results, bot policies, diagnostics, reports, settings (ADR 0028)
+# --------------------------------------------------------------------------- #
+
+
+def _choice(value: str | None, allowed: set[str], label: str, problems: list[str]) -> str | None:
+    """A filter value from a closed list; an unknown one is reported, never silently dropped."""
+    if not value:
+        return None
+    if value not in allowed:
+        problems.append(f"Unknown {label}.")
+        return None
+    return value
+
+
+@router.get("/results", response_model=None)
+async def results(
+    request: Request,
+    *,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    run: Annotated[str | None, Query(max_length=40)] = None,
+    retrieval_status: Annotated[str | None, Query(max_length=40)] = None,
+    policy_status: Annotated[str | None, Query(max_length=40)] = None,
+    provider: Annotated[str | None, Query(max_length=40)] = None,
+    bot: Annotated[str | None, Query(max_length=64)] = None,
+    bot_verdict: Annotated[str | None, Query(max_length=40)] = None,
+    offset: Annotated[int, Query(ge=0, le=10_000_000)] = 0,
+) -> Response:
+    """Every analysed origin across runs, newest first, with its latest attempt."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    problems: list[str] = []
+    tokens = [b.token for b in container.bot_catalogue().entries]
+    chosen = {
+        "q": (q or "").strip() or None,
+        "run": (run or "").strip() or None,
+        "retrieval_status": _choice(
+            retrieval_status, {s.value for s in RetrievalStatus}, "retrieval status", problems
+        ),
+        "policy_status": _choice(
+            policy_status, {s.value for s in EffectivePolicyStatus}, "policy status", problems
+        ),
+        "provider": _choice(provider, {p.value for p in ProviderName}, "provider", problems),
+        "bot": _choice(bot, set(tokens), "bot", problems),
+        "bot_verdict": _choice(bot_verdict, {v.value for v in BotVerdict}, "verdict", problems),
+    }
+    if chosen["bot_verdict"] is not None and chosen["bot"] is None:
+        problems.append("Filtering by verdict needs the bot it applies to.")
+        chosen["bot_verdict"] = None
+    listing = await container.statistics().list_origins(
+        search=chosen["q"],
+        run_id=chosen["run"],
+        retrieval_status=chosen["retrieval_status"],
+        policy_status=chosen["policy_status"],
+        provider=chosen["provider"],
+        bot=chosen["bot"],
+        bot_verdict=chosen["bot_verdict"],
+        offset=offset,
+        limit=PAGE_SIZE,
+    )
+    query = {k: v for k, v in chosen.items() if v}
+    return render(
+        request,
+        "results.html",
+        {
+            "listing": listing,
+            "filters": chosen,
+            "query": query,
+            "problems": problems,
+            "tokens": tokens,
+            "retrieval_values": [s.value for s in RetrievalStatus],
+            "policy_values": [s.value for s in EffectivePolicyStatus],
+            "provider_values": [p.value for p in ProviderName],
+            "verdict_values": [v.value for v in BotVerdict],
+        },
+        status_code=422 if problems else 200,
+    )
+
+
+@router.get("/bots", response_model=None)
+async def bot_policies(request: Request) -> Response:
+    """How every catalogued bot fares across all analysed origins."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    catalogue = container.bot_catalogue()
+    found = {b.token: b for b in await container.statistics().bot_verdicts()}
+    return render(
+        request,
+        "bots.html",
+        {
+            "entries": catalogue.entries,
+            "found": found,
+            "catalogue_version": catalogue.version,
+            "verdict_values": [v.value for v in BotVerdict],
+        },
+    )
+
+
+@router.get("/diagnostics", response_model=None)
+async def diagnostics(request: Request) -> Response:
+    """Retrieval outcomes across all runs: statuses, HTTP codes, adapters, recent failures."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    stats = container.statistics()
+    return render(
+        request,
+        "diagnostics.html",
+        {
+            "summary": await stats.summary(),
+            "breakdown": await stats.breakdown(),
+            "failures": await stats.recent_attempts(limit=25, failures_only=True),
+            "recent": await stats.recent_attempts(limit=10),
+        },
+    )
+
+
+@router.get("/reports", response_model=None)
+async def reports(request: Request) -> Response:
+    """Every export across runs, and the runs an export can be built from."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    async with container.unit_of_work() as uow:
+        page = await uow.runs.list(cursor=None, limit=PAGE_SIZE)
+    return render(
+        request,
+        "reports.html",
+        {
+            "exports": await container.statistics().exports(limit=100),
+            "runs": [run_out(r) for r in page.items],
+            "formats": REPORT_FORMATS,
+        },
+    )
+
+
+@router.get("/settings", response_model=None)
+async def settings_page(request: Request) -> Response:
+    """The effective configuration, read-only. No secret value is shown."""
+    container = _container(request)
+    if container is None:
+        return _unavailable(request)
+    settings = container.settings
+    return render(
+        request,
+        "settings.html",
+        {
+            "settings": settings,
+            "database_url": make_url(settings.database.url).render_as_string(hide_password=True),
+            "api_key_set": settings.server.api_key is not None,
+            "configured": [str(a) for a in container.configured_adapters()],
+            "catalogue_size": len(container.bot_catalogue().entries),
+        },
+    )

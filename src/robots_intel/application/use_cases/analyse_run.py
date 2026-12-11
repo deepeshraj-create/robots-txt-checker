@@ -20,6 +20,7 @@ What is persisted, and why each part:
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -333,6 +334,9 @@ class AnalyseRun:
         *,
         state: RunState = RunState.RUNNING,
         note: str | None = None,
+        discovery: DiscoveryOptions | None = None,
+        history: HistoryOptions | None = None,
+        egress: dict[str, object] | None = None,
     ) -> None:
         now = self.clock.now()
         async with self.unit_of_work() as uow:
@@ -346,7 +350,7 @@ class AnalyseRun:
                     origin_count=plan.origin_count,
                     completed_count=0,
                     failed_count=0,
-                    options=_serialise(options),
+                    options=_serialise(options, discovery=discovery, history=history, egress=egress),
                     note=note,
                 )
             )
@@ -361,6 +365,9 @@ class AnalyseRun:
         *,
         state: RunState = RunState.PENDING,
         note: str | None = None,
+        discovery: DiscoveryOptions | None = None,
+        history: HistoryOptions | None = None,
+        egress: dict[str, object] | None = None,
     ) -> str:
         """Create a run and record its rejected inputs, without analysing anything.
 
@@ -368,8 +375,24 @@ class AnalyseRun:
         one job each, so the run starts ``PENDING``.
         """
         run_id = self.ids.new_id("run")
-        await self._open_run(run_id, plan, options, state=state, note=note)
+        await self._open_run(
+            run_id,
+            plan,
+            options,
+            state=state,
+            note=note,
+            discovery=discovery,
+            history=history,
+            egress=egress,
+        )
         return run_id
+
+    async def collect_history_for(
+        self, origin_id: str, resource: RobotsResourceRef, history: HistoryOptions, options: AnalysisOptions
+    ) -> HistoryOutcome:
+        """History for one stored *input* origin, as a run collects it (used by the queued path)."""
+        outcome, _ = await self._history(origin_id, resource, history, options)
+        return outcome
 
     async def store(
         self, run_id: str, analysis: OriginAnalysis, outcome: DiscoveryOutcome, options: AnalysisOptions
@@ -401,6 +424,7 @@ class AnalyseRun:
                         retrieval_status=analysis.retrieval_status,
                         policy_status=analysis.policy_status,
                         display_host="",
+                        skipped_adapters=tuple((s.adapter, s.reason) for s in analysis.skipped_adapters),
                     )
                 ],
             )
@@ -485,7 +509,13 @@ def _final_state(analyses: Sequence[OriginSummary]) -> RunState:
     return RunState.COMPLETED_WITH_FAILURES
 
 
-def _serialise(options: AnalysisOptions) -> str:
+def _serialise(
+    options: AnalysisOptions,
+    *,
+    discovery: DiscoveryOptions | None = None,
+    history: HistoryOptions | None = None,
+    egress: dict[str, object] | None = None,
+) -> str:
     """The run's options as JSON, so the run can be explained or repeated.
 
     The User-Agent is included because it changes what an origin answers, and a
@@ -505,6 +535,12 @@ def _serialise(options: AnalysisOptions) -> str:
                 f"{options.catalogue.source}@{options.catalogue.version}" if options.catalogue else None
             ),
             "compare_profiles": options.compare_profiles,
+            "adapters": None if options.adapters is None else [str(a) for a in options.adapters],
+            # Recorded by the queued path, which runs them later from this record (ADR 0029).
+            "discovery": None if discovery is None else dataclasses.asdict(discovery),
+            "history": None if history is None else dataclasses.asdict(history),
+            # ADR 0030: the egress check the run passed, without the address itself.
+            "egress": egress,
         },
         sort_keys=True,
     )

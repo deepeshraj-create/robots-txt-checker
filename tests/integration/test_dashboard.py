@@ -10,6 +10,7 @@ one robots.txt.
 from __future__ import annotations
 
 import html
+import json
 import re
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -18,7 +19,9 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
+from robots_intel.application.use_cases.run_control import RunRequest
 from robots_intel.config import ServerSettings, Settings
+from robots_intel.domain.status import AdapterName
 from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.api.middleware import dashboard_session_token
 from robots_intel.interfaces.composition import Container
@@ -97,7 +100,7 @@ async def start(client: httpx.AsyncClient, reviewed: str) -> httpx.Response:
         "source": hidden(reviewed, "source"),
         "parser_profile": hidden(reviewed, "parser_profile"),
         "probe_paths": hidden(reviewed, "probe_paths"),
-        "adapters": "http",
+        "adapters": re.findall(r'name="adapters" value="([^"]+)"', reviewed) or ["http"],
     }
     for name in ("discover_hosts", "include_history"):
         if f'name="{name}" value="on"' in reviewed:
@@ -246,20 +249,35 @@ async def test_a_form_without_the_csrf_token_or_from_another_origin_is_refused(
     assert fixture_server.log.paths == ()
 
 
-async def test_an_unsupported_option_is_refused_before_and_at_start(
+async def test_discovery_and_history_switches_are_recorded_with_the_queued_run(
     dash: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
 ) -> None:
+    """Open issue 38, resolved (ADR 0029): the switches are no longer refused; they start a
+    run that records them, and the worker runs them later (``test_queued_run.py``)."""
     csrf = await token(dash)
-    reviewed = await review(dash, csrf, fixture_server.origin, discover_hosts="on")
-    assert "Options that cannot run" in reviewed.text
-    assert "discover_hosts" in reviewed.text
-    assert re.search(r'id="start-run"\s+disabled', reviewed.text), "Start is disabled"
-    refused = await start(dash, reviewed.text)
-    assert refused.status_code == 422
-    assert "open issue 38" in refused.text
+    reviewed = await review(dash, csrf, fixture_server.origin, discover_hosts="on", include_www_variant="on")
+    assert "Options that cannot run" not in reviewed.text
+    assert not re.search(r'id="start-run"\s+disabled', reviewed.text)
+    form = {
+        "csrf": hidden(reviewed.text, "csrf"),
+        "rows_json": hidden(reviewed.text, "rows_json"),
+        "source": hidden(reviewed.text, "source"),
+        "parser_profile": "rfc9309",
+        "probe_paths": "/",
+        "adapters": "http",
+        "discover_hosts": hidden(reviewed.text, "discover_hosts"),
+        "include_www_variant": hidden(reviewed.text, "include_www_variant"),
+    }
+    started = await dash.post("/dashboard/runs", data=form)
+    assert started.status_code == 303, started.text[:300]
     async with local_container.unit_of_work() as uow:
-        assert (await uow.runs.list(cursor=None, limit=5)).items == ()
-    assert fixture_server.log.paths == ()
+        (run,) = (await uow.runs.list(cursor=None, limit=5)).items
+    recorded = json.loads(run.options)["discovery"]
+    assert recorded["enabled"] is True
+    assert recorded["www_variant"] is True
+    assert recorded["scheme_variant"] is False
+    assert json.loads(run.options)["history"]["enabled"] is False
+    assert fixture_server.log.paths == (), "nothing is requested until the worker runs"
 
 
 async def test_an_upload_is_reviewed_and_never_starts_a_run(
@@ -296,7 +314,9 @@ async def test_start_refuses_tampered_or_empty_input(dash: httpx.AsyncClient) ->
     csrf = await token(dash)
     tampered = await dash.post("/dashboard/runs", data={"csrf": csrf, "rows_json": '{"a": 1}'})
     assert tampered.status_code == 400
-    nothing = await dash.post("/dashboard/runs", data={"csrf": csrf, "rows_json": '[[1, "not a url"]]'})
+    nothing = await dash.post(
+        "/dashboard/runs", data={"csrf": csrf, "rows_json": '[[1, "not a url"]]', "adapters": "http"}
+    )
     assert nothing.status_code == 422
     assert "nothing to run" in nothing.text
 
@@ -398,3 +418,127 @@ async def test_an_active_run_reloads_without_javascript_and_can_be_cancelled(
     assert again.status_code == 409
     await drain(local_container)
     assert fixture_server.log.paths == (), "a cancelled run requests nothing"
+
+
+async def test_retrieval_is_automatic_and_the_run_records_the_sequence(
+    dash: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
+) -> None:
+    """ADR 0032: the dashboard offers no method selection. Every run is automatic — the
+    configured ladder in its fixed order. http answers the fixture, so only http is attempted,
+    and the run records the whole automatic sequence it may use."""
+    sequence = [a.value for a in local_container.configured_adapters()]
+    new_page = await dash.get("/dashboard/new")
+    assert 'id="automatic-retrieval"' in new_page.text
+    assert 'name="adapters"' not in new_page.text, "no method checkboxes"
+    assert 'name="adapter_order"' not in new_page.text, "no order field"
+
+    csrf = hidden(new_page.text, "csrf")
+    reviewed = await review(dash, csrf, fixture_server.origin)
+    assert reviewed.status_code == 200, reviewed.text[:400]
+    assert "Retrieval is automatic" in reviewed.text
+    assert 'name="adapters"' not in reviewed.text, "no manual list carried forward"
+    assert "Options that cannot run" not in reviewed.text
+    started = await start(dash, reviewed.text)
+    assert started.status_code == 303, started.text[:400]
+    await drain(local_container)
+    run_page = await dash.get(started.headers["location"])
+    assert f'id="run-methods">{" → ".join(sequence)}<' in run_page.text
+    async with local_container.unit_of_work() as uow:
+        run = (await uow.runs.list(cursor=None, limit=1)).items[0]
+        origin = (await uow.origins.list_for_run(run.run_id, cursor=None, limit=1)).items[0]
+        attempts = await uow.attempts.list_for_origin(origin.origin_id)
+    assert [str(a.execution.adapter) for a in attempts] == ["http"], "stopped at the first success"
+    assert list(fixture_server.log.paths) == ["/robots.txt"]
+
+
+async def test_a_stale_manual_adapter_field_is_ignored_not_honoured(
+    dash: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
+) -> None:
+    """A tampered or stale form that still submits adapters/adapter_order must not control
+    execution (ADR 0032, PART 5): the run is automatic and starts with http regardless."""
+    csrf = await token(dash)
+    reviewed = await dash.post(
+        "/dashboard/new/review",
+        data={
+            "csrf": csrf,
+            "urls": fixture_server.origin,
+            "parser_profile": "rfc9309",
+            "adapters": ["camoufox"],
+            "adapter_order": "camoufox, playwright",
+        },
+        files={"file": ("", b"", "application/octet-stream")},
+    )
+    assert reviewed.status_code == 200, reviewed.text[:400]
+    started = await start(dash, reviewed.text)
+    assert started.status_code == 303
+    await drain(local_container)
+    async with local_container.unit_of_work() as uow:
+        run = (await uow.runs.list(cursor=None, limit=1)).items[0]
+        origin = (await uow.origins.list_for_run(run.run_id, cursor=None, limit=1)).items[0]
+        attempts = await uow.attempts.list_for_origin(origin.origin_id)
+    assert [str(a.execution.adapter) for a in attempts] == ["http"]
+    assert list(fixture_server.log.paths) == ["/robots.txt"]
+
+
+async def test_pages_declare_an_inline_icon_so_no_favicon_is_requested(dash: httpx.AsyncClient) -> None:
+    page = await dash.get("/dashboard")
+    assert '<link rel="icon" href="data:,">' in page.text
+    assert "img-src 'self' data:" in page.headers["content-security-policy"]
+
+
+async def test_change_the_input_returns_every_row_and_option_to_the_form(
+    dash: httpx.AsyncClient, fixture_server: FixtureServer
+) -> None:
+    """Review defect (2026-12-10): "Change the input" emptied the form. Now the reviewed rows,
+    rejected ones included, and the options come back to be corrected. Nothing is requested."""
+    csrf = await token(dash)
+    urls = f"{fixture_server.origin}\nnot a url at all"
+    reviewed = await review(dash, csrf, urls, probe_paths="/admin\n/private", discover_hosts="on")
+    assert 'formaction="/dashboard/new/edit"' in reviewed.text
+    form = {
+        "csrf": hidden(reviewed.text, "csrf"),
+        "rows_json": hidden(reviewed.text, "rows_json"),
+        "source": hidden(reviewed.text, "source"),
+        "parser_profile": hidden(reviewed.text, "parser_profile"),
+        "probe_paths": hidden(reviewed.text, "probe_paths"),
+        "discover_hosts": "on",
+        "adapters": "http",
+    }
+    edited = await dash.post("/dashboard/new/edit", data=form)
+    assert edited.status_code == 200
+    textarea = re.search(r'<textarea id="urls"[^>]*>([^<]*)</textarea>', edited.text)
+    assert textarea is not None
+    assert html.unescape(textarea.group(1)).splitlines() == [fixture_server.origin, "not a url at all"]
+    assert re.search(r'name="discover_hosts" checked', edited.text)
+    assert ">/admin\n/private</textarea>" in edited.text
+    tampered = await dash.post("/dashboard/new/edit", data={**form, "rows_json": "{}"})
+    assert tampered.status_code == 400
+    refused = await dash.post("/dashboard/new/edit", data={**form, "csrf": "wrong"})
+    assert refused.status_code == 403
+    assert fixture_server.log.paths == ()
+
+
+async def test_an_origin_whose_every_method_was_skipped_is_listed_with_the_reason(
+    dash: httpx.AsyncClient, local_container: Container
+) -> None:
+    """When every method is skipped for an origin (here Camoufox alone for a non-loopback host
+    with no allow-list, through the legacy programmatic override — the dashboard itself is
+    automatic now), the run page lists the origin with the reason instead of leaving only a
+    failed count. Found by the live dashboard run of 2026-12-10; the render is what this checks."""
+    run_id, _ = await local_container.start_run()(
+        RunRequest(
+            rows=((1, "https://shop.example"),),
+            source="dashboard",
+            adapters=(AdapterName.CAMOUFOX,),
+        )
+    )
+    await drain(local_container)
+
+    page = await dash.get(f"/dashboard/runs/{run_id}")
+    assert page.status_code == 200
+    assert 'id="failed-jobs"' in page.text
+    section = page.text.split('id="failed-jobs"', 1)[1].split("</section>", 1)[0]
+    assert "https://shop.example" in section
+    assert "no usable retrieval method" in section
+    assert "camoufox:" in section
+    assert "<td>1</td>" in section, "tried once: a skip cannot change on a retry"

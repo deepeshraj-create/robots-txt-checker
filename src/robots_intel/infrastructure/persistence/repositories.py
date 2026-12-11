@@ -48,6 +48,7 @@ from robots_intel.domain.history.snapshots import StoredSnapshot
 from robots_intel.domain.origins.models import DiscoveredHost, Origin, RobotsResourceRef
 from robots_intel.domain.robots.models import ParseResult
 from robots_intel.domain.status import (
+    AdapterName,
     DiscoveryStatus,
     EffectivePolicyStatus,
     HistoricalStatus,
@@ -324,6 +325,9 @@ class SqlOriginRepository:
             discovery_status=DiscoveryStatus(row.discovery_status),
             historical_status=HistoricalStatus(row.historical_status),
             provider=row.provider,
+            skipped_adapters=tuple(
+                (AdapterName(name), reason) for name, reason in (row.skipped_adapters or [])
+            ),
         )
 
     async def add_all(self, run_id: str, origins: Sequence[OriginRecord]) -> None:
@@ -342,6 +346,7 @@ class SqlOriginRepository:
                     if record.retrieval_status is None
                     else record.retrieval_status.value,
                     policy_status=None if record.policy_status is None else record.policy_status.value,
+                    skipped_adapters=[[str(name), reason] for name, reason in record.skipped_adapters],
                 )
             )
         await self._session.flush()

@@ -62,7 +62,7 @@ The section 12 commands (the Makefile has the same ones):
   test-nocrawl  pytest -m nocrawl - the scope harness
   e2e           pytest tests/e2e, the browser E2E included
   bench         python -m benchmarks - the fixture-only benchmark harness
-  run           uvicorn, bound to 127.0.0.1, no reload
+  run           robots-intel serve: server.host (127.0.0.1), no reload
   migrate       alembic upgrade head
   package       uv build - wheel and sdist into dist/
 
@@ -84,7 +84,7 @@ Also:
   migrate     alembic upgrade head
   revision    alembic revision --autogenerate -m "<message>"
   smoke       Build the app and call /healthz, /readyz, /metrics
-  serve       uvicorn, reload on, bound to 127.0.0.1
+  serve       robots-intel serve --reload: server.host (127.0.0.1)
   audit       pip-audit over the lockfile, then bandit over src
   check       Everything CI runs, in CI's order
   clean       Remove caches and the local database files
@@ -146,15 +146,13 @@ switch ($Task.ToLowerInvariant()) {
 
     'smoke' { Invoke-Step 'smoke_check' { uv run python scripts/smoke_check.py @Rest } }
     'run' {
-        Invoke-Step 'uvicorn' {
-            uv run uvicorn robots_intel.interfaces.api.app:create_app --factory `
-                --host 127.0.0.1 --port 8000 @Rest
+        Invoke-Step 'robots-intel serve' {
+            uv run robots-intel serve @Rest
         }
     }
     'serve' {
-        Invoke-Step 'uvicorn' {
-            uv run uvicorn robots_intel.interfaces.api.app:create_app --factory `
-                --host 127.0.0.1 --port 8000 --reload @Rest
+        Invoke-Step 'robots-intel serve --reload' {
+            uv run robots-intel serve --reload @Rest
         }
     }
 

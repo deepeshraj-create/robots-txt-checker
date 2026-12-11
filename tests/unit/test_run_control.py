@@ -27,25 +27,31 @@ def test_a_plain_request_is_supported() -> None:
 @pytest.mark.parametrize(
     "flag", ["discover_hosts", "include_http_variant", "include_www_variant", "include_history"]
 )
-def test_each_unsupported_flag_is_named(flag: str) -> None:
-    reasons = unsupported_options(request(**{flag: True}), LADDER)
-    assert len(reasons) == 1
-    assert reasons[0].startswith(flag)
-    assert "issue 38" in reasons[0]
+def test_discovery_variants_and_history_run_on_a_queued_run(flag: str) -> None:
+    """Open issue 38, resolved (ADR 0029): each runs on the queued path."""
+    assert unsupported_options(request(**{flag: True}), LADDER) == ()
 
 
-def test_a_run_cannot_choose_or_enable_a_rung() -> None:
-    assert unsupported_options(request(adapters=(AdapterName.HTTP, AdapterName.CAMOUFOX)), LADDER)
-    assert unsupported_options(request(adapters=()), LADDER)
-    configured = (AdapterName.HTTP, AdapterName.CURL_CFFI)
-    assert unsupported_options(request(adapters=configured), configured) == ()
+def test_a_run_may_choose_any_rungs_in_its_own_order() -> None:
+    """Per-run selection (ADR 0029): any non-empty set of rungs, in the order given. The
+    configured ladder is only the default; escalation stays ``may_escalate``'s alone."""
+    assert unsupported_options(request(adapters=(AdapterName.HTTP, AdapterName.CAMOUFOX)), LADDER) == ()
+    assert unsupported_options(request(adapters=(AdapterName.PLAYWRIGHT,)), LADDER) == ()
+    assert unsupported_options(request(adapters=(AdapterName.CURL_CFFI, AdapterName.HTTP)), LADDER) == ()
+
+
+def test_an_empty_or_repeated_rung_list_is_refused() -> None:
+    empty = unsupported_options(request(adapters=()), LADDER)
+    assert len(empty) == 1
+    assert empty[0].startswith("adapters")
+    repeated = unsupported_options(request(adapters=(AdapterName.HTTP, AdapterName.HTTP)), LADDER)
+    assert len(repeated) == 1
+    assert "more than once" in repeated[0]
 
 
 def test_every_refusal_is_reported_at_once() -> None:
-    reasons = unsupported_options(
-        request(discover_hosts=True, include_history=True, adapters=(AdapterName.PLAYWRIGHT,)), LADDER
-    )
-    assert len(reasons) == 3
+    reasons = unsupported_options(request(discover_hosts=True, adapters=()), LADDER)
+    assert len(reasons) == 1
 
 
 def test_validate_inputs_refuses_rather_than_truncates() -> None:

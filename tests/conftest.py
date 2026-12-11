@@ -224,6 +224,20 @@ def fixture_server() -> Iterator[FixtureServer]:
         yield server
 
 
+def configured_camoufox_executable() -> str | None:
+    """``retrieval.camoufox_executable`` from the environment, for the launch tests.
+
+    The launch tests build their own settings, so they would never see the
+    operator's path; this reads it the way the application does (``Settings``,
+    the one reader of the environment). ``None`` when unset or unreadable, and
+    the launch then uses the camoufox package's default location.
+    """
+    try:
+        return Settings(environment="ci").retrieval.camoufox_executable
+    except ValueError:
+        return None
+
+
 @pytest.fixture
 def local_settings(tmp_path: Path) -> Settings:
     """Settings aimed at a local fixture server.

@@ -49,6 +49,7 @@ __all__ = [
     "STOP_AND_ASK",
     "classify_challenge",
     "confirming_header_value",
+    "confirms_challenge",
     "gate_page_reason",
 ]
 
@@ -171,13 +172,21 @@ nothing else to read is a gate, and some services serve one with status 200.
 """
 
 
+def confirms_challenge(raw: str | None) -> bool:
+    """Does this ``cf-mitigated`` value confirm a challenge? A token list, read in any case.
+
+    The one reading of the confirming header, shared by the Master Agent and by the retrieval
+    layer's status map, so the two can never disagree about what confirms.
+    """
+    if raw is None:
+        return False
+    return CONFIRMING_VALUE in {token.strip().lower() for token in raw.split(",")}
+
+
 def confirming_header_value(response: ResponseObservation) -> str | None:
     """The confirming header's value when it confirms, else ``None``."""
     raw = response.header(CONFIRMING_HEADER)
-    if raw is None:
-        return None
-    tokens = [token.strip().lower() for token in raw.split(",")]
-    return raw if CONFIRMING_VALUE in tokens else None
+    return raw if confirms_challenge(raw) else None
 
 
 def gate_page_reason(body: str) -> str | None:

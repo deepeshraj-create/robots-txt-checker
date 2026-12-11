@@ -71,10 +71,13 @@ from robots_intel.infrastructure.retrieval.evidence import (
     REDIRECT_STATUSES,
     ExecutionBuilder,
     classify_outcome,
+    confirmed_challenge,
     detect_challenge,
     digest_body,
+    is_content_encoded,
     redact_header_pairs,
     retry_after_seconds,
+    undecodable,
 )
 
 if TYPE_CHECKING:
@@ -82,7 +85,7 @@ if TYPE_CHECKING:
 
 __all__ = ["ADAPTER_VERSION", "CurlCffiRetrievalAdapter", "curl_cffi_availability"]
 
-ADAPTER_VERSION: Final = "1.0.0"
+ADAPTER_VERSION: Final = "1.1.0"
 
 _IMPORT_HINT: Final = "install the 'curl' extra: uv sync --extra curl"
 
@@ -188,6 +191,7 @@ class CurlCffiRetrievalAdapter:
             requested_url=request.resource.url,
             started_at=self.clock.now(),
             started=time.perf_counter(),
+            user_agent=request.user_agent,
         )
         try:
             return await self._attempt(request, policy, guard, builder)
@@ -237,17 +241,27 @@ class CurlCffiRetrievalAdapter:
             # wrapper the configured timeout silently did not bound this rung,
             # and a slow origin would be read for as long as it cared to take.
             async with asyncio.timeout(request.timeout_seconds), self._session(host, port, pinned) as session:
-                response = await session.request(
-                    "GET",
-                    current,
-                    headers=self._headers(request),
-                    impersonate=self.impersonate,
-                    allow_redirects=False,
-                    timeout=request.timeout_seconds,
-                    verify=self.verify_tls,
-                    stream=True,
-                    discard_cookies=True,
-                )
+                decode_failed = False
+                try:
+                    response = await session.request(
+                        "GET",
+                        current,
+                        headers=self._headers(request),
+                        impersonate=self.impersonate,
+                        allow_redirects=False,
+                        timeout=request.timeout_seconds,
+                        verify=self.verify_tls,
+                        stream=True,
+                        discard_cookies=True,
+                    )
+                except Exception as error:
+                    # A small body arrives with the headers, so libcurl can fail to decode it
+                    # before the request returns. curl_cffi then attaches the response it had:
+                    # the status line and headers did arrive, so it is an answer (issue 42).
+                    answered = _undecoded_response(error)
+                    if answered is None:
+                        raise
+                    response, decode_failed = answered, True
                 try:
                     headers = redact_header_pairs(response.headers.multi_items())
                     location = response.headers.get("location")
@@ -274,6 +288,7 @@ class CurlCffiRetrievalAdapter:
                         host=host,
                         hop_started=hop_started,
                         final_url=current,
+                        decode_failed=decode_failed,
                     )
                 finally:
                     await response.aclose()
@@ -291,9 +306,13 @@ class CurlCffiRetrievalAdapter:
         host: str,
         hop_started: float,
         final_url: str,
+        decode_failed: bool = False,
     ) -> AdapterExecution:
         ttfb_ms = (time.perf_counter() - hop_started) * 1000
-        body = await _read_capped(response, request.max_bytes)
+        if decode_failed:
+            body, decode_error = _empty_body(response), True
+        else:
+            body, decode_error = await _read_capped(response, request.max_bytes)
         self._verify_peer(guard, response, host)
 
         content_type = response.headers.get("content-type")
@@ -304,8 +323,11 @@ class CurlCffiRetrievalAdapter:
             classification,
             body,
             challenge=challenge,
+            confirmed=confirmed_challenge(headers),
             redirected=bool(builder.hops),
         )
+        if decode_error:
+            status = undecodable(status)
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
             retry_after = retry_after_seconds(response.headers.get("retry-after"), now=self.clock.now())
             if retry_after is not None:
@@ -338,13 +360,17 @@ class CurlCffiRetrievalAdapter:
         from curl_cffi import CurlInfo, CurlOpt  # noqa: PLC0415 - optional dependency, imported where it is used
         from curl_cffi.requests import AsyncSession  # noqa: PLC0415 - optional dependency, imported where it is used
 
-        options: dict[Any, Any] = {}
+        # No ambient proxy: libcurl reads http_proxy/HTTPS_PROXY/ALL_PROXY on its own, and
+        # curl_cffi adds the environment again unless trust_env is off. Both are switched off,
+        # so this rung always connects directly to the address the guard approved.
+        options: dict[Any, Any] = {CurlOpt.NOPROXY: "*"}
         if pinned and port is not None:
             options[CurlOpt.RESOLVE] = [f"{host}:{port}:{address}" for address in pinned]
         return AsyncSession(
             curl_options=options,
             curl_infos=[CurlInfo.PRIMARY_IP],
             discard_cookies=True,
+            trust_env=False,
         )
 
     def _headers(self, request: RobotsFetchRequest) -> dict[str, str]:
@@ -403,8 +429,44 @@ class CurlCffiRetrievalAdapter:
 # --------------------------------------------------------------------------- #
 
 
-async def _read_capped(response: Response, max_bytes: int) -> RawBody:
-    """Read at most ``max_bytes``, recording what the server claimed.
+_DECODE_ERROR_MARKERS: Final = ("(61)", "unencoding", "content encoding", "decompress")
+"""curl error 61, CURLE_BAD_CONTENT_ENCODING, in the wording libcurl and curl_cffi use."""
+_BAD_CONTENT_ENCODING: Final = 61
+
+
+def _is_decode_error(error: BaseException) -> bool:
+    if getattr(error, "code", None) == _BAD_CONTENT_ENCODING:
+        return True
+    message = str(error).lower()
+    return any(marker in message for marker in _DECODE_ERROR_MARKERS)
+
+
+def _undecoded_response(error: BaseException) -> Response | None:
+    """The response curl_cffi attached to a content-decoding failure, if it attached one."""
+    if not _is_decode_error(error):
+        return None
+    response = getattr(error, "response", None)
+    if response is None or not isinstance(getattr(response, "status_code", None), int):
+        return None
+    return cast("Response", response)
+
+
+def _empty_body(response: Response) -> RawBody:
+    declared = response.headers.get("content-length")
+    return digest_body(
+        b"", truncated=False, declared_length=int(declared) if declared and declared.isdigit() else None
+    )
+
+
+async def _read_capped(response: Response, max_bytes: int) -> tuple[RawBody, bool]:
+    """Read at most ``max_bytes`` of the *decoded* body; also say whether decoding failed.
+
+    libcurl decodes gzip/deflate/br as it reads, so every chunk here is decoded and the cap
+    bounds the decoded total: a gzip bomb costs at most ``max_bytes`` and stops the transfer.
+    ``Content-Length`` is the *encoded* size, so it is compared with what was read only when
+    the body was not content-encoded (open issue 42: a 94-byte file sent as 99 gzipped bytes
+    was called truncated, then ``oversize``). A body libcurl cannot decode is reported to the
+    caller instead of raised, because the server did answer; see ``evidence.undecodable``.
 
     Streamed and capped rather than read whole: an origin that answers a
     robots.txt request with a 2 GB file must cost us 500 KiB, and the declared
@@ -420,19 +482,28 @@ async def _read_capped(response: Response, max_bytes: int) -> RawBody:
     total = 0
     truncated = False
     # aiter_content is untyped in curl_cffi 0.17; the chunks are bytes.
-    async for chunk in response.aiter_content():  # type: ignore[no-untyped-call]
-        chunks.append(chunk)
-        total += len(chunk)
-        if total >= max_bytes:
-            truncated = True
-            break
+    decode_error = False
+    try:
+        async for chunk in response.aiter_content():  # type: ignore[no-untyped-call]
+            chunks.append(chunk)
+            total += len(chunk)
+            if total >= max_bytes:
+                truncated = True
+                break
+    except Exception as error:
+        if not _is_decode_error(error):
+            raise
+        decode_error = True
     content = b"".join(chunks)[:max_bytes]
     declared = response.headers.get("content-length")
-    return digest_body(
-        content,
-        truncated=truncated or (declared is not None and declared.isdigit() and int(declared) > len(content)),
-        declared_length=int(declared) if declared is not None and declared.isdigit() else None,
+    declared_length = int(declared) if declared is not None and declared.isdigit() else None
+    short = (
+        declared_length is not None
+        and not is_content_encoded(response.headers.get("content-encoding"))
+        and declared_length > len(content)
     )
+    body = digest_body(content, truncated=truncated or short, declared_length=declared_length)
+    return body, decode_error
 
 
 def _status_for_error(error: Exception) -> RetrievalStatus:

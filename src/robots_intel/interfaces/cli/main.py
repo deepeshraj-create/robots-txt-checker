@@ -190,7 +190,27 @@ def build_parser() -> argparse.ArgumentParser:
         help="keep at most N archived versions per origin, sampled evenly over time",
     )
 
+    serve = sub.add_parser(
+        "serve",
+        help="start the API and dashboard on the configured server.host and server.port",
+        description=(
+            "Start the API and dashboard with uvicorn on server.host:server.port (default "
+            "127.0.0.1:8000). There is no --host flag on purpose: the address comes only from "
+            "the validated setting, so a non-loopback bind needs server.allow_remote_bind=true "
+            "and server.api_key, or the command refuses to start (ADR 0005, open issue 46)."
+        ),
+    )
+    serve.add_argument("--reload", action="store_true", help="reload on source changes (development)")
+
     sub.add_parser("version", help="print the version and the configured User-Agent")
+    sub.add_parser(
+        "egress",
+        help=(
+            "report the egress region check (ADR 0030): VPN tunnel interfaces on this machine and, "
+            "if egress.required_country is set, the provider's country for diagnostics.egress_ip. "
+            "Exit 1 when a requirement is not verified. Changes nothing."
+        ),
+    )
     adapters = sub.add_parser("adapters", help="report which retrieval adapters are usable here")
     adapters.add_argument(
         "--selftest",
@@ -216,10 +236,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"the configuration was refused: {error}", file=sys.stderr)
         return EXIT_CONFIGURATION
 
-    if args.command == "version":
-        return _version(settings)
-    if args.command == "adapters":
-        return asyncio.run(_adapters(settings, selftest=args.selftest))
+    simple = _simple_command(args, settings)
+    if simple is not None:
+        return simple
     try:
         settings = _with_adapters(settings, args.adapter)
     except (ConfigurationError, ValueError) as error:
@@ -229,6 +248,42 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 # --------------------------------------------------------------------------- #
+
+
+def _simple_command(args: argparse.Namespace, settings: Settings) -> int | None:
+    """The commands that take the settings as they are; ``None`` for ``analyse``."""
+    if args.command == "serve":
+        return _serve(settings, reload=args.reload)
+    if args.command == "version":
+        return _version(settings)
+    if args.command == "egress":
+        return asyncio.run(_egress(settings))
+    if args.command == "adapters":
+        return asyncio.run(_adapters(settings, selftest=args.selftest))
+    return None
+
+
+def _serve(settings: Settings, *, reload: bool) -> int:
+    """Bind exactly the validated ``server.host`` and ``server.port``.
+
+    ``Settings()`` has already refused a non-loopback host without ``allow_remote_bind``
+    and a key, so a bad address never reaches uvicorn (open issue 46).
+    """
+    import uvicorn  # noqa: PLC0415 - only this command needs the server
+
+    uvicorn.run(
+        "robots_intel.interfaces.api.app:create_app",
+        factory=True,
+        host=settings.server.host,
+        port=settings.server.port,
+        reload=reload,
+        # The remote-access guard trusts only the TCP peer. Uvicorn's proxy-header middleware
+        # would rewrite that peer from X-Forwarded-For for any host in FORWARDED_ALLOW_IPS,
+        # so a spoofed header could make a remote client look local (issue 46).
+        proxy_headers=False,
+        server_header=False,
+    )
+    return 0
 
 
 def _version(settings: Settings) -> int:
@@ -264,6 +319,31 @@ def _with_adapters(settings: Settings, names: Sequence[str] | None) -> Settings:
             )
         }
     )
+
+
+async def _egress(settings: Settings) -> int:
+    """The egress check as a run would see it, asked afresh. Reads; never connects anything."""
+    container = build_container(settings)
+    try:
+        report = await container.check_egress()(fresh=True)
+    finally:
+        await container.aclose()
+    print(f"egress: {report.status} ({report.reason})")
+    print(
+        f"  required country: {report.required_country or 'none'}; require tunnel: "
+        f"{'yes' if settings.egress.require_tunnel else 'no'}"
+    )
+    if report.observed_country is not None:
+        print(
+            f"  provider {report.provider} places the configured egress address in {report.observed_country}"
+        )
+    if report.tunnels is None:
+        print("  VPN interfaces: could not be read on this machine")
+    elif not report.tunnels:
+        print("  VPN interfaces: none found")
+    for tunnel in report.tunnels or ():
+        print(f"  VPN interface: {tunnel.name} ({tunnel.description}): {'up' if tunnel.up else 'down'}")
+    return EXIT_OK if report.allows_requests else EXIT_INCOMPLETE
 
 
 async def _adapters(settings: Settings, *, selftest: bool = False) -> int:

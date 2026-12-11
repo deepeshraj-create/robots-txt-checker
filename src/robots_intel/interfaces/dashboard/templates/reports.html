@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block main %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Insights</p>
+    <h1>Reports</h1>
+    <p>Exports are built from what is stored; building one makes no request to any website. Formats: {{ formats|join(", ") }}.</p>
+  </div>
+</div>
+<section class="panel-card">
+  <h2>Created exports</h2>
+  {% if exports %}
+  <div class="table-wrap">
+  <table class="data" id="all-exports">
+    <thead><tr><th scope="col">Export</th><th scope="col">Run</th><th scope="col">Format</th><th scope="col">Created</th><th scope="col" class="num">Size</th><th scope="col">Options</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {% for e in exports %}
+    <tr>
+      <td><code>{{ e.export_id }}</code></td>
+      <td><a href="/dashboard/runs/{{ e.run_id }}"><code>{{ e.run_id[-12:] }}</code></a></td>
+      <td><span class="chip fmt">{{ e.report_format }}</span></td>
+      <td>{{ e.created_at.strftime("%Y-%m-%d %H:%M:%S") }} UTC</td>
+      <td class="num">{% if e.size_bytes is not none %}{{ "{:,}".format(e.size_bytes) }} B{% else %}<span class="muted">—</span>{% endif %}</td>
+      <td class="small">{% for k, v in e.options|dictsort %}{{ k }}={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td><a class="button secondary small-btn" href="/dashboard/runs/{{ e.run_id }}/exports/{{ e.export_id }}/download">Download</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<div class="empty"><strong>No export yet</strong>Create one from a run below.</div>{% endif %}
+</section>
+<section class="panel-card">
+  <h2>Create an export</h2>
+  {% if runs %}
+  <table class="data" id="export-runs">
+    <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Created</th><th scope="col" class="num">Origins</th><th scope="col"></th></tr></thead>
+    <tbody>
+    {% for run in runs %}
+    <tr>
+      <td><a href="/dashboard/runs/{{ run.run_id }}"><code>{{ run.run_id }}</code></a>{% if run.note %}<span class="sub">{{ run.note }}</span>{% endif %}</td>
+      <td><span class="state state-{{ run.state.value }}">{{ run.state.value }}</span></td>
+      <td>{{ run.created_at.strftime("%Y-%m-%d %H:%M") }} UTC</td>
+      <td class="num">{{ run.origin_count }}</td>
+      <td><a class="button small-btn" href="/dashboard/runs/{{ run.run_id }}/exports">Create export</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<div class="empty"><strong>No runs yet.</strong><a href="/dashboard/new">Start an analysis</a> first.</div>{% endif %}
+</section>
+{% endblock %}

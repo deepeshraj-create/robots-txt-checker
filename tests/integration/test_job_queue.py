@@ -513,6 +513,23 @@ async def test_pending_count_covers_pending_and_leased(queue: SqlJobQueue, run: 
     assert await queue.pending_count(run) == 3
 
 
+async def test_failed_for_run_lists_only_permanent_failures_with_their_reason(
+    queue: SqlJobQueue, run: str
+) -> None:
+    await queue.enqueue([job(f"job_{i:04d}", run, origin_id=f"org_{i}") for i in range(3)])
+    for owner in ("worker-a", "worker-b"):
+        await queue.claim(owner=owner, job_types=[JobType.RETRIEVE_ROBOTS], lease_seconds=LEASE, now=START)
+    await queue.fail("job_0000", owner="worker-a", error="every method was skipped", retry_at=None)
+    await queue.fail("job_0001", owner="worker-b", error="transient", retry_at=START)
+
+    failed = await queue.failed_for_run(run)
+
+    assert [(j.job_id, j.state, j.last_error) for j in failed] == [
+        ("job_0000", JobState.FAILED, "every method was skipped")
+    ]
+    assert await queue.failed_for_run("run_none") == []
+
+
 async def test_reading_an_unknown_job_returns_none(queue: SqlJobQueue) -> None:
     assert await queue.get("nope") is None
 

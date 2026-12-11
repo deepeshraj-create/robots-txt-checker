@@ -482,7 +482,7 @@ def _txt_origin(item: ExportItem, context: ExportContext) -> str:
     if context.options.include_diagnostics and diagnosis is not None:
         d = diagnosis.diagnosis
         lines.append(
-            f"   provider: {d.provider.provider} ({d.provider.confidence}; indicated, never confirmed)"
+            f"   provider: {d.provider.provider} ({d.provider.confidence}; a provider is never confirmed)"
         )
         if d.root_cause is not None:
             lines.append(

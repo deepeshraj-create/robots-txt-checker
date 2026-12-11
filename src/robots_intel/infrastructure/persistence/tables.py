@@ -152,6 +152,9 @@ class OriginRow(Base):
     provider: Mapped[str | None] = mapped_column(String(32), index=True)
     discovery_status: Mapped[str] = mapped_column(String(32), default="not_requested")
     historical_status: Mapped[str] = mapped_column(String(32), default="not_requested")
+    skipped_adapters: Mapped[list[list[str]] | None] = mapped_column(JSON, nullable=True)
+    """``[[adapter, reason], ...]``: chosen rungs the ladder could not use (ADR 0029).
+    ``NULL`` on an origin stored before this was recorded."""
 
 
 class DiscoveredHostRow(Base):

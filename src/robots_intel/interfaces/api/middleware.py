@@ -8,7 +8,15 @@ explicit rather than an accident of FastAPI's dependency resolution:
    so a caller cannot inject log lines or header splits through it. The ID is
    returned on every response, bound to the log context as ``correlation_id``
    and put in every problem document.
-2. **API key (ADR 0005).** When ``server.api_key`` is set, every ``/api/v1``
+2. **Local clients only, unless remote access is configured (ADR 0005, open issue 46).**
+   The address uvicorn binds is chosen by its own ``--host`` flag, which the
+   application never sees, so the loopback rule is enforced on the *client*: a
+   request whose peer address is not loopback gets 403 ``remote_access_refused``
+   on every path, ``/healthz`` included, unless ``server.allow_remote_bind`` is
+   true *and* an API key is configured. The peer is the ASGI ``client`` only;
+   ``X-Forwarded-For``, ``Forwarded`` and the like are chosen by the caller and
+   never consulted. A client that is not an IP literal is not local (fail closed).
+3. **API key (ADR 0005).** When ``server.api_key`` is set, every ``/api/v1``
    route, ``/metrics`` and every dashboard page except its login form require it.
    A dashboard request without a valid session is sent to the login form: a 303,
    or for an HTMX request a 204 with ``HX-Redirect`` (ADR 0025).
@@ -16,17 +24,18 @@ explicit rather than an accident of FastAPI's dependency resolution:
    nothing about a route's validation rules. ``/healthz`` and ``/readyz`` are
    always open. The comparison is ``secrets.compare_digest``; the key is never
    logged or echoed.
-3. **Body cap.** ``analysis.max_upload_bytes`` bounds every request body, by
+4. **Body cap.** ``analysis.max_upload_bytes`` bounds every request body, by
    ``Content-Length`` up front and by counting the bytes as they arrive.
-4. **Dashboard headers.** Every ``/dashboard`` response, including the login
+5. **Dashboard headers.** Every ``/dashboard`` response, including the login
    redirect, an error page and a download, gets ``DASHBOARD_HEADERS``: the
    ADR 0006 CSP, ``nosniff``, ``same-origin`` referrers, ``DENY`` framing, ``no-store``.
-5. **Last resort.** An exception no handler took becomes a 500 problem document
+6. **Last resort.** An exception no handler took becomes a 500 problem document
    with the request ID; the traceback goes to the log only.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import secrets
 import uuid
@@ -60,6 +69,7 @@ __all__ = [
     "SESSION_COOKIE",
     "RequestContextMiddleware",
     "accept_request_id",
+    "client_is_local",
     "dashboard_session_token",
     "key_matches",
 ]
@@ -86,6 +96,38 @@ def accept_request_id(value: str | None) -> str:
     if value is not None and _VALID_REQUEST_ID.fullmatch(value):
         return value
     return uuid.uuid4().hex
+
+
+def client_is_local(client: object) -> bool:
+    """Whether an ASGI ``client`` value is this machine.
+
+    ``None`` is a Unix domain socket, which has no network peer. Otherwise the
+    first element must be an IP literal that is loopback, or an IPv4-mapped IPv6
+    address of a loopback one. Anything else, a host name or a malformed value
+    included, is not local: when the peer cannot be identified, refuse.
+    """
+    if client is None:
+        return True
+    if not isinstance(client, (tuple, list)) or not client:
+        return False
+    host = client[0]
+    if not isinstance(host, str):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if address.is_loopback:
+        return True
+    mapped = getattr(address, "ipv4_mapped", None)
+    return mapped is not None and mapped.is_loopback
+
+
+def _remote_allowed(settings: Any) -> bool:
+    """Remote clients only with both ``allow_remote_bind`` and a key; no settings, no access."""
+    if settings is None:
+        return False
+    return settings.server.allow_remote_bind is True and settings.server.api_key is not None
 
 
 def key_matches(presented: str, configured: str) -> bool:
@@ -190,9 +232,15 @@ class RequestContextMiddleware:
 
         with bind_context(correlation_id=request_id):
             settings = _settings(scope)
-            configured = _configured_key(settings)
-
-            refusal = _refusal(scope, path, configured)
+            if not client_is_local(scope.get("client")) and not _remote_allowed(settings):
+                await answer(
+                    403,
+                    "remote_access_refused",
+                    "This server accepts requests from this machine only. Remote access needs "
+                    "server.allow_remote_bind=true and server.api_key (ADR 0005).",
+                )
+                return
+            refusal = _refusal(scope, path, _configured_key(settings))
             if refusal == _LOGIN:
                 await send_with_id(_login_redirect(scope))
                 await send_with_id({"type": "http.response.body", "body": b""})

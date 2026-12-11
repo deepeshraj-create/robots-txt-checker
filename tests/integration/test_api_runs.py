@@ -17,10 +17,14 @@ from typing import Any
 import httpx
 import pytest
 
+from robots_intel.application.ports.jobs import JobState
+from robots_intel.application.use_cases.check_egress import CheckEgress
 from robots_intel.domain.status import RunState
 from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.composition import Container
 from tests.fixtures.server import FixtureServer
+from tests.integration.test_queued_run import _the_job
+from tests.unit.test_egress import DOWN, FakeInterfaces, FakeIp
 
 pytestmark = pytest.mark.anyio
 
@@ -179,13 +183,11 @@ async def test_bot_verdict_filter_needs_a_bot(
 async def test_unsupported_run_options_are_refused_not_ignored(
     api: httpx.AsyncClient, fixture_server: FixtureServer
 ) -> None:
-    for options in (
-        {"discover_hosts": True},
-        {"include_history": True},
-        {"include_www_variant": True},
-        {"include_http_variant": True},
-        {"adapters": ["http", "camoufox"]},
-    ):
+    refused: tuple[dict[str, object], ...] = (
+        {"adapters": []},
+        {"adapters": ["http", "http"]},
+    )
+    for options in refused:
         response = await api.post("/api/v1/runs", json={"urls": [fixture_server.origin], "options": options})
         body = assert_problem(response, 422, "option_not_supported_on_queued_run")
         assert next(iter(options)) in str(body["detail"])
@@ -345,3 +347,56 @@ async def test_an_oversized_body_is_refused_before_any_route(
     limit = local_container.settings.analysis.max_upload_bytes
     response = await upload(api, "big.txt", b"a" * (limit + 10))
     assert_problem(response, 413, "payload_too_large")
+
+
+# --------------------------------------------------------------------------- #
+# Egress region (ADR 0030), with fake interfaces and a fake IP provider
+# --------------------------------------------------------------------------- #
+
+
+def require_us(container: Container, interfaces: FakeInterfaces, ip: FakeIp) -> None:
+    container._egress = CheckEgress(
+        interfaces=interfaces,
+        ip_intelligence=ip,
+        clock=container.clock,
+        required_country="US",
+        require_tunnel=True,
+        egress_ip="198.51.100.7",
+        cache_seconds=0,
+    )
+
+
+async def test_an_unverified_egress_refuses_the_run_and_sends_nothing(
+    api: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
+) -> None:
+    require_us(local_container, FakeInterfaces(answer=DOWN), FakeIp())
+    response = await api.post("/api/v1/runs", json={"urls": [fixture_server.origin]})
+    body = assert_problem(response, 409, "egress_not_verified")
+    assert "disconnected" in str(body["detail"])
+    assert (await api.get("/api/v1/runs")).json()["items"] == []
+    assert requested(fixture_server) == ()
+
+
+async def test_a_dropped_tunnel_mid_run_defers_the_origin_and_sends_nothing(
+    api: httpx.AsyncClient, local_container: Container, fixture_server: FixtureServer
+) -> None:
+    interfaces = FakeInterfaces()
+    require_us(local_container, interfaces, FakeIp())
+    started = await start_run(api, fixture_server.origin)
+    async with local_container.unit_of_work() as uow:
+        run = await uow.runs.get(started["run_id"])
+    assert run is not None
+    recorded = json.loads(run.options)["egress"]
+    assert recorded["status"] == "verified"
+    assert recorded["required_country"] == "US"
+    assert "198.51.100.7" not in run.options, "the run records the verdict, not the address"
+
+    interfaces.answer = DOWN  # the VPN disconnects before the worker reaches the origin
+    await drain(local_container)
+    assert requested(fixture_server) == ()
+    async with local_container.unit_of_work() as uow:
+        assert (await uow.runs.get(started["run_id"])).state is not RunState.COMPLETED  # type: ignore[union-attr]
+    job = await _the_job(local_container, started["run_id"])
+    assert job.state is JobState.PENDING
+    assert job.attempts == 0
+    assert "egress disconnected" in (job.last_error or "")

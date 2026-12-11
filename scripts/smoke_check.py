@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
         database=DatabaseSettings(url=args.database_url) if args.database_url else DatabaseSettings(),
     )
 
-    with TestClient(create_app(settings=settings)) as client:
+    with TestClient(create_app(settings=settings), client=("127.0.0.1", 50000)) as client:
         health = client.get("/healthz")
         ready = client.get("/readyz")
         metrics = client.get("/metrics")

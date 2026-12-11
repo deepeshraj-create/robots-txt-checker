@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Retrieval diagnostics{% endblock %}
+{% block main %}
+{% set s = summary %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Insights</p>
+    <h1>Retrieval diagnostics</h1>
+    <p>What happened when the platform asked for each robots.txt. A challenge or refusal stops retrieval for that origin; it is recorded, never bypassed.</p>
+  </div>
+</div>
+<section class="cards" aria-label="Retrieval figures">
+  <div class="card kpi tone-accent"><h2>Attempts stored</h2><p class="big">{{ s.attempts_total }}</p><p class="kpi-sub">across {{ s.origins_finished }} retrieved origin(s)</p></div>
+  <div class="card kpi tone-ok"><h2>Answered</h2><p class="big">{{ s.retrieval_ok + s.robots_missing }}</p><p class="kpi-sub">{{ s.retrieval_ok }} file · {{ s.robots_missing }} no file</p></div>
+  <div class="card kpi tone-bad"><h2>Failed</h2><p class="big">{{ s.retrieval_failed }}</p><p class="kpi-sub">no usable answer</p></div>
+  <div class="card kpi tone-violet"><h2>Challenges</h2><p class="big">{{ s.challenges_total }}</p><p class="kpi-sub">{{ s.challenges_cloudflare }} indicated Cloudflare</p></div>
+</section>
+<div class="grid-3">
+  {% for title, rows, kind, param in [("Retrieval status", breakdown.retrieval, "rs", "retrieval_status"), ("Protection provider (indicated)", breakdown.provider, "prov", "provider"), ("HTTP status", breakdown.http_status, "http", "")] %}
+  <section class="panel-card">
+    <h2>{{ title }}</h2>
+    {% set total = [rows|sum(attribute=1), 1]|max %}
+    {% if rows %}
+    <ul class="meter-list">{% for name, count in rows %}<li>
+      {% if param %}<a href="/dashboard/results?{{ param }}={{ name|urlencode }}"><span class="chip {{ kind }}-{{ name }}">{{ name }}</span></a>
+      {% else %}<span class="http http-{{ name[:1] }}">{{ name }}</span>{% endif %}
+      <svg class="bar" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true"><rect class="track" width="100" height="8" rx="4"/><rect class="fill" width="{{ 100 * count / total }}" height="8" rx="4"/></svg><span class="count">{{ count }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="hint">Nothing stored yet.</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+<section class="panel-card">
+  <h2>Adapters</h2>
+  {% if breakdown.adapters %}
+  <table class="data" id="adapter-stats">
+    <thead><tr><th scope="col">Adapter</th><th scope="col" class="num">Attempts</th><th scope="col" class="num">Mean time</th></tr></thead>
+    <tbody>{% for name, n, ms in breakdown.adapters %}<tr><td><code>{{ name }}</code></td><td class="num">{{ n }}</td><td class="num">{{ "%.0f"|format(ms) }} ms</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<p class="hint">No attempt stored yet.</p>{% endif %}
+</section>
+<section class="panel-card">
+  <header><h2>Recent failures</h2><a class="small" href="/dashboard/results">Results</a></header>
+  {% if failures %}
+  <div class="table-wrap">
+  <table class="data" id="failures">
+    <thead><tr><th scope="col">Origin</th><th scope="col">Status</th><th scope="col" class="num">HTTP</th><th scope="col">Adapter</th><th scope="col">Error</th><th scope="col">When</th></tr></thead>
+    <tbody>
+    {% for a in failures %}
+    <tr>
+      <td><a class="host" href="/dashboard/origins/{{ a.origin_id }}">{{ a.host }}</a><span class="sub"><code>{{ a.robots_url }}</code></span></td>
+      <td><span class="chip rs-{{ a.status }}">{{ a.status }}</span></td>
+      <td class="num">{{ a.http_status if a.http_status is not none else "—" }}</td>
+      <td>{{ a.adapter }}<span class="sub">{{ "%.0f"|format(a.total_ms) }} ms</span></td>
+      <td>{% if a.error_class %}<code>{{ a.error_class }}</code>{% endif %}{% if a.error_detail %}<span class="sub">{{ a.error_detail }}</span>{% endif %}{% if not a.error_class and not a.error_detail %}<span class="muted">—</span>{% endif %}</td>
+      <td>{{ a.finished_at.strftime("%Y-%m-%d %H:%M") }} UTC</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<div class="empty"><strong>No failed retrieval</strong>Every stored attempt got an answer.</div>{% endif %}
+</section>
+<section class="panel-card">
+  <h2>Latest attempts</h2>
+  {% if recent %}
+  <ul class="activity">
+    {% for a in recent %}
+    <li><span class="chip rs-{{ a.status }}">{{ a.status }}</span><span><a class="host" href="/dashboard/origins/{{ a.origin_id }}">{{ a.host }}</a><span class="sub">{{ a.adapter }} · {% if a.http_status is not none %}HTTP {{ a.http_status }} · {% endif %}{{ "%.0f"|format(a.total_ms) }} ms</span></span><span class="small">{{ a.finished_at.strftime("%d %b %H:%M") }}</span></li>
+    {% endfor %}
+  </ul>
+  {% else %}<div class="empty"><strong>Nothing yet</strong>Attempts appear here as runs progress.</div>{% endif %}
+</section>
+{% endblock %}

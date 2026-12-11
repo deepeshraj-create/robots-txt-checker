@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+{% set r = settings.retrieval %}{% set d = settings.discovery %}{% set h = settings.history %}{% set g = settings.diagnostics %}{% set a = settings.analysis %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">System</p>
+    <h1>Settings</h1>
+    <p>The effective configuration of this server, read-only. Change it with <code>ROBOTS_INTEL__</code> environment variables or <code>.env</code>, then restart. No secret value is shown.</p>
+  </div>
+</div>
+<div class="grid-halves">
+  <section class="panel-card">
+    <h2>Server and storage</h2>
+    <dl class="facts" id="settings-server">
+      <dt>Environment</dt><dd>{{ settings.environment }}</dd>
+      <dt>Bind</dt><dd><code>{{ settings.server.host }}:{{ settings.server.port }}</code>{% if settings.server.allow_remote_bind %} · remote bind allowed{% endif %}</dd>
+      <dt>API key</dt><dd>{{ "set (hidden)" if api_key_set else "not set: authentication is off" }}</dd>
+      <dt>Job worker</dt><dd>{{ "runs in this process" if settings.server.run_worker else "off in this process" }}</dd>
+      <dt>Database</dt><dd><code id="database-url">{{ database_url }}</code></dd>
+      <dt>Export folder</dt><dd><code>{{ a.export_dir }}</code></dd>
+      <dt>Logging</dt><dd>{{ settings.observability.log_level }} · {{ settings.observability.log_format }} · metrics {{ "on" if settings.observability.metrics_enabled else "off" }}</dd>
+    </dl>
+  </section>
+  <section class="panel-card">
+    <h2>Retrieval</h2>
+    <dl class="facts" id="settings-retrieval">
+      <dt>User-Agent</dt><dd><code>{{ r.user_agent }}</code></dd>
+      <dt>Adapter ladder</dt><dd><code>{{ configured|join(" → ") }}</code></dd>
+      <dt>Timeout</dt><dd>{{ r.timeout_seconds }} s</dd>
+      <dt>Body cap</dt><dd>{{ "{:,}".format(r.max_bytes) }} bytes</dd>
+      <dt>Redirects</dt><dd>at most {{ r.max_redirects }}, each SSRF-checked</dd>
+      <dt>Politeness</dt><dd>{{ r.requests_per_second_per_host }} request/s per host</dd>
+      <dt>Concurrency</dt><dd>{{ r.global_concurrency }} overall · {{ r.browser_concurrency }} browsers</dd>
+      <dt>Private addresses</dt><dd>{{ "allowed (local testing only)" if r.allow_private_addresses else "refused" }}</dd>
+    </dl>
+  </section>
+  <section class="panel-card">
+    <h2>Analysis</h2>
+    <dl class="facts" id="settings-analysis">
+      <dt>Parser profile</dt><dd>{{ a.parser_profile }}</dd>
+      <dt>Bot catalogue</dt><dd>{{ catalogue_size }} bots</dd>
+      <dt>Probe paths</dt><dd>{% for p in a.probe_paths %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</dd>
+      <dt>Input limits</dt><dd>{{ "{:,}".format(a.max_input_rows) }} rows · {{ "{:,}".format(a.max_upload_bytes) }} bytes</dd>
+    </dl>
+  </section>
+  <section class="panel-card">
+    <h2>Discovery, history and diagnostics</h2>
+    <dl class="facts" id="settings-optional">
+      <dt>Discovery</dt><dd>{{ "on" if d.enabled else "off" }}{% if d.enabled %} · threshold {{ d.analyse_threshold }}{% endif %}</dd>
+      <dt>Certificate transparency</dt><dd>{{ "on" if d.certificate_transparency else "off" }}</dd>
+      <dt>Passive DNS key</dt><dd>{{ "set (hidden)" if d.passive_dns_api_key else "not set" }}</dd>
+      <dt>History</dt><dd>{{ "on" if h.enabled else "off" }}{% if h.enabled %} · Wayback {{ "on" if h.wayback else "off" }} · Common Crawl {{ "on" if h.common_crawl else "off" }}{% endif %}</dd>
+      <dt>Diagnostics</dt><dd>{{ "on" if g.enabled else "off" }} · network probe {{ "on" if g.network_probe else "off" }}</dd>
+      <dt>IP intelligence</dt><dd>{{ g.ip_intel_provider }}{% if g.ip_intel_token %} · token set (hidden){% endif %}</dd>
+    </dl>
+  </section>
+</div>
+<p class="hint">Circumvention is not configurable: challenges and refusals always stop retrieval (<code>may_escalate</code>), whatever these settings say.</p>
+{% endblock %}

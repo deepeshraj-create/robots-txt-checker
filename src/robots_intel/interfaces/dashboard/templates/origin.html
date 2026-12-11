@@ -1,10 +1,22 @@
 {% extends "base.html" %}
 {% block title %}{{ page.origin.display_host }} · {{ tab_label }}{% endblock %}
 {% block main %}
-<p class="crumbs"><a href="/dashboard/runs/{{ page.run_id }}">Run {{ page.run_id }}</a> › origin</p>
-<h1>{{ page.origin.display_host }}</h1>
-<p><code>{{ page.origin.robots_url }}</code></p>
-<p class="headline">{{ page.analysis.headline }}</p>
+<p class="crumbs"><a href="/dashboard/results">Results</a> › <a href="/dashboard/runs/{{ page.run_id }}">Run {{ page.run_id }}</a> › origin</p>
+{% set o = page.origin %}{% set t = page.last_attempt %}
+<div class="origin-head">
+  <div>
+    <p class="eyebrow">Origin analysis</p>
+    <h1>{{ o.display_host }}</h1>
+    <p><code>{{ o.robots_url }}</code></p>
+    <p class="headline">{{ page.analysis.headline }}</p>
+  </div>
+  <div class="origin-facts">
+    <div class="fact"><span>Retrieval</span><strong><span class="chip rs-{{ o.retrieval_status.value if o.retrieval_status else 'pending' }}">{{ o.retrieval_status.value if o.retrieval_status else "pending" }}</span></strong></div>
+    <div class="fact"><span>HTTP</span><strong>{{ t.http_status if t and t.http_status is not none else "—" }}</strong></div>
+    <div class="fact"><span>Policy</span><strong><span class="policy policy-{{ page.analysis.policy_status.value }}">{{ page.analysis.policy_status.value }}</span></strong></div>
+    <div class="fact"><span>Provider (indicated)</span><strong>{% if o.provider %}<span class="chip prov-{{ o.provider.value }}">{{ o.provider.value }}</span>{% else %}none{% endif %}</strong></div>
+  </div>
+</div>
 {% set oob = false %}
 {% include "_tab_nav.html" %}
 {% include "_tab.html" %}

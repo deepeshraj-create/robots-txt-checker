@@ -129,7 +129,7 @@ def test_the_analysis_projection_migration_steps_down_and_up_again(db_file: Path
     evidence tables before it are untouched, and upgrading again restores them."""
     config = alembic_config(db_file)
     upgrade(config, "head")
-    downgrade(config, "-1")
+    downgrade(config, "a1887e87c5b6")
 
     engine = create_engine(f"sqlite:///{db_file.as_posix()}")
     try:
@@ -145,3 +145,23 @@ def test_the_analysis_projection_migration_steps_down_and_up_again(db_file: Path
         assert set(inspect(engine).get_table_names()) >= EXPECTED_TABLES
     finally:
         engine.dispose()
+
+
+def test_the_skipped_adapters_column_steps_down_and_up_again(db_file: Path) -> None:
+    """ADR 0029. One step down removes only ``origins.skipped_adapters``; every table stays."""
+    config = alembic_config(db_file)
+    upgrade(config, "head")
+
+    def origin_columns() -> set[str]:
+        engine = create_engine(f"sqlite:///{db_file.as_posix()}")
+        try:
+            return {c["name"] for c in inspect(engine).get_columns("origins")}
+        finally:
+            engine.dispose()
+
+    assert "skipped_adapters" in origin_columns()
+    downgrade(config, "-1")
+    assert "skipped_adapters" not in origin_columns()
+    assert "historical_status" in origin_columns()
+    upgrade(config, "head")
+    assert "skipped_adapters" in origin_columns()

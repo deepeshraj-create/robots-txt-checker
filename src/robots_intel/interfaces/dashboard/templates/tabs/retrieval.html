@@ -1,4 +1,20 @@
 {% set d = page.analysis.diagnosis %}
+{% set o = page.overview %}
+<h3>Retrieval overview</h3>
+<dl class="facts" id="retrieval-overview">
+  <dt>Retrieval</dt><dd>Automatic (no manual method selection)</dd>
+  <dt>Methods attempted</dt><dd>{{ o.attempted|join(" → ") if o.attempted else "none" }}</dd>
+  <dt>Successful method</dt><dd>{{ o.successful_adapter or "none" }}</dd>
+  <dt>Total duration</dt><dd>{{ "%.0f"|format(o.total_ms) }} ms</dd>
+  <dt>Final status</dt><dd><code>{{ o.final_status }}</code> · outcome <strong id="final-outcome">{{ o.guidance.outcome.value }}</strong>{% if not o.guidance.is_success %} (not a success){% endif %}</dd>
+</dl>
+<dl class="facts" id="outcome-guidance">
+  <dt>What happened</dt><dd>{{ o.guidance.happened }}</dd>
+  <dt>Kind</dt><dd>{% if o.guidance.is_success %}success{% elif o.guidance.restriction %}restriction set by the site{% else %}technical failure or absence{% endif %}</dd>
+  <dt>Fallback permitted by this outcome</dt><dd>{{ "yes" if o.guidance.fallback_eligible else "no" }}</dd>
+  <dt>Retry</dt><dd>{{ o.guidance.retry }}</dd>
+  <dt>Site owner action needed</dt><dd>{{ "yes" if o.guidance.owner_action else "no" }}</dd>
+</dl>
 <h3>Diagnosis</h3>
 {% if d %}
 <dl class="facts">
@@ -9,20 +25,29 @@
 </dl>
 <p>{{ d.explanation }}</p>
 {% if d.findings %}
+<div class="table-wrap">
 <table class="data">
   <thead><tr><th scope="col">Finding</th><th scope="col">Severity</th><th scope="col">Confidence</th><th scope="col">Evidence</th><th scope="col">Remediation</th></tr></thead>
   <tbody>{% for f in d.findings %}<tr><td>{{ f.summary }}<br><code class="small">{{ f.module }}.{{ f.code }}</code></td><td>{{ f.severity.value }}</td><td>{{ f.confidence }}</td><td><code>{{ f.evidence }}</code></td><td>{{ f.remediation or "" }}</td></tr>{% endfor %}</tbody>
 </table>
+</div>
 {% endif %}
 {% else %}<p>No diagnosis was stored for this origin.</p>{% endif %}
 <h3>Attempts</h3>
+<p class="hint">Only methods that sent a request are listed as attempts.{% if page.origin.skipped_adapters %} Not used for this origin:{% endif %}</p>
+{% if page.origin.skipped_adapters %}
+<ul id="skipped-methods">{% for s in page.origin.skipped_adapters %}<li><code>{{ s.adapter.value }}</code>: {{ s.reason }}</li>{% endfor %}</ul>
+{% endif %}
+<div class="table-wrap">
 <table class="data" id="attempts">
-  <thead><tr><th scope="col">#</th><th scope="col">Adapter</th><th scope="col">Status</th><th scope="col">HTTP</th><th scope="col">Time</th><th scope="col">Final URL</th><th scope="col">Redirects</th><th scope="col">Body</th></tr></thead>
+  <thead><tr><th scope="col">#</th><th scope="col">Adapter</th><th scope="col">Why invoked</th><th scope="col">Started</th><th scope="col">Status</th><th scope="col">HTTP</th><th scope="col">Time</th><th scope="col">Final URL</th><th scope="col">Redirects</th><th scope="col">Body</th></tr></thead>
   <tbody>
-  {% for t in page.attempts %}
+  {% for row in page.attempt_rows %}{% set t = row.attempt %}
   <tr>
     <td>{{ t.sequence }}</td>
     <td>{{ t.adapter.value }} {{ t.adapter_version }}</td>
+    <td class="small">{{ row.reason }}</td>
+    <td><time datetime="{{ t.started_at.isoformat() }}">{{ t.started_at.strftime("%H:%M:%S") }}</time></td>
     <td>{{ t.status.value }}{% if t.error_class %}<br><code class="small">{{ t.error_class }}</code>{% endif %}</td>
     <td>{{ t.http_status if t.http_status is not none else "" }}</td>
     <td>{{ "%.0f"|format(t.total_ms) }} ms</td>
@@ -33,3 +58,16 @@
   {% endfor %}
   </tbody>
 </table>
+</div>
+{% if page.responses %}
+<h3>Response details</h3>
+{% for r in page.responses %}
+<details class="expand"{% if loop.last %} open{% endif %}>
+  <summary>Attempt {{ r.sequence }}: {{ r.headers|length }} header(s){% if r.error_detail %} · error detail{% endif %}</summary>
+  {% if r.error_detail %}<p class="warning">{{ r.error_detail }}</p>{% endif %}
+  {% if r.headers %}<dl class="headers">{% for name, value in r.headers %}<dt>{{ name }}</dt><dd><code>{{ value }}</code></dd>{% endfor %}</dl>
+  {% else %}<p class="hint">No response header was stored (no HTTP answer).</p>{% endif %}
+</details>
+{% endfor %}
+<p class="hint">Cookie values are redacted before storage; only cookie names remain.</p>
+{% endif %}

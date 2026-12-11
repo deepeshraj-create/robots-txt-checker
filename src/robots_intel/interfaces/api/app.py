@@ -98,6 +98,13 @@ _log = get_logger(__name__)
 PROBLEM_RESPONSES: dict[int | str, dict[str, object]] = {
     400: {"model": Problem, "description": "The request or an input was rejected."},
     401: {"model": Problem, "description": "Missing or invalid API key."},
+    403: {
+        "model": Problem,
+        "description": (
+            "remote_access_refused: the client is not on this machine and remote access is not "
+            "configured (server.allow_remote_bind and server.api_key, ADR 0005)."
+        ),
+    },
     404: {"model": Problem, "description": "No such resource."},
     409: {"model": Problem, "description": "Conflicts with the resource's current state."},
     413: {"model": Problem, "description": "The request body or upload exceeds a limit."},
@@ -162,7 +169,7 @@ def _run_request(payload: CreateRunIn) -> RunRequest:
         ignore_cache=options.ignore_cache,
         parser_profile=ParserProfile(options.parser_profile),
         probe_paths=tuple(options.probe_paths),
-        adapters=tuple(options.adapters),
+        adapters=None if options.adapters is None else tuple(options.adapters),
         note=payload.note,
     )
 
@@ -584,7 +591,8 @@ async def list_adapters(
     and nothing is requested; a plain rung's health is reported as not run.
     """
     found = await _container(request).report_adapters()(check_health=check_health)
-    return [adapter_out(s) for s in found]
+    # Redacted: launch errors name absolute paths on this machine (ADR 0034).
+    return [adapter_out(s, redact_paths=True) for s in found]
 
 
 @system.get("/healthz", summary="Liveness", include_in_schema=True)

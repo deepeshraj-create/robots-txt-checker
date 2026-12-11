@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Review{% endblock %}
 {% block main %}
+<div class="page-head"><div><p class="eyebrow">New analysis · step 2 of 2</p>
 <h1>Review</h1>
+</div></div>
 <p>Source: <code>{{ source }}</code>. Nothing has been requested yet.</p>
+<p id="chosen-methods">Retrieval is automatic: {% for a in configured %}<code>{{ a }}</code>{% if not loop.last %} → {% endif %}{% else %}none{% endfor %}, with permitted fallbacks only. Paths tested against the rules (never requested): {% for p in options.probe_paths %}<code>{{ p }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.</p>
 {% if error %}<p class="problem" role="alert">{{ error }}</p>{% endif %}
 <section class="cards">
   <div class="card"><h2>Accepted origins</h2><p class="big">{{ plan.accepted_origins|length }}</p></div>
@@ -40,10 +43,10 @@
   {% for name in ["discover_hosts", "include_http_variant", "include_www_variant", "include_history"] %}
   {% if options[name] %}<input type="hidden" name="{{ name }}" value="on">{% endif %}
   {% endfor %}
-  {% for a in options.adapters %}<input type="hidden" name="adapters" value="{{ a }}">{% endfor %}
   <p>
     <button type="submit" id="start-run"{% if refused or not plan.accepted_origins %} disabled{% endif %}>Start run</button>
-    <a href="/dashboard/new">Change the input</a>
+    <button type="submit" class="secondary" formaction="/dashboard/new/edit" id="edit-input">Change the input</button>
+    <span class="hint">Returns every row, rejected ones included, to the form to correct or remove.</span>
   </p>
 </form>
 {% endblock %}

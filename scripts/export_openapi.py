@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(rendered, encoding="utf-8")
+    output.write_bytes(rendered.encode("utf-8"))  # LF on every platform (the repository is eol=lf)
     print(f"Wrote {output} ({len(rendered)} bytes).")
     return 0
 

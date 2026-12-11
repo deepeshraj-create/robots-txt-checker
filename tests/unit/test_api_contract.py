@@ -92,7 +92,7 @@ def test_unimplemented_routes_answer_501_not_500(document: dict[str, Any]) -> No
 
 
 def test_healthz_is_live_without_any_dependency() -> None:
-    with TestClient(create_app()) as client:
+    with TestClient(create_app(), client=("127.0.0.1", 50000)) as client:
         response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}

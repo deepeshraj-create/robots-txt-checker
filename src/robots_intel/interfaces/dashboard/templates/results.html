@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block main %}
+{% set f = filters %}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Analysed websites</p>
+    <h1>Results</h1>
+    <p>Every analysed origin across all runs, newest first. Click a domain for its summary panel; the panel links to the full 15-tab analysis.</p>
+  </div>
+  <a class="button secondary" href="/dashboard/new">+ New analysis</a>
+</div>
+
+<form method="get" action="/dashboard/results" class="filters" role="search">
+  <label class="grow">Search domain <input type="search" name="q" value="{{ f.q or '' }}" maxlength="200" placeholder="example.com"></label>
+  <label>Retrieval
+    <select name="retrieval_status"><option value="">any</option>{% for v in retrieval_values %}<option value="{{ v }}"{% if f.retrieval_status == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Policy
+    <select name="policy_status"><option value="">any</option>{% for v in policy_values %}<option value="{{ v }}"{% if f.policy_status == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Provider (indicated)
+    <select name="provider"><option value="">any</option>{% for v in provider_values %}<option value="{{ v }}"{% if f.provider == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  <label>Bot
+    <select name="bot"><option value="">—</option>{% for t in tokens %}<option value="{{ t }}"{% if f.bot == t %} selected{% endif %}>{{ t }}</option>{% endfor %}</select>
+  </label>
+  <label>Verdict
+    <select name="bot_verdict"><option value="">any</option>{% for v in verdict_values %}<option value="{{ v }}"{% if f.bot_verdict == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select>
+  </label>
+  {% if f.run %}<input type="hidden" name="run" value="{{ f.run }}">{% endif %}
+  <button type="submit">Apply</button>
+  <a class="button secondary" href="/dashboard/results">Clear</a>
+</form>
+{% if f.run %}<p class="notice">Showing run <a href="/dashboard/runs/{{ f.run }}"><code>{{ f.run }}</code></a> only. <a href="/dashboard/results">Show every run</a>.</p>{% endif %}
+{% for p in problems %}<p class="problem" role="alert">{{ p }}</p>{% endfor %}
+
+{% if listing.items %}
+<p class="hint"><strong>{{ listing.items|length }} of {{ listing.total }}</strong> shown{% if f.bot %}; the <em>{{ f.bot }}</em> column is that bot's verdict{% endif %}. A provider is only ever <em>indicated</em>, never confirmed.</p>
+<div class="table-wrap">
+<table class="data" id="results">
+  <thead><tr>
+    <th scope="col">Domain</th><th scope="col">Retrieval</th><th scope="col" class="num">HTTP</th><th scope="col">robots.txt</th>
+    <th scope="col">Policy</th><th scope="col">Provider</th><th scope="col">{{ f.bot ~ " verdict" if f.bot else "Bots blocked" }}</th><th scope="col">Retrieved</th>
+  </tr></thead>
+  <tbody>
+  {% for o in listing.items %}
+  <tr>
+    <td><a class="host" href="/dashboard/origins/{{ o.origin_id }}"{% if htmx and o.retrieval_status %} hx-get="/dashboard/origins/{{ o.origin_id }}/panel" hx-target="#drawer" hx-swap="outerHTML"{% endif %}>{{ o.host }}</a><span class="sub"><code>{{ o.robots_url }}</code></span><span class="sub">run <a href="/dashboard/runs/{{ o.run_id }}">{{ o.run_id[-8:] }}</a> · {{ o.source }}</span></td>
+    <td><span class="chip rs-{{ o.retrieval_status or 'pending' }}">{{ o.retrieval_status or "pending" }}</span></td>
+    <td class="num">{% if o.http_status is not none %}<span class="http http-{{ (o.http_status // 100)|string }}">{{ o.http_status }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td><span class="chip avail-{{ o.robots_available }}">{{ {"yes": "available", "no": "not present", "unknown": "unreadable", "pending": "pending"}[o.robots_available] }}</span></td>
+    <td><span class="policy policy-{{ o.policy_status or 'pending' }}">{{ o.policy_status or "pending" }}</span></td>
+    <td><span class="chip prov-{{ o.provider or 'none' }}">{{ o.provider or "—" }}</span></td>
+    <td>{% if f.bot %}{% if o.bot_verdict %}<span class="verdict verdict-{{ o.bot_verdict }}">{{ o.bot_verdict }}</span>{% else %}<span class="muted">not analysed</span>{% endif %}
+        {% elif o.policy_status == "full_disallow" %}<span class="verdict verdict-fully_blocked">all disallowed</span>
+        {% elif o.policy_status == "unknown" %}<span class="verdict verdict-unknown">unknown</span>
+        {% elif o.policy_status == "full_allow" %}<span class="verdict verdict-allowed">none (no file)</span>
+        {% elif o.fully_blocked or o.partially_blocked %}<span class="verdict verdict-fully_blocked">{{ o.fully_blocked }} fully</span> <span class="verdict verdict-partially_blocked">{{ o.partially_blocked }} partly</span>
+        {% elif o.policy_status %}<span class="verdict verdict-allowed">none blocked</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+    <td>{% if o.retrieved_at %}{{ o.retrieved_at.strftime("%Y-%m-%d %H:%M") }} UTC{% if o.total_ms is not none %}<span class="sub">{{ "%.0f"|format(o.total_ms) }} ms</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<div class="pager">
+  <span>{% if listing.previous_offset is not none %}<a href="/dashboard/results?{{ dict(query, offset=listing.previous_offset)|urlencode }}">← Newer</a>{% endif %}</span>
+  <span>{{ listing.offset + 1 }}–{{ listing.offset + listing.items|length }} of {{ listing.total }}</span>
+  <span>{% if listing.next_offset is not none %}<a href="/dashboard/results?{{ dict(query, offset=listing.next_offset)|urlencode }}">Older →</a>{% endif %}</span>
+</div>
+{% elif not problems %}
+<div class="empty"><strong>No origin matches.</strong>{% if query %}Try clearing the filters.{% else %}<a href="/dashboard/new">Start an analysis</a> to see results here.{% endif %}</div>
+{% endif %}
+{% endblock %}

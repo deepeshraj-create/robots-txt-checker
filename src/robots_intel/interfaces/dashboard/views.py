@@ -17,7 +17,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Final
 
-from robots_intel.domain.status import DirectiveClass, RunState
+from robots_intel.domain.diagnostics.outcome import OutcomeGuidance, explain_outcome
+from robots_intel.domain.status import ChallengeClass, DirectiveClass, RetrievalStatus, RunState, may_escalate
 from robots_intel.interfaces.api.schemas import (
     AnalysisOut,
     AttemptOut,
@@ -32,13 +33,33 @@ from robots_intel.interfaces.api.schemas import (
 
 __all__ = [
     "ACTIVE_STATES",
+    "RETRIEVAL_CAUSES",
     "TABS",
+    "AttemptRow",
     "DiscoveredOut",
     "OriginPage",
+    "ResponseDetail",
+    "RetrievalOverview",
     "RuleRow",
     "line_class",
     "tab_label",
 ]
+
+RETRIEVAL_CAUSES: Final[dict[str, str]] = {
+    RetrievalStatus.CLIENT_ERROR.value: "The server refused the robots.txt request (4xx).",
+    RetrievalStatus.RATE_LIMITED.value: "The server asked us to slow down (429); it was not retried around.",
+    RetrievalStatus.SERVER_ERROR.value: "The server failed (5xx); RFC 9309 treats all as disallowed.",
+    RetrievalStatus.TIMEOUT.value: "No answer arrived in time.",
+    RetrievalStatus.DNS_FAILURE.value: "The host name did not resolve.",
+    RetrievalStatus.TLS_FAILURE.value: "The TLS handshake failed.",
+    RetrievalStatus.CONNECTION_FAILURE.value: "No connection could be made.",
+    RetrievalStatus.BLOCKED_BY_POLICY.value: "This platform's own safety policy refused the request.",
+    RetrievalStatus.CHALLENGE_DETECTED.value: "A bot challenge came instead; it was not bypassed.",
+    RetrievalStatus.ACCESS_DENIED.value: "Access was denied (for example a bare 403); not retried around.",
+}
+"""Plain-language causes for the statuses the overview's "Needs you" panel groups by.
+
+Wording only: the status itself is always shown beside it, never replaced."""
 
 TABS: Final[tuple[tuple[str, str], ...]] = (
     ("overview", "Overview"),
@@ -110,6 +131,63 @@ class DiscoveredOut:
 
 
 @dataclass(frozen=True, slots=True)
+class ResponseDetail:
+    """What one attempt's response said, as stored: headers (cookie values already redacted
+    by the adapter) and the error text, for the Retrieval Diagnostics tab."""
+
+    sequence: int
+    headers: tuple[tuple[str, str], ...]
+    error_detail: str | None
+
+
+_CAPTCHA_CLASSES: Final = frozenset({ChallengeClass.INTERACTIVE_CAPTCHA, ChallengeClass.TURNSTILE})
+
+
+@dataclass(frozen=True, slots=True)
+class AttemptRow:
+    """One attempt, with why the ladder invoked it. Derived from the order, never stored."""
+
+    attempt: AttemptOut
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class RetrievalOverview:
+    """The retrieval at a glance: automatic, which method answered, how long, and what it means."""
+
+    automatic: bool
+    attempted: tuple[str, ...]
+    successful_adapter: str | None
+    total_ms: float
+    final_status: str
+    guidance: OutcomeGuidance
+
+
+def invocation_reasons(attempts: tuple[AttemptOut, ...]) -> tuple[AttemptRow, ...]:
+    """Why each method ran: the first is the first configured method; each later one ran only
+    because the one before it got no answer (``may_escalate``). Anything else would be a ladder
+    bug, and is said plainly rather than explained away."""
+    rows: list[AttemptRow] = []
+    for index, attempt in enumerate(attempts):
+        if index == 0:
+            reason = "First configured method."
+        else:
+            before = attempts[index - 1]
+            if may_escalate(before.status):
+                reason = (
+                    f"Fallback: {before.adapter.value} got no answer ({before.status.value}), "
+                    "which permits the next method."
+                )
+            else:
+                reason = (
+                    f"Unexpected: {before.adapter.value} ended with {before.status.value}, "
+                    "which permits no fallback."
+                )
+        rows.append(AttemptRow(attempt=attempt, reason=reason))
+    return tuple(rows)
+
+
+@dataclass(frozen=True, slots=True)
 class OriginPage:
     """Everything the 15 tabs print, selected from the API models."""
 
@@ -123,6 +201,31 @@ class OriginPage:
     diff: HistoryDiffOut | None = None
     diff_error: str | None = None
     catalogue_note: str = ""
+    responses: tuple[ResponseDetail, ...] = ()
+
+    @property
+    def last_attempt(self) -> AttemptOut | None:
+        return self.attempts[-1] if self.attempts else None
+
+    @property
+    def attempt_rows(self) -> tuple[AttemptRow, ...]:
+        return invocation_reasons(self.attempts)
+
+    @property
+    def overview(self) -> RetrievalOverview:
+        """The final outcome, explained. No attempt at all means no method could run."""
+        last = self.last_attempt
+        diagnosis = self.analysis.diagnosis
+        captcha = diagnosis is not None and diagnosis.challenge_class in _CAPTCHA_CLASSES
+        guidance = explain_outcome(last.status if last else None, captcha=captcha)
+        return RetrievalOverview(
+            automatic=True,
+            attempted=tuple(a.adapter.value for a in self.attempts),
+            successful_adapter=last.adapter.value if last is not None and guidance.is_success else None,
+            total_ms=sum(a.total_ms for a in self.attempts),
+            final_status=last.status.value if last else "adapter_unavailable",
+            guidance=guidance,
+        )
 
     # Selections ---------------------------------------------------------- #
 

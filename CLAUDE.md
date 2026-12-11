@@ -105,6 +105,40 @@ when a server says no; which "no" it escalates past is the whole difference.
 `AdapterLadder` (`application/use_cases/retrieve_robots.py`) is the only caller.
 See [ADR 0009](docs/adr/0009-adapter-ladder-and-browser-leash.md).
 
+Retrieval is **automatic**: the dashboard offers no method selection, and every run walks the
+configured ladder in its fixed order (`http → curl_cffi → playwright → camoufox`). The master
+prompt that asked for automatic orchestration also asked that a Cloudflare *challenge* escalate
+through the browsers; that was refused as circumvention and is **not** implemented — a challenge
+stops and is reported, as the rule above requires. The ADR 0029 per-run override survives only as
+a legacy programmatic/API capability. [ADR 0032](docs/adr/0032-automatic-retrieval-no-manual-selection.md).
+
+`cf-mitigated: challenge` makes an answer `CHALLENGE_DETECTED` at **any** status, so a
+challenged 404 is never read as "no robots.txt" (full allow) and a challenged 200 is never parsed.
+Both retrieval (`evidence.confirmed_challenge`) and the Master Agent read the header through the
+one rule `confirms_challenge`. Every client ignores ambient proxy variables (`trust_env=False`,
+curl `NOPROXY="*"`). `domain/diagnostics/outcome.py` explains each final status: restriction or
+technical, whether a fallback is permitted (exactly `may_escalate`), the retry terms, and whether
+the owner must act. Its texts are checked against the refused vocabulary. The honest UA does
+**not** make the bot Cloudflare-verified; that needs owner-approved infrastructure.
+[ADR 0033](docs/adr/0033-cloudflare-compatibility-own-defects-only.md).
+
+The browser rungs never download or delete a browser build. The camoufox package's own lookup
+(`pkgman.camoufox_path`) does both, so it is never called: use `multiversion.get_active_path`
+and always pass `executable_path`. Headless mode, the launch timeout, the wait after a failed
+launch and the opt-in diagnostics directory (screenshot + rendered summary, exclusive files,
+nothing requested) are `retrieval.browser_*` settings. None of them changes the pinned identity.
+[ADR 0034](docs/adr/0034-browser-rung-capabilities.md). The public API redacts local paths from adapter reasons; the
+dashboard (loopback, the operator's console) keeps them. `docs/FINAL_PROJECT_COMPLETION_REPORT.md`
+is the end-to-end summary, with what is complete, partial and blocked;
+`docs/reports/RELEASE_READINESS_2026-12-11.md` lists the release blockers and the proposed
+commit sequence. The dashboard E2E test writes each session's screenshots to a new
+`var/screenshots/e2e-<time>-<id>/` and never overwrites a capture (`tests/e2e/screenshots.py`).
+`docs/FINAL_VALIDATION_REPORT.md` is the latest validation evidence, with the §13/§14 ledger;
+`docs/RELEASE_DOCUMENT_INVENTORY.md` proposes which documents ship (issue 48, the owner's decision).
+Retrieval caps the *decoded* body, and an undecodable body is `INVALID_CONTENT`, never an
+escalation (issue 42). A dashboard upload is parsed in memory and never stored. A multipart body
+without its closing boundary is refused as an interrupted upload.
+
 Politeness: ≤ 1 request/second per host by default, `Retry-After` honoured, one
 rate limiter owned by the orchestrator (the legacy system had two — AUDIT R-13).
 
@@ -216,9 +250,13 @@ uv run python scripts/export_openapi.py --check   # committed OpenAPI is current
 uv run alembic upgrade head                # migrations
 uv run pytest -m nocrawl                   # includes the probe's zero-bytes proof
 uv run robots-intel adapters               # which rungs are usable here, and which will not launch
+# Camoufox fetched inside the MSIX desktop app launches only by its real path:
+# set ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_EXECUTABLE (ADR 0031); it changes where, never who.
+# Inside the desktop app the Camoufox launch error carries a hint naming that real path (ADR 0034).
 uv run robots-intel adapters --selftest    # plus the browser JavaScript self-test, on loopback only
+uv run robots-intel egress                 # egress-region check (ADR 0030): VPN interfaces, required country; reads only
 uv run robots-intel analyse <url> --adapter curl_cffi --adapter playwright
-uv run uvicorn robots_intel.interfaces.api.app:create_app --factory
+uv run robots-intel serve                  # API + dashboard on server.host:port (127.0.0.1:8000); no --host flag
 uv run python -m benchmarks smoke          # the fixture-only benchmark harness (Stage 10, ADR 0026)
 uv run python -m benchmarks nocrawl --report docs/reports/NO_CRAWL_VALIDATION.md   # §11.3 report (Stage 10 P2)
 uv run python -m benchmarks security --report docs/reports/SECURITY_SUMMARY.md     # §11.5 summary (P3; offline)

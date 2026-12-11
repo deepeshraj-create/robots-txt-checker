@@ -85,7 +85,7 @@ on Windows here, not on the `ubuntu-latest` image the job names. And
 run on cannot launch Camoufox at all (§2.3), so whether that job can go green
 anywhere is itself unproven.
 
-### 2.3 Camoufox is implemented and has never launched
+### 2.3 Camoufox launches only by its real path on this host (configured 2026-12-10)
 
 All four rungs exist as of Stage 5b, and three of them are proven against a
 real server: `pytest -m "nocrawl and browser"` runs the scope harness with a
@@ -130,13 +130,26 @@ still does not launch and every Camoufox test still skips** — that environment
 fixed. Camoufox has never been enabled against a real website, and `retrieval.enable_camoufox`
 stays off until a normal-configuration or CI launch is recorded.
 
-So the Camoufox rung's evidence is unit-level only. It is never reported as
-working: `availability()` says installed, `health()` prints the launch error
-verbatim, `robots-intel adapters` prints `WILL NOT LAUNCH` with that error,
-and all 27 `-m camoufox` tests skip with it. The CI job may skip and runs with
-`-rs`, so a run where Camoufox did nothing says so rather than showing a green
-tick that means nothing. This entry leaves the file when a real Camoufox
-launch is recorded in `docs/PROGRESS.md`.
+**Configured 2026-12-10 ([ADR 0031](adr/0031-camoufox-executable-path.md)).**
+`retrieval.camoufox_executable` names the binary's real path, and the engine passes it as
+`executable_path`; the identity options are unchanged. From an ordinary PowerShell with that
+setting:
+- `pytest -m camoufox tests/integration/test_camoufox_adapter.py tests/nocrawl/test_per_adapter_scope.py`
+  gave 29 passed, 0 skipped, 0 failed (346 s), including the whole no-crawl scope harness;
+- the review dashboard ran Camoufox alone, and first in a four-method order, against the
+  loopback fixtures: `/robots.txt` was the only path requested, a challenge stopped at
+  Camoufox, and a closed port fell through to the next method (`docs/PROGRESS.md`).
+
+What is still true:
+- **Inside the Claude desktop app**, the launch still fails with `spawn UNKNOWN`, and the
+  `camoufox` tests skip there with that reason printed.
+- **The build lives in the desktop app's package store.** Uninstalling or resetting the app
+  deletes it. The durable fix is `uv run camoufox fetch` from an ordinary terminal, which
+  downloads about 1.3 GB; that is the operator's decision. Playwright's Chromium is in the same
+  store: the review start script sets `PLAYWRIGHT_BROWSERS_PATH` to it.
+- **Camoufox has never been run against a real website.** With
+  `retrieval.browser_allowed_hosts` empty it serves loopback only, and a real host is skipped
+  with that reason (§2.39).
 
 ### 2.4 Playwright is proven on Chromium only
 
@@ -500,7 +513,23 @@ Clean-param, Content-Usage (AIPREF draft, read tolerantly), Request-rate and Vis
 parsed and reported; none changes a verdict, which RFC 9309 leaves to Allow/Disallow alone.
 Content-Usage follows a draft that may change; unknown keys are kept rather than refused.
 
-### 2.24 The queued run does not run discovery or history (Stage 9a)
+### 2.24 ~~The queued run does not run discovery or history~~ (Stage 9a) — resolved 2026-12-10 (ADR 0029)
+
+**Resolved:** a queued run now records its discovery and history options. Its input jobs run
+them and queue each additional origin as its own job, one hop only, with no history for it.
+Proof: `tests/integration/test_queued_run.py`
+(`test_a_queued_run_with_discovery_analyses_the_evidenced_host_one_hop_only`,
+`test_a_queued_run_collects_history_for_its_input_only`). What remains is listed after the
+original text below.
+
+- A history collection that crashes after the origin was stored is not retried. The retried
+  job finds the origin stored and completes, and the origin keeps
+  `historical_status=not_requested`.
+- `already` for an input's discovery is the input itself. An additional origin that is also a
+  later input is never queued twice (jobs are keyed by origin), but the input's discovery
+  record may list it as planned.
+
+Original text (Stage 9a/9b):
 
 A run executed through the job queue (ADR 0021 §3) analyses each input origin only. Discovery
 of additional origins and history collection stay on the synchronous path (`AnalyseRun`, the
@@ -586,8 +615,8 @@ naming each refused option; no run is created. These remain CLI-only until issue
   - The test fails, as it should, with the worker at `concurrency=1` or `3`.
   - Results: 20/20 stress runs under CPU load and coverage. The full suite: 3315 passed, 0 failed,
     2 skipped.
-- The dashboard was tested in Chromium only. Camoufox still does not launch from this host's
-  shells (`spawn UNKNOWN`, §2.3), so its 21 no-crawl tests skip.
+- The dashboard was tested in Chromium only. Camoufox launches only by its real path (§2.3), so
+  its no-crawl tests skip inside the desktop app and pass from an ordinary terminal.
 - `pip-audit` was not run for Gate 9: it queries an online vulnerability database. CI runs it.
 - The end-to-end run analyses one origin. Behaviour and timing with thousands of origins are
   Stage 10 (§2.8).
@@ -622,7 +651,8 @@ item, and none is claimed done anywhere:
 - **CI builds no wheel or Docker image** and runs no migration down-and-up check. There is no
   `Dockerfile`. CI has never run at all (§2.2). *Stage 10 P1: `package` (`uv build`) builds the
   wheel and sdist locally; there is still no Docker image and no CI build job.*
-- **No `docs/SETUP.md` and no `docs/COMMANDS.md`** (brief §13 items 6 and 18). Stage 11 (release).
+- ~~**No `docs/SETUP.md` and no `docs/COMMANDS.md`**~~ (brief §13 items 6 and 18). *Both written,
+  uncommitted: `docs/COMMANDS.md` 2026-12-10, `docs/SETUP.md` 2026-12-11. Linux steps are unverified.*
 - **`vulture` is a dev dependency but no gate runs it.** "No dead code" (brief §8) is unchecked.
 
 ### 2.30 The Stage 10 benchmark harness: what it can and cannot show (P1, 2026-12-07)
@@ -748,8 +778,12 @@ by name).
 - **One run per adapter, one host, Windows.** Latency on loopback says nothing about real
   networks. AUDIT R-10 stays in `NOT_YET` (changing the ledger test needs approval, O10).
   *(2026-12-08: R-10 left `NOT_YET` in `b296b77`, approved; issue 44 resolved.)*
-- **Finding: curl_cffi reports a small gzipped robots.txt as `oversize`** (issue 42, open, not
-  fixed).
+- ~~**Finding: curl_cffi reports a small gzipped robots.txt as `oversize`**~~ (issue 42).
+  **Resolved 2026-12-11, uncommitted:** both rungs now cap the *decoded* body and compare a
+  declared length only when nothing was content-encoded. An undecodable body is
+  `invalid_content` rather than `connection_failure`, so it no longer escalates.
+  `tests/integration/test_compressed_bodies.py` covers this on both rungs. The adapter
+  benchmark's `gzipped` scenario has **not** been re-run.
 
 ### 2.35 The §8 performance targets are NOT MET on this host (P6, 2026-12-07)
 
@@ -820,7 +854,229 @@ itself is still the user's decision.**
   evidence is `tests/benchmarks/test_task_parity.py` and a verified `tasks.ps1`.
 - **The final check results** are in `docs/PROGRESS.md` under "Stage 10 closure".
 
+### 2.37 The redesigned dashboard and its cross-run pages (2026-12-08, uncommitted)
+
+The dashboard was redesigned with new cross-run pages: Overview, Results with a slide-over panel,
+Bot policies, Retrieval diagnostics, Reports and Settings. Their figures come from a read-only
+query object ([ADR 0028](adr/0028-dashboard-read-model-and-cross-run-pages.md)). What they cannot
+show:
+
+- **Bot policies counts only origins whose robots.txt body was parsed.** This is intentional.
+  Per-bot rows are a projection that exists only when a file was read (ADR 0021 §1: "no rows"
+  means "nothing was read"). Origins that answered 404 (`full_allow`), a 5xx (`full_disallow`)
+  or a challenge (`unknown`) are therefore not counted on that page, and the page says so. Their
+  own verdicts are still shown on each origin's page and panel, recomputed from storage.
+- **A run's "failed" tally includes a 404.** This is intentional. The queued run's
+  `FinishRunWhenDone` (`application/use_cases/queued_run.py`) counts as completed only
+  `success` and `redirected_success`, and marks a run `completed` only when every origin's rules
+  were read. A run with a 404 is therefore `completed_with_failures`, although the origin's
+  policy (`full_allow`) is right. The dashboard keeps these semantics and explains the tally on
+  the run page. Whether a 404 should count as completed is open issue 45.
+- **Bots cannot be chosen per analysis.** Every catalogued bot (20) is evaluated for every origin.
+  The New analysis page says so.
+- **The summary queries are not benchmarked.** They are aggregate scans of `origins`,
+  `retrieval_attempts` and `origin_bot_policies`, run on every page view. The Overview makes
+  about twenty queries (readiness included), and the sidebar's status lights poll every 15
+  seconds per open page. They were checked only on the test database (fewer than 20 origins). Their cost on a large database is
+  NOT MEASURED. "Needs you" is bounded (one count per status, plus at most five named hosts per
+  status by a window function). The 14-day activity chart reads every attempt in its window.
+- **Not built, because the platform must not do them:**
+  - a home-page access check (login, CAPTCHA, "really open");
+  - fetching sitemap pages;
+  - a browser retry after a refusal, which `may_escalate` forbids;
+  - A/B/C/H letter grades and "scraping allowed", which would collapse the status axes.
+- **Not built, because no backend supports them:**
+  - users and admin pages, environment switches, spend, folder watching;
+  - a "try any other page" rule test (possible as a rule-matching-only route, but not approved);
+  - a light/dark toggle.
+- **The Results "Retrieved" time is the latest attempt's finish time.** Results lists origins
+  newest first. Neither the Results page nor the Bot policies page can be sorted.
+- **Visual checks were made in Chromium only**, by Playwright full-page screenshots at
+  1440 × 900 and 820 × 1000. A full-page capture shows the sticky sidebar only as tall as the
+  viewport; in a browser it stays fixed while the page scrolls. Firefox, WebKit and assistive
+  technologies were not tested.
+
+### 2.38 The loopback-only rule and the real socket (open issue 46, resolved 2026-12-10)
+
+Until 2026-12-10 the ADR 0005 rule was validated on the `server.host` setting only, while uvicorn's
+own `--host` chose the socket; `--host 0.0.0.0` with no key served the API to the network. It is
+now enforced on every request's peer address and by `robots-intel serve` (ADR 0005 addendum).
+What is still not covered:
+
+- **A reverse proxy on the same machine looks local.** The application sees only the TCP peer and
+  deliberately ignores forwarding headers. Configure the API key whenever a proxy fronts it.
+- **Uvicorn run by hand can still bind any address,** and keeps uvicorn's own proxy-header
+  handling on unless `--no-proxy-headers` is passed. Nothing in the application can stop a socket
+  it is never told about; it refuses every remote request on it (403, before the body is read).
+  But if such a hand-run server also trusts every proxy (`FORWARDED_ALLOW_IPS=*` or
+  `--forwarded-allow-ips '*'`), uvicorn rewrites the client from `X-Forwarded-For` before the
+  application sees it, and a remote caller claiming `127.0.0.1` is treated as local. Use
+  `robots-intel serve`, which turns proxy headers off.
+- **Not tested against a real non-loopback interface.** The remote cases are driven in process
+  with chosen peer addresses; the one real-socket test binds loopback only, by design.
+
 ---
+
+### 2.39 Per-run retrieval methods (ADR 0029, 2026-12-10, uncommitted)
+
+- **Proven** (`test_queued_run.py`, `test_dashboard.py`, `test_api_runs.py`):
+  - a run may choose its methods and their order;
+  - the method actually used is the one recorded;
+  - a challenge stops at the first chosen method;
+  - a method skipped for an origin is stored with its reason (`origins.skipped_adapters`)
+    and never shown as an attempt.
+- **Not implemented:**
+  - per-method timeouts: one `retrieval.timeout_seconds` applies to every method;
+  - retries per method: only the queue retries a crash, and a refusal is never retried.
+- **Not recorded:** an origin stored before migration `b7e3c1d9a2f4` has `skipped_adapters`
+  `NULL`, shown as none.
+- **Camoufox** launches from an ordinary terminal through `retrieval.camoufox_executable`
+  (§2.3, ADR 0031). Inside the desktop app it still fails with `spawn UNKNOWN`.
+- **When every chosen method is skipped for an origin**, nothing is sent and no retrieval
+  status is invented. The job fails once, not three times, and the run page lists the origin
+  under "Origins with no stored result" with each method's reason. Example: Camoufox alone for
+  a real host with no allow-list. Such an origin has no row in the results or exports; it
+  appears only in that list and in the run's failed count.
+
+### 2.40 The egress-region check (ADR 0030, 2026-12-10, uncommitted)
+
+- **Off by default.** It detects and reports only. Nothing connects, switches or configures a
+  VPN.
+- **The country check asks about the configured `diagnostics.egress_ip`, not the live path**
+  (ADR 0014 forbids discovering it). If the VPN reconnects through another country with the
+  tunnel adapter still up, the check still reports the configured address's country.
+- **Tunnel detection reads Windows `Get-NetAdapter` only.** Elsewhere a required tunnel is never
+  verified. It works from adapter names and descriptions (TAP, Wintun, WireGuard, OpenVPN, VPN).
+  An unusual VPN adapter name would not be recognised.
+- **Proven with fakes only** (`tests/unit/test_egress.py`, `tests/unit/test_cli_egress.py`,
+  `tests/integration/test_api_runs.py`). The real adapter list of this host was read once:
+  Turbo VPN's `TAP-Windows Adapter V9` was reported `down`. No VPN was connected for a test, and
+  no live run was made through one.
+
+### 2.41 What the 2026-12-10 live validation could not show (uncommitted)
+
+- **http/www variants were not shown live.** By design, the scheme variant applies only to an
+  input on the default port, and an IP address or `localhost` has no www counterpart. Every
+  loopback fixture has a port, so no fixture can produce a variant. Binding ports 80 or 443, or
+  editing the hosts file, would be network changes, and none was made. The queued path is
+  proven with a no-network fake (`test_variants_on_a_queued_run_become_their_own_origins_and_jobs`).
+- **Archived history was not run live.** It asks the Internet Archive and Common Crawl, which
+  are real websites. It is proven with the labelled fakes (`CannedHistory`, `FakeArchive`) only.
+- **US egress was not verified live.** The Turbo VPN tunnel was down, and no egress IP or
+  IP-intelligence key is configured. The check refused correctly (`disconnected`, exit 1). A
+  verified US result has only been produced with fakes (§2.40).
+- **A Playwright DNS lookup happens for a reserved name.** `https://shop.example`, chosen with
+  Playwright, ended `dns_failure`: the name was looked up, and nothing was sent.
+
+### 2.42 Automatic retrieval, and the challenge-escalation that was refused (ADR 0032, uncommitted)
+
+- **The dashboard is automatic; the API override is legacy.** Method selection left the UI
+  (ADR 0032). The application/API `adapters` override remains for programmatic use and for
+  reading historical runs, but nothing in the dashboard reaches it. A caller using the API can
+  still pin a subset/order.
+- **A detected Cloudflare challenge is NOT escalated to the browsers.** The master prompt's
+  PART 4A asked for exactly that; it was refused as challenge circumvention (PART 9, `CLAUDE.md`,
+  `tests/unit/test_escalation.py`). A challenge stops the origin and is reported. On a protected
+  real origin this platform will look *less* successful than a bypassing tool — correct, not a
+  regression. This is a permanent design position, not a limitation to be lifted.
+- **The live automatic matrix (2026-12-10) covered five classes, not all.** Proven live on
+  loopback fixtures: success, Cloudflare challenge (stops), 404, 500, and a four-rung no-answer
+  escalation on a closed port (real Playwright + Camoufox launches). **Not shown live:** a 429
+  (no rate-limit fixture was stood up; its handling is unit-tested), a successful browser
+  *fallback* that returns a file (the no-answer fixtures connection-fail at every rung by design,
+  and a challenge is never escalated, so no live run ends with a browser returning robots.txt),
+  discovery/variants/history on the automatic path (discovery was not toggled in the matrix; see
+  §2.41), and anything against a real website.
+
+### 2.43 Cloudflare compatibility (ADR 0033, 2026-12-11, uncommitted)
+
+- **Not a verified bot.** The honest User-Agent does not make this bot Cloudflare-verified.
+  Verification needs Web Bot Auth (a signing key and a hosted key directory on an owned domain) or
+  IP validation (a static published egress or reverse DNS), plus owner registration. None of it
+  exists or was built; it needs the owner's approval. The default UA's contact URL is
+  `example.invalid` and must be replaced before any real deployment.
+- **No proxy at all.** Ambient proxy variables are now ignored by every client. A deployment that
+  can reach the internet only through a proxy will fail to connect. That is deliberate.
+- **Body markers at 200/404 still do not confirm.** Without `cf-mitigated: challenge`, a 200 HTML
+  challenge is `invalid_content` (never a success) and a 404 themed page stays `not_found`.
+- **Not shown against real websites.** Every check above is on loopback fixtures. The invocation
+  reason is derived from the attempt order and is not stored.
+
+### 2.44 Browser-rung capabilities (ADR 0034, 2026-12-11, uncommitted)
+
+- **Camoufox still needs its real path inside the desktop app.** The hint now names the path,
+  but nothing sets it automatically: it is configuration, not something to guess at runtime.
+  Outside the app, with no `camoufox_executable`, Camoufox reports *not installed*. It no longer
+  downloads a build.
+- **Diagnostics are files, not evidence.** They are not referenced from the database (no schema
+  change), are joined by correlation id, and are never rotated or deleted by the platform.
+  Headed mode was not exercised by an automated test (there is no display in CI); only its
+  options are asserted.
+- **The launch-failure wait is per adapter instance**, so it resets on restart. A failure inside
+  `health()` does not start it; only a failed attempt does.
+- **JavaScript rendering is the target document only.** Every subresource is aborted, so the
+  rendered text is what the response itself produced. Nothing is rendered beyond robots.txt.
+
+### 2.45 Final completion pass (2026-12-11, uncommitted)
+
+- **The contact URL is still the placeholder `example.invalid`.** No approved, project-owned
+  contact URL exists anywhere in the repository or its documentation, so none was invented. It
+  is a deployment configuration item: set `ROBOTS_INTEL__RETRIEVAL__USER_AGENT`. `/readyz` and
+  the System page warn while the placeholder is in use.
+- **Not Cloudflare-verified.** Verification needs Web Bot Auth (an Ed25519 key and a hosted key
+  directory) or a published static egress, plus registration by an organisation account. All of
+  that is owner infrastructure; none of it was created or simulated. The System page says so.
+- **API path redaction is a pattern, not a proof.** `GET /api/v1/adapters` replaces Windows
+  drive, UNC and common POSIX absolute paths with `<local path>`. A path in an unusual form, such
+  as a relative path or an uncommon POSIX root, would pass through. The dashboard keeps the
+  paths on purpose: it is the operator's own loopback console.
+- **The review launch script finds browsers by file layout.** It picks the newest Camoufox build
+  with a `version.json`, under the first `Packages\Claude_*` store that holds one, then under
+  `%LOCALAPPDATA%`. A different layout means the rung reports itself unusable. It never guesses
+  further, and it never downloads.
+- **A browser-marker run regenerates `var/screenshots`.** `pytest -m "nocrawl and browser"`
+  includes the dashboard E2E test. That test rewrites the 12 PNGs `01`–`07` in place.
+  On 2026-12-11 that replaced the 2026-12-10 20:58 UTC generation, of which no copy exists.
+  The 05:27 UTC generation is kept in the review folder. **Fixed 2026-12-11** (preservation
+  task): each E2E session now writes its own `var/screenshots/e2e-<time>-<id>/` and refuses
+  to overwrite. *Verified 2026-12-11 (final completion):* one `pytest -m browser` run of the E2E
+  test, with all 254 existing PNGs hashed before and after. None changed, and the run wrote 12
+  new files to `var/screenshots/e2e-20261211T070447Z-27040-df1949/`. The helper has 15 unit
+  tests (`tests/unit/test_e2e_screenshots.py`).
+
+### 2.46 Final end-to-end completion (2026-12-11, uncommitted)
+
+- **Issue 42 fixed, but not re-benchmarked.** The fixture tests prove the decoded-size rule on
+  the http and curl_cffi rungs. The Playwright and Camoufox rungs read the browser's own decoded
+  body and were not changed. `docs/reports/ADAPTER_BENCHMARK.md` still shows the old `oversize`
+  rows and was not regenerated (that takes about 17 minutes).
+- **A cut-off multipart upload is refused by its missing closing boundary.** A client that sends
+  a complete-looking body with a forged closing boundary but truncated data inside a part cannot
+  be detected. The parsed rows are reviewed before anything starts, so the user sees them.
+- **The non-loopback socket test needs a LAN address.** `tests/integration/test_serve_socket.py`
+  checks every IPv4 address the host name resolves to. On a host with no non-loopback address,
+  that part checks nothing beyond loopback.
+- **Release artefacts were not built.** The final ZIP (brief §13 item 16) needs an approved commit,
+  a clean clone and the owner's decision on which documents ship (issue 48,
+  `docs/RELEASE_DOCUMENT_INVENTORY.md`). None of that was available, so no ZIP exists.
+
+### 2.47 Our crawler's User-Agent match (ADR 0035, 2026-12-11, uncommitted)
+
+- **Origins stored before migration `c4d2e8f1a6b3` show "not recorded"** in the User-Agent
+  match, Allow, Disallow and Sitemaps columns. Nothing is backfilled automatically.
+  `POST /api/v1/origins/{id}/reanalyse` records the summary from the stored bytes, without
+  refetching. The protected databases were not migrated or reanalysed.
+- **The match uses the identity the run recorded.** A run created under another User-Agent is
+  judged against that one, which is correct for evidence but can surprise someone who has since
+  changed `retrieval.user_agent`.
+- **Exports and the CLI report do not carry the summary yet.** Changing the versioned
+  `report.schema.json` is a separate decision. The API and the dashboard carry it.
+- **"N/A" covers several situations:** no usable file (404, refusal, challenge, failure,
+  unreadable content), an empty body, a file of only comments and blank lines, and a configured
+  User-Agent with no product token. The retrieval column and the explanation tell them apart.
+- **Profiles with fallbacks** (Google, Bing, Yandex) can match our token only through their
+  documented fallback lists, and none of those lists names our token. So, in practice, a
+  match is our own name, `*`, or nothing.
 
 ## 3. Known narrow behaviours worth knowing about
 

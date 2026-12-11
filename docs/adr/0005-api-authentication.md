@@ -69,3 +69,34 @@ holding the key.
 - Tests required before Stage 9 closes: a non-loopback bind without a key is refused; a placeholder
   key is refused; every `/api/v1` route returns 401 without the key when one is set; `/healthz` and
   `/readyz` stay open; the key never appears in logs.
+
+## Addendum 2026-12-10: enforcing the rule on the real socket (open issue 46)
+
+The decision above was implemented as a validator on the `server.host` *setting*. Nothing used that
+setting to bind: the server was started with uvicorn, whose own `--host` flag picks the socket and
+is never visible to the application. `uvicorn … --host 0.0.0.0` with no key therefore served the
+whole API to the network, unauthenticated, while the setting still read `127.0.0.1`.
+
+The rule is now enforced in two places:
+
+1. **On every request** (`interfaces/api/middleware.py`, `client_is_local`): a request whose ASGI
+   peer is not a loopback address gets 403 `remote_access_refused` on every path, `/healthz`
+   included, before the key check, the body cap or routing, unless `server.allow_remote_bind` is
+   true **and** an API key is configured. Loopback means an IPv4 or IPv6 loopback literal, or an
+   IPv4-mapped IPv6 loopback; no peer at all is a Unix socket and local. A host name or a malformed
+   value is not local. `X-Forwarded-For`, `Forwarded` and the like are never consulted. When remote
+   access is configured, behaviour is unchanged: the key is required as before.
+2. **At start-up** (`robots-intel serve`): it binds exactly `server.host`/`server.port` after
+   `Settings()` validated them, so a non-loopback host without both settings refuses to start
+   before any socket exists. It has no `--host` flag. `./tasks.ps1 run`/`serve` and `make run` use
+   it. It also passes `proxy_headers=False`: uvicorn's proxy-header middleware is on by default and
+   rewrites the ASGI client from `X-Forwarded-For` for any peer in `FORWARDED_ALLOW_IPS`. With that
+   variable set to `*`, a remote request claiming `X-Forwarded-For: 127.0.0.1` passed the guard
+   (found in review 2026-12-10; reproduced on a real loopback socket by
+   `tests/integration/test_serve_socket.py` before the fix).
+
+Residual: a reverse proxy on the same machine connects from loopback and looks local; anyone who
+puts one in front must configure the key. Starlette's `TestClient` reports its peer as the string
+`"testclient"`, which is refused; tests pass `client=("127.0.0.1", 50000)` rather than production
+code trusting that string. Tests: `tests/integration/test_remote_access_guard.py`,
+`tests/unit/test_cli_serve.py`, `tests/integration/test_serve_socket.py`.

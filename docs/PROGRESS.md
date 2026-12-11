@@ -4,6 +4,8 @@
 source of truth for where the rebuild stands.
 
 - **Project:** Robots.txt Intelligence Platform + Cloudflare Master Agent (rebuild)
+- **Path placeholders:** `<workspace>` is the development host's project folder; `<backup-root>` and
+  `<archive-root>` are the backup and archive folders outside it. These were redacted for release on 2026-12-11.
 - **New source tree:** `<workspace>\robots-intelligence-platform`
 - **Legacy tree (read-only reference, never edit):** `<workspace>\cloudflare-master-agent`
   and `<workspace>\robots_checker_web`
@@ -91,7 +93,7 @@ source of truth for where the rebuild stands.
 | 8 | Analysis engine | 8a–8d committed; Gate 8 passed; **accepted by the user 2026-12-08 with documented limitations**: Content-Signal `use` not parsed (issue 34 OPEN); bot catalogue unverified (issue 31 OPEN) |
 | 9 | Application (API, jobs, dashboard, reports) | ✅ **accepted 2026-12-07** with documented limitations — 9a `97e2e21`; 9b `e2ddcf3` (authenticated API); 9c `7b6b322` (exports); 9d `a0457e9` (dashboard); 9e `992ad5b`; Gate 9 ready with accepted limitations; after Gate 9: issue 40 test fix `3dc835a`, HTMX 2.0.11 `200de55`; closing review done 2026-12-07 and accepted by the user |
 | 10 | Validation (benchmarks, security, performance) | P0–P6 and P8 committed; Fix 1 `c70bee2`, Fix 2 `e4c57b9`; P7a–P7c "Not executed" (accepted); every gate criterion met on HEAD; **awaiting the user's formal acceptance** (see "Stage 10 closure") |
-| 11 | Release | In progress (started 2026-12-08): readiness audit done; issue 41 resolved in `776026e`; every other Stage 11 task not started |
+| 11 | Release | In progress: issues 41, 42, 46, 47 resolved (42/46/47 uncommitted); S11-2–S11-6 and S11-9 done; S11-7 (clean clone) and S11-8 (ZIP) blocked on commit approval and issue 48; see "Stage 11 — final end-to-end completion" and `docs/FINAL_VALIDATION_REPORT.md` |
 
 ---
 
@@ -565,6 +567,603 @@ never ran, fails the P5 tests); the referenced-id set unchanged (46 CF and 13 R 
 T2 NOT MET under the applied reading of A9 (both paths), both waiting on the user (T3).
 P7a–P7c NOT EXECUTED; Gates 6–8 formally unresolved; issues 6 and 41 OPEN; issues 42 and 43
 unchanged.
+
+---
+
+### Stage 11 — final end-to-end completion (2026-12-11, uncommitted)
+
+The task was autonomous and nothing was committed or staged. The full evidence is in
+`docs/FINAL_VALIDATION_REPORT.md`.
+
+- **Issue 42 resolved.** `evidence.is_content_encoded` and `evidence.undecodable` were added. The
+  http and curl_cffi `_read_capped` now cap the decoded body, and `Content-Length` truncation
+  applies only when the response is not content-encoded. A decode error is `invalid_content`
+  instead of `connection_failure` (curl error 61 is caught from `session.request` and from the
+  stream). Both adapters are now version 1.1.0. New tests: `tests/integration/test_compressed_bodies.py`.
+- **Issue 46: socket-level tests added** to `tests/integration/test_serve_socket.py`. The test
+  asserts no LAN address accepts, and that `HOST=0.0.0.0` without `allow_remote_bind` exits and
+  binds nothing.
+- **Issue 47 resolved** by redaction. **Issue 48:** the proposal is in
+  `docs/RELEASE_DOCUMENT_INVENTORY.md`; the owner decides.
+- **Screenshot isolation verified.** The new helper `tests/e2e/screenshots.py` has 15 unit tests,
+  and two hash-guarded browser runs left every pre-existing PNG unchanged.
+- **Upload workflow.** New tests: `tests/integration/test_dashboard_upload_workflow.py`, 27 tests.
+  They found one defect, now fixed: a multipart body without its closing boundary was reviewed
+  as if complete, and its temporary file leaked (a `ResourceWarning`). `routes.py`
+  `_cut_off_multipart` now refuses it with 400 "Upload incomplete".
+- **Stage 11.**
+  - S11-5 is done: `docs/screenshots/`, 12 real E2E captures with their SHA-256.
+  - S11-6 is done: LIMITATIONS §2.46 added, and §2.34, §2.29 and §2.45 corrected.
+  - `docs/SETUP.md` (brief §13 item 6) and the README were written.
+  - S11-9: the ledger is `docs/FINAL_VALIDATION_REPORT.md` §2.
+  - S11-7 and S11-8 are **blocked** on commit approval and issue 48.
+
+**Verified by:**
+
+| Command | Result |
+|---|---|
+| `uv run pytest --cov --cov-fail-under=85` | 3893 passed, 3 skipped; 94.56% |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | 97.95% |
+| `uv run pytest -m nocrawl` | 647 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox path not set); 0 pre-existing PNGs changed |
+| `uv run pytest -m camoufox -rs` (real build by its real path) | 30 passed, 0 skipped; 0 PNGs changed |
+| `uv run pytest tests/integration/test_sdist_contents.py tests/benchmarks -m "slow or not slow"` | 229 passed, 1 skipped |
+| ruff, ruff format, `mypy --strict src tests scripts migrations benchmarks`, lint-imports, OpenAPI `--check`, bandit, `uv lock --check --offline`, alembic on a scratch DB | all clean; 303 files typed; 4 contracts kept; head `b7e3c1d9a2f4` |
+| Live dashboard (restarted with `start_dashboard.ps1`, 127.0.0.1:8000 only) | 6 pages answered 200, and the LAN address refused. The upload run completed. The fixture received only `/robots.txt`. |
+
+---
+
+### Stage 11 — browser-rung capabilities, Camoufox first (ADR 0034, 2026-12-11, uncommitted)
+
+The task asked for nine capabilities. Already present, verified and unchanged:
+
+- Playwright integration;
+- JavaScript on the target document only;
+- response inspection;
+- per-attempt context cleanup.
+
+Added, test-first (`tests/integration/test_browser_capabilities.py`, 19 tests):
+
+- **No download, no delete.** The camoufox package's `camoufox_path()` downloads a build when
+  none is found, and can `rmtree` its cache. Availability and launch now use the read-only
+  `get_active_path()` and always pass `executable_path`.
+- **Launch reliability.** The `spawn UNKNOWN` hint names the MSIX real path it found
+  (`msix_real_path`). A failed launch is reported again for
+  `browser_launch_retry_seconds` (300) instead of relaunching for every origin.
+- **Lifecycle.** A failed launch stops its Playwright driver at once.
+- **Configuration.** `browser_headless` and `browser_launch_timeout_seconds` apply to both
+  engines. `timeout` is the one option added to the Camoufox allow-list.
+- **Diagnostics, opt-in.** `browser_diagnostics_dir` receives a viewport PNG and a JSON summary
+  per answered attempt. These are created exclusively, bounded to 5 s per step, never change a
+  status, and request nothing. Measured at about 6 KB per attempt (5.5 KB PNG + 0.5 KB JSON).
+
+**Verification (2026-12-11):**
+
+- capability tests: 13 passed (stubs) and 5 passed with real Chromium (`-m browser`);
+- **real Camoufox** from an ordinary PowerShell with `CAMOUFOX_EXECUTABLE` set: `-m camoufox`
+  on the new file plus `test_camoufox_adapter.py` gave **9 passed, 0 skipped** (153 s). That
+  includes diagnostics, the honest UA on the wire and a `/robots.txt`-only request log;
+- inside the desktop app the same test skips, and the reason carries the hint naming the real
+  path;
+- browser/adapter/config regression subset: 435 passed before the two expected updates (the
+  `.env.example` template and CF-29's location/bound option set), then 119 passed on those
+  files;
+- static: ruff, format (364 files), `mypy --strict` (293 files), lint-imports 4 kept, OpenAPI
+  unchanged, bandit exit 0;
+- **full suite: 3824 passed, 3 skipped, 98 deselected, 24 subtests, 94.51%, exit 0** (1208 s);
+  parser gate exit 0;
+- `-m nocrawl`: 647 passed, 2 skipped. `-m "nocrawl and browser"`: 23 passed, 21 skipped (the
+  Camoufox cases skip inside the app).
+
+**Integration review (2026-12-11).** The review dashboard was restarted on the ADR 0034 code: one
+listener, 127.0.0.1:8000. `start_dashboard.ps1` (review folder, backup `.bak-2026-12-11`) now also
+sets `BROWSER_DIAGNOSTICS_DIR`.
+
+- **Camoufox in the desktop app:** with `CAMOUFOX_EXECUTABLE` set to the real path,
+  `robots-intel adapters` from the app's own process reports "launches". Without it, the
+  launch fails with `spawn UNKNOWN` and the hint names that path.
+- **Browser modes:** Chromium and Camoufox, headless and visible, each gave success +
+  `challenge_detected`, `/robots.txt` only, honest UA, and diagnostics written
+  (`browser_modes_check.py`). Visible Chromium needs `PLAYWRIGHT_BROWSERS_PATH` set to the real
+  store inside the app, or it fails with `spawn UNKNOWN`.
+- **Live dashboard rerun (`live_cfcompat.py`):** all seven cases as before. The four-rung
+  timings were 2.0 s / 5 ms / 21.3 s / 39.0 s.
+- **Preservation:** archives, `var/bench`, both browser stores and all 240 earlier screenshots
+  are unchanged. The DB hashes are unchanged. HEAD is `3ebb710`, with 0 staged.
+
+**Final completion pass (2026-12-11, uncommitted).** After a machine restart, the starting
+state was intact:
+
+- HEAD `3ebb710`, with 112 entries and 0 staged;
+- the three protected hashes matched;
+- archives (407 files), `var/bench` (464 files) and both browser stores (2246 and 1216 files)
+  matched the earlier baseline;
+- no server or job was left running.
+
+The review found no regression in ADRs 0031–0034. Gaps that were closed:
+
+- **Public API leaked absolute paths.** `GET /api/v1/adapters` passed launch errors through
+  unchanged. Now `redact_local_paths` in `interfaces/api/presenters.py` removes the paths; the
+  dashboard keeps them.
+- **The System page did not show the browser settings or the diagnostics retention.** It now
+  has the *Browser configuration* panel.
+- **Identity and verification were unstated on the System page.** It now has the *Bot
+  identity* row.
+- **The launch script hard-coded one build path.** `start_dashboard.ps1` now locates the
+  existing builds itself and refuses a duplicate server. The backup is `.bak-2026-12-11b`.
+
+Other results:
+
+- **Tests:** `tests/integration/test_browser_operations.py` (8 tests).
+- **No-crawl guard:** the URL-in-source scan caught a literal URL scheme in a new docstring.
+  The docstring was reworded; the test was not changed.
+- **Contact URL:** none approved exists, so the placeholder stays (LIMITATIONS §2.45).
+- **Verification and final results** (recorded in `docs/FINAL_PROJECT_COMPLETION_REPORT.md`):
+  - `pytest --cov` gave 3832 passed, 3 skipped, 94.52%; parser 97.95%;
+  - `-m nocrawl` gave 647 passed, 2 skipped;
+  - `-m "nocrawl and browser"` gave 23 passed, 21 skipped;
+  - `-m camoufox` gave 30 passed, 0 skipped;
+  - ruff, format, mypy, contracts, OpenAPI and bandit are clean.
+- **Screenshot incident:** the browser-marker run regenerated `var/screenshots` 01–07
+  (LIMITATIONS §2.45).
+
+**Final Preservation and Release Readiness — 2026-12-11.** Nothing in `src/` changed.
+
+- **Backup:** `<backup-root>\robots-intelligence-platform_2026-12-11T063702Z`,
+  3089 files with a SHA-256 manifest. The re-hash gave 0 mismatched, 0 extra, 0 missing.
+- **E2E screenshots:** each session now writes its own directory and refuses to overwrite.
+- **New documents:**
+  - `docs/reports/RELEASE_READINESS_2026-12-11.md` (verdict: not ready for production; six
+    blockers; 11-step commit plan);
+  - `docs/reports/SCREENSHOT_PRESERVATION_2026-12-11.md`;
+  - `docs/VERIFIED_BOTS_REQUIREMENTS.md`;
+  - `docs/REAL_SITE_TESTING_PROCEDURE.md`.
+- **Verifying commands** (read-only):
+  - `ruff check .` all passed; `ruff format --check .` 371 formatted;
+  - `mypy --strict src tests scripts benchmarks` no issues (294);
+  - `lint-imports` 4 kept; `export_openapi.py --check` up to date;
+  - `pytest --collect-only -m browser tests/e2e/test_dashboard_browser.py` 2 collected.
+- **Not run:** any test suite, including browser E2E, as the task forbade.
+- **Details:** `docs/FINAL_PROJECT_COMPLETION_REPORT.md`, last section.
+
+### Stage 11 — Cloudflare compatibility: our own defects only (ADR 0033, 2026-12-11, uncommitted)
+
+Master task "Cloudflare Compatibility Improvements Using Existing Research". The existing research
+(`docs/reports/CLOUDFLARE_VALIDATION.md`, `ADAPTER_BENCHMARK.md`, ADRs 0003–0032) was mapped onto
+the code first; most requirements already existed. Four gaps fixed, each test-first:
+
+| Existing finding | Existing code | Gap | Fix |
+|---|---|---|---|
+| Defect catalogue `CHALLENGE_TREATED_AS_MISSING_ROBOTS` / `CHALLENGE_PARSED_AS_CONTENT` (`domain/diagnostics/defects.py`); CLOUDFLARE_VALIDATION shows challenge samples ending `invalid_content`/`access_denied`/`server_error` | `evidence.classify_outcome` checked a challenge only on 403/429/503 | 404 + `cf-mitigated: challenge` → `not_found` (full allow); 200 + header → `invalid_content` | header confirms at any status, via one shared `confirms_challenge`; body markers still only on 403/429/503 (`tests/unit/test_outcome_classification.py`) |
+| CLAUDE.md "no proxy"; ADR 0030 egress | httpx/libcurl default `trust_env` | `HTTP(S)_PROXY`/`ALL_PROXY` rerouted http + curl_cffi (reproduced) | `trust_env=False` on all httpx clients; `CURLOPT_NOPROXY="*"` + `trust_env=False` on curl_cffi (`tests/integration/test_no_ambient_proxy.py`) |
+| ADR 0003 honest UA, centralised and validated | `retrieval_failed` logged adapter only | identity and `cf-ray`/`cf-mitigated` not logged | builder carries the UA; `retrieval_failed` + new `retrieval_answered` log lines |
+| ADR 0014 Master Agent explains | root cause per origin | no per-outcome "restriction vs technical / fallback / retry / owner" | `domain/diagnostics/outcome.py` (12 classes + not_found + policy_refused), retrieval-tab overview, per-attempt "why invoked" + start time (`tests/unit/test_outcome_guidance.py`, two new tests in `test_dashboard_htmx.py`) |
+
+Verified Bots investigated from Cloudflare's own docs; it needs Web Bot Auth or IP validation
+(owned domain / static egress / signing key) and owner registration: not implemented, needs
+approval (ADR 0033). UA, escalation rule, ladder order, browser leash, rate limiting and
+Retry-After were reviewed and left unchanged.
+
+**Verification (2026-12-11):**
+
+- focused: outcome classification and challenge 77 passed; retrieval/diagnostics subset 819
+  passed; http + curl + proxy 73 passed; outcome guidance 44 passed; dashboard + htmx 28 passed;
+- static: ruff, format (362 files), `mypy --strict` (292 files), lint-imports 4 kept, OpenAPI up
+  to date, bandit exit 0;
+- **full suite:** `uv run pytest --cov --cov-fail-under=85` gave **3807 passed, 3 skipped, 92
+  deselected, 24 subtests, 94.68%, exit 0** (1244 s); parser gate exit 0;
+  `pytest -m nocrawl` gave 647 passed, 2 skipped.
+
+**Live (loopback, review dashboard with all four rungs on):**
+
+- ok → http success;
+- 403 challenge, **200 + `cf-mitigated`** and **404 + `cf-mitigated`** → each
+  `challenge_detected`, outcome `cloudflare_challenge` "(not a success)", one request, no
+  fallback;
+- 404 → not_found;
+- 500 → server_error;
+- closed port → four `connection_failure` attempts, each shown with its fallback reason.
+
+Only `/robots.txt` was requested. The script, results and screenshots are in
+`robots-dashboard-review-2026-12-10/`: `live_cfcompat.py`, `live_cfcompat_result.json` and
+`screenshots-cloudflare-compat-2026-12-11/`.
+
+### Stage 11 — automatic retrieval, no manual method selection (ADR 0032, 2026-12-10, uncommitted)
+
+Autonomous continuation on the user's 2026-12-10 "automatic four-adapter orchestration"
+instruction. Nothing is committed or staged; HEAD is still `3ebb710`.
+
+**What changed.** Retrieval-method selection left the dashboard. The New Analysis page's four
+checkboxes and "Order" field are replaced by a read-only **Automatic retrieval** panel that shows
+the sequence (`http → curl_cffi → playwright → camoufox`) and explains the fallback policy. The
+route no longer reads `adapters`/`adapter_order`; `_run_request` sets `adapters=None`, so
+`StartRun` uses `configured_adapters()` — the one authoritative ladder. A stale or tampered form
+that still submits those fields is ignored, not honoured (tested). The review and run pages show
+the automatic sequence, not a manually chosen list; the per-origin Retrieval tab already shows the
+real attempts, skipped methods and reasons, and per-attempt timing.
+
+**The one deviation, documented (ADR 0032).** The prompt's PART 4A asked that a detected
+Cloudflare **challenge** escalate through the browsers to fetch the file anyway. That was **not
+implemented**: it is challenge circumvention / WAF bypass, forbidden by the prompt's own PART 9,
+by `CLAUDE.md`, and by `tests/unit/test_escalation.py` (CF-31). A challenge stops the origin and
+is reported; only a no-answer status (`TIMEOUT`, `CONNECTION_FAILURE`, `TLS_FAILURE`) escalates.
+Confirmed with the owner.
+
+**Kept as legacy.** The application `RunRequest.adapters` and the API `adapters` field remain as a
+programmatic/legacy override (ADR 0029), not surfaced in the UI; historical runs with a recorded
+selection stay readable. No migration was needed — `origins.skipped_adapters` and the recorded
+`run.adapters` already exist.
+
+**Dashboard narrow-screen fix.** The Retrieval tab's diagnostics and attempts tables are now
+wrapped in `.table-wrap` so they scroll inside their box at ≤ 860 px instead of widening the page.
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/integration/test_dashboard.py tests/integration/test_dashboard_htmx.py` | 26 passed |
+| `uv run pytest tests/integration/test_queued_run.py tests/integration/test_api_runs.py tests/unit/test_run_control.py tests/unit/test_api_contract.py tests/unit/test_escalation.py` | 109 passed |
+| `uv run pytest -m nocrawl` | 643 passed, 2 skipped |
+| ruff check / format --check / mypy --strict / lint-imports / OpenAPI --check / bandit | clean / 358 formatted / 293 files / 4 kept / up to date / exit 0 |
+
+**Live automatic validation** (review dashboard on 127.0.0.1:8000, all four rungs enabled,
+loopback fixtures; `robots-dashboard-review-2026-12-10/live_automatic.py`, result JSON beside it):
+
+| Case (automatic, no selection) | Attempts | Fixture paths |
+|---|---|---|
+| ok robots.txt | `http:success` (stops) | `/robots.txt` |
+| Cloudflare challenge | `http:challenge_detected` (**stops, not bypassed**) | `/robots.txt` |
+| 404 not found | `http:not_found` (stops) | `/robots.txt` |
+| 500 server error | `http:server_error` (stops) | `/robots.txt` |
+| connection refused (closed port) | `http → curl_cffi → playwright → camoufox`, all `connection_failure` | n/a (no server) |
+
+The closed-port case launched real Playwright (21 s) and Camoufox (35 s); every attempt's Final
+URL is the `/robots.txt`, and the stored request carries our honest User-Agent
+(`RobotsIntelligenceBot/1.0 (+https://example.invalid/...)`) — no identity spoofing. Screenshots
+at 1440 and 390 px in `robots-dashboard-review-2026-12-10/screenshots-automatic-2026-12-10/`.
+
+The full-suite result is in the next subsection.
+
+---
+
+### Stage 11 — issue 46, per-run methods, queued discovery/history, egress check (2026-12-10, uncommitted)
+
+Autonomous continuation on the user's 2026-12-10 instruction. Nothing is committed or staged.
+HEAD is still `3ebb710`.
+
+**Issue 46 (approved Option A).** The work is in four places:
+- `RequestContextMiddleware` refuses a non-loopback TCP peer with 403 `remote_access_refused`
+  before reading the body, unless `server.allow_remote_bind` and `server.api_key` are both set;
+- `X-Forwarded-For` and `Forwarded` are never read;
+- `robots-intel serve` binds only the validated `server.host:port`, with
+  `proxy_headers=False` and `server_header=False`;
+- `tasks.ps1` `run`/`serve` and `make run` use it.
+
+The review found that uvicorn's own proxy-header middleware (on by default) rewrites the client
+from `X-Forwarded-For` for peers in `FORWARDED_ALLOW_IPS`. With `*`, a remote peer claiming
+`127.0.0.1` got 200. `tests/integration/test_serve_socket.py` reproduced it on a real loopback
+socket (403 before the fix: the spoofed header rewrote the client) and passes after it.
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit/test_cli_serve.py tests/integration/test_serve_socket.py tests/integration/test_remote_access_guard.py` | 49 passed |
+
+**Dashboard at 390 px.** One phone-only CSS rule: a bare `table.data` outside `.table-wrap`
+scrolls inside its own box at ≤ 860 px. `overflow_probe.py` (outside the repo, Playwright on a
+scratch database): all 14 pages measured 390 px wide with no overflowing element (before: the
+Overview, Reports, System and the Bots tab overflowed). Desktop layout unchanged.
+
+**Per-run retrieval methods (ADR 0029).**
+- `RunRequest.adapters` is optional and recorded with the run. `Container.ladder_for` builds
+  one ladder per selection, sharing one adapter per rung.
+- `origins.skipped_adapters` is new: migration `b7e3c1d9a2f4`, reversible.
+- The API shows `RunOut.adapters` and `OriginOut.skipped_adapters`.
+- The dashboard has an "Order" field. The review shows the chosen order, the run page names the
+  methods, and the Retrieval tab lists skipped methods with their reasons.
+- `may_escalate` is unchanged. A challenge stops at the first chosen method (tested).
+
+**Queued discovery, variants and history (ADR 0029, issue 38).** The four switches are
+accepted on the dashboard and the API and recorded with the run. The discovery fixture gives
+exactly two `/robots.txt` requests and no bait. History uses the labelled fake archives.
+
+**Egress-region check (ADR 0030; Turbo VPN).**
+- Turbo VPN 3.8.0.0 is installed, with no documented CLI. Nothing was launched.
+- `domain/egress.py` holds the verdict table. `infrastructure/network/interfaces.py` reads
+  Windows `Get-NetAdapter`. It excludes Teredo/ISATAP, found by running the command on this
+  host.
+- `CheckEgress` gates runs: a run is refused with 409 `egress_not_verified`, a job waits and
+  sends nothing, and the run records the verdict without the address.
+- `robots-intel egress` and the System page show the check. The guide is
+  `docs/REGIONAL_TESTING.md`.
+- Off by default. The ADR records one decision left to the product owner.
+
+**Dashboard review defects fixed.**
+- "Change the input" returns every reviewed row (rejected ones included) and every option to
+  the form.
+- An inline `data:` icon ends the favicon 404.
+- The txt export no longer prints "indicated; indicated".
+
+**Camoufox, root cause and fix (ADR 0031).** This replaces the earlier "still does not launch"
+note.
+- **Cause.** The build was fetched from inside the MSIX-packaged desktop app, so it lives in
+  that app's package store. Inside the app the launch fails with `spawn UNKNOWN`. From an
+  ordinary PowerShell, the default location holds no build at all (`CamoufoxNotInstalled`).
+- **The binary is fine.** Named by its real path, it launched (158.0.1-beta.41), fetched the
+  loopback `/robots.txt` as the only request, and closed.
+- **The fix.** `retrieval.camoufox_executable` is passed as `executable_path`. It is
+  validated: an absolute path to `camoufox.exe` or `camoufox`. The allow-list gains that one
+  option, and a test asserts that the path is the only difference from the default launch.
+- **Playwright** needs `PLAYWRIGHT_BROWSERS_PATH` set the same way. The review start script
+  sets both.
+
+**Defects found by the live dashboard runs, fixed tests-first.**
+- `https://<IP>` crashed the job. The probe passed `server_hostname=None` to a verifying TLS
+  context, and `ssl` raised `ValueError: check_hostname requires server_hostname`. The job
+  died three times and no origin was stored. Now the address is passed, and the origin is
+  stored as `tls_failure`.
+- A run whose every chosen method was skipped retried three times and stored nothing, with
+  the reasons lost (for example, Camoufox alone for a real host with no allow-list). Now the
+  job fails once, its record names each method and reason, and the run page lists it under
+  "Origins with no stored result" (`JobQueue.failed_for_run`). No retrieval status is invented
+  for it.
+- Stopping the server with Ctrl-C after a browser run ended in "Application shutdown failed".
+  The Playwright driver had already exited. `close_browser` now reports each failed step as a
+  warning, and the driver is still stopped. Verified live: "Application shutdown complete".
+- The System health State column now keeps "Master Agent (diagnosis)" and "not required" on
+  one line: `white-space: nowrap` on that table's first two columns only.
+
+**Live local-fixture validation** (dashboard on 127.0.0.1:8000, scratch `review.db`).
+Scripts and JSON results are in `robots-dashboard-review-2026-12-10/`.
+
+| Case (dashboard run, queued) | Result |
+|---|---|
+| http / curl_cffi / playwright / camoufox, each alone | each: fixture `success`, challenge `challenge_detected` and stopped |
+| http→curl_cffi, curl_cffi→playwright, playwright→camoufox | first method answered; nothing escalated past an answer |
+| all four, order camoufox→playwright→curl_cffi→http | run page, review and API show that order; camoufox answered |
+| closed port 59999, all four chosen | `connection_failure` on each method in order: fallback works |
+| closed port 59999, curl_cffi→http | both tried, in that order |
+| port 9 | `blocked_by_policy` before any request (port policy) |
+| `https://shop.example`, camoufox only | job failed once; reason listed on the run page; nothing sent |
+| discovery on, fixture `Host: localhost` | one additional origin, `source=discovery`, one hop |
+| probe paths `/`, `/private/x` (fixture: `*` disallows `/private/`) | csv export `bot_policies.csv`: ClaudeBot `partially_blocked` (`/` allowed, `/private/x` blocked), GPTBot `fully_blocked`, Googlebot `allowed`; the challenge origin `unknown`. Per-path results appear in exports only, not on the Bots tab or `/origins/{id}/bots` |
+| exports json, csv, xlsx, txt | all downloaded; txt says "a provider is never confirmed" |
+| upload csv/yaml with duplicates, empty and invalid rows; `.exe` | duplicates collapsed, rows rejected, `.exe` refused with 415 |
+| fixture logs (8081 and the demo fixtures) | only `GET /robots.txt` |
+| responsive: 14 pages × 1440/1280/768/390 | 56 views, all 200, no page overflow, no clipped control |
+
+| Command | Result |
+|---|---|
+| `pytest -m camoufox tests/integration/test_camoufox_adapter.py tests/nocrawl/test_per_adapter_scope.py` (ordinary PowerShell, `CAMOUFOX_EXECUTABLE` set) | **29 passed**, 0 skipped, 346 s |
+| `uv run robots-intel egress` | `not_checked`; TAP-Windows Adapter V9 down; exit 0 |
+| same with `ROBOTS_INTEL__EGRESS__REQUIRE_TUNNEL=true` | `disconnected`; exit 1 |
+| `uv run robots-intel adapters --selftest` (ordinary PowerShell, before the fix) | Playwright and Camoufox UNUSABLE: no browser at the real `%LOCALAPPDATA%` |
+
+| Command | Result |
+|---|---|
+| `uv run pytest tests/unit/test_run_control.py tests/integration/test_queued_run.py tests/integration/test_dashboard.py tests/integration/test_api_runs.py tests/unit/test_api_contract.py tests/integration/test_migrations.py` | all passed (89 in the last combined run) |
+| `uv run pytest tests/unit/test_egress.py tests/unit/test_cli_egress.py` | 16 + 3 passed |
+| `uv run pytest -m nocrawl` | **643 passed**, 2 skipped; `var/screenshots` unchanged |
+| `uv run robots-intel adapters` | http, curl_cffi usable; Playwright launches (Chromium 151); Camoufox WILL NOT LAUNCH (`spawn UNKNOWN`) |
+| `uv run robots-intel egress` (this host) | `not_checked`; `TAP-Windows Adapter V9: down` |
+| ruff check, ruff format --check, mypy --strict, lint-imports, OpenAPI --check, bandit | clean / clean / no issues / 4 kept / up to date / exit 0 |
+
+**Full suite**, run once at the end, after every change above:
+
+| Command | Result |
+|---|---|
+| `uv run pytest --cov --cov-fail-under=85` | **3731 passed**, 3 skipped, 92 deselected, 24 subtests; coverage **94.66%**; 631 s; exit 0 |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | exit 0 |
+| ruff check / ruff format --check / `mypy --strict src tests scripts benchmarks migrations` / lint-imports / OpenAPI `--check` / bandit | clean / 357 formatted / 293 files, no issues / 4 kept / up to date / exit 0 |
+
+Earlier the same day: 3648 passed after issue 46, and 3704 passed before the fixes above.
+
+**Full suite after the automatic-retrieval change (ADR 0032):**
+`uv run pytest --cov --cov-fail-under=85` → **3731 passed**, 3 skipped, 92 deselected, 24 subtests;
+coverage **94.65%**; 922 s; exit 0. Parser gate (`domain/robots` ≥ 95%) exit 0. ruff / format /
+`mypy --strict src tests scripts benchmarks migrations` / lint-imports / OpenAPI `--check` /
+bandit all clean. Protected hashes unchanged (`d405fbc2`, `351ebded`, `2b9ebe27`); HEAD `3ebb710`;
+nothing staged.
+
+---
+
+### Stage 11 — recovery baseline, S11-2 check and S11-4 API guide (2026-12-10, uncommitted)
+
+A new session recovered the project state and continued Stage 11 on the user's instruction. HEAD
+is unchanged (`3ebb710`); nothing is committed. The dashboard redesign below is still uncommitted
+and untouched.
+
+**Baseline on the working tree** (HEAD plus the uncommitted dashboard changes):
+
+| Command | Result |
+|---|---|
+| `uv run pytest --cov --cov-fail-under=85` | **3,593 passed, 0 failed, 3 skipped**, 92 deselected, 24 subtests passed; **94.43%**; 1,065 s |
+| `uv run coverage report --include="*/domain/robots/*" --fail-under=95` | **98%** |
+| Coverage of the dashboard redesign (first measurement) | `persistence/statistics.py` 95%, `dashboard/views.py` 100%, `dashboard/routes.py` 87%, `interfaces/composition.py` 94% |
+| `uv run ruff check .` / `ruff format --check .` | clean / 337 files formatted |
+| `uv run mypy --strict src tests scripts benchmarks migrations` | no issues, 281 files |
+| `uv run lint-imports` | 4 kept, 0 broken |
+| `uv run python scripts/export_openapi.py --check` | up to date |
+| `uv run bandit -q -c pyproject.toml -r src` | exit 0 |
+| `alembic upgrade head`, `downgrade base`, `upgrade head`, `check` (scratch SQLite) | 3 revisions to `65f9f365e9b2`; reversible; no new upgrade operations |
+| Protected files | `var/robots_intel.db` `d405fbc2…`, `var/dashboard_test.db` `351ebded…`, `docs/ISSUE_6_PROVIDER_RANGE_DESIGN.md` `2b9ebe27…`, checkpoint `9a11dbdb…`: unchanged |
+
+**S11-2 (`.env.example` completeness): already met, no change.** `tests/unit/test_env_template.py`
+checks both directions (every key is a settings field; every field is documented) and passed in
+the run above. An independent comparison found 65 fields and 65 documented keys, none missing or
+stale.
+
+**S11-4 (§13.5 API human guide): written, uncommitted.**
+- `docs/api/GUIDE.md` (new): what the API does and never does, starting the server,
+  authentication, conventions (request IDs, problem+json codes, paging, status fields), a typical
+  session, operations, and a table of every route.
+- `tests/unit/test_api_guide.py` (new, 5 tests): every operation in `openapi.json` is in the
+  guide's route table and the table names none that does not exist; every example server is
+  `127.0.0.1:8000`; no literal bearer value. **Mutation check:** dropping a route row, adding a
+  fake route, adding a literal key and adding a non-loopback server each made exactly one test
+  fail; the guide was restored byte for byte.
+- **Examples verified twice, nothing fetched** (scratch database, random key,
+  `server.run_worker=false`): 25 calls in process through `httpx.ASGITransport` (every route group
+  and error path: 401 missing/invalid, 415, 422 refused option, 422 `bot_required`, 400 cursor,
+  409 cancel twice, 404 with request ID, request-ID echo); then every `bash` block of the guide as
+  written with `curl`, the PowerShell run creation and an export download against `uvicorn` on
+  `127.0.0.1:8765`. All returned the documented statuses. The server was stopped afterwards.
+- Writing the guide found **open issue 46** (the loopback-only rule is not applied to the real
+  bind address). Proposal: `docs/ISSUE_46_REMOTE_BIND_PROPOSAL.md`. **Not implemented**, awaiting
+  the user's review.
+
+**S11-3 (§12 commands): `docs/COMMANDS.md` written, uncommitted.** Every task with its plain
+command and what was run on 2026-12-10: `tasks.ps1 help`, `uv sync --frozen --offline`,
+`pytest -m nocrawl` (627 passed, 2 skipped), `pytest -m "nocrawl and browser"` (23 passed,
+21 skipped: Camoufox "spawn UNKNOWN"), `robots-intel version` and `adapters`, `smoke_check.py`
+on a scratch database (healthz 200, readyz 503 "no alembic_version row" as expected before a
+migration, metrics 200), `uv build --offline` into the scratchpad (wheel and sdist built).
+Not run: `e2e` (it would overwrite the 2026-12-09 screenshots in `var/screenshots/`), `bench`,
+`audit`'s pip-audit (network), `clean`. Linux/macOS and the `Makefile` stay UNVERIFIED. The
+document warns that `./tasks.ps1 clean` deletes every `var/*.db*`, the working database
+included, without asking; `docs/WINDOWS.md` says only "local database files". `SETUP.md` was
+not written: `docs/WINDOWS.md` already is the setup guide.
+
+**Recovered and recorded:**
+- **F1–F15** (the user asked about them) are the 2026-12-04 validation findings on the **legacy
+  Node app** (cloudflare-master-agent v3/v4), in session transcripts `6bcbb8a5…` and `095a2991…`.
+  That session recorded all 15 as fixed (F4–F6 last, with regression tests; agent 359/359, crawler
+  91/91, e2e 11/11, scenarios 54/54). They concern the read-only legacy tree, not this codebase.
+  This session did not re-verify them.
+- The 2026-12-08 Stage 11 release audit had its own **F1–F3**: F1 and F3 were never written into
+  the project docs and are now open issues 47 and 48; F2 was already recorded.
+
+**Storage state found (outside the repository):** `<archive-root>\` was corrected
+(see its `ARCHIVE_MANIFEST.md`, "State correction"): the holding area and the C: scratchpad copy of
+`fix2\runs` no longer exist, so their archives are the only copies; all 11 archives re-hashed equal;
+`var\bench\fix2` is still not archived. The fixture scripts (`runbook`, `robots-fixture`) now live
+only in `<archive-root>\scratchpad_<session>\`.
+
+---
+
+### Dashboard redesign: dark layout and cross-run pages (2026-12-08, uncommitted, awaiting review)
+
+Built at the user's request and to a structure the user approved. The design takes its layout
+from the user's reference screenshots. It is **not a roadmap stage**: Stage 10 acceptance and
+Stage 11 are unchanged. **Nothing is committed.** The work is in the working tree only, waiting
+for the user's approval.
+
+**What was implemented:**
+- **A dark layout:**
+  - a sidebar grouped as Analyse, Insights and System;
+  - status lights for database, worker and runs in flight (an HTMX fragment polled every 15 s);
+  - a slide-over drawer slot.
+- **Overview:**
+  - a headline sentence built from real counts;
+  - eight figure cards;
+  - "Needs you": unreadable origins grouped by retrieval status, each with a plain-language
+    cause and up to five hosts;
+  - a 14-day activity chart (inline SVG), health and adapters;
+  - retrieval, policy and provider breakdowns that link to filtered Results;
+  - the latest runs and the recent activity.
+- **Runs:** the history list. Each run page has a header, a progress panel, four figure cards
+  for that run, "Open in Results", Exports, and a note on how the "failed" tally is counted.
+- **Results:**
+  - every origin across runs, newest first;
+  - search, plus filters for retrieval status, policy, provider, bot and bot verdict;
+  - an "N of M shown" count and a pager;
+  - an unknown filter value gives 422 with the reason, never a silent drop.
+- **The slide-over panel** (HTMX, `/dashboard/origins/{id}/panel`). It shows:
+  - a plain-language verdict;
+  - the retrieval facts;
+  - the response headers, with cookie values redacted;
+  - the diagnosis, with the provider only *indicated*;
+  - the Disallow and Allow rules as code chips;
+  - every bot, the warnings, the raw robots.txt and the provenance.
+  - Without JavaScript the link opens the full origin page.
+- **Origin page:** a new summary header. All 15 tabs are unchanged in content. The Retrieval tab
+  also shows each attempt's response headers and error detail.
+- **Bot policies:** a verdict bar for each catalogued bot. Each count links to the matching
+  Results.
+- **Retrieval diagnostics:** figure cards, breakdowns, adapter timings, recent failures.
+- **Reports:** every export with Download, and Create export for each run.
+- **Settings:** read-only. The database URL has its password masked. Keys and tokens are shown
+  only as set or not set.
+- **Restyled:** New analysis (with a "What happens" aside), Review, Exports, System health,
+  Error and Login.
+
+**New routes:**
+- pages: `/dashboard/results`, `/dashboard/bots`, `/dashboard/diagnostics`,
+  `/dashboard/reports`, `/dashboard/settings`;
+- HTMX fragments: `/dashboard/status`, `/dashboard/origins/{id}/panel`, `/dashboard/panel/close`;
+- `/dashboard/runs` now renders its own page; it was the overview before.
+
+All are `include_in_schema=False`, and the OpenAPI document is unchanged.
+
+**Files:**
+- **Backend, new:** `infrastructure/persistence/statistics.py`, `SqlStatistics`. It is
+  read-only: queries only, no writes, no requests ([ADR 0028](adr/0028-dashboard-read-model-and-cross-run-pages.md),
+  proposed).
+- **Backend, modified:**
+  - `interfaces/composition.py`: `Container.statistics()`;
+  - `interfaces/dashboard/routes.py`: the routes above, and the Overview and run-page context;
+  - `interfaces/dashboard/views.py`: `ResponseDetail`, `OriginPage.responses` and
+    `last_attempt`, `RETRIEVAL_CAUSES`.
+- **Templates, new:** `results`, `runs`, `bots`, `diagnostics`, `reports`, `settings`,
+  `_panel`, `_origin_summary`, `_status`.
+- **Templates, modified:** `base`, `overview`, `run`, `_progress`, `origin`, `tabs/retrieval`,
+  `new`, `review`, `exports`, `system`, `error`, `login`.
+- **Static:** `static/app.css`, rewritten as a dark theme. There are no inline styles or
+  scripts: the CSP is unchanged.
+- **Tests, new:** `tests/integration/test_dashboard_insights.py`, 8 tests.
+- **Docs:** ADR 0028 (new), this entry, open issue 45, `docs/LIMITATIONS.md` §2.37.
+- **Unchanged:**
+  - the analysis engine, the use cases, the API, the database schema and the migrations;
+  - every existing test file. The redesign keeps a `<header>` around the sidebar navigation, so
+    the existing browser test's selector still matches.
+  - `docs/ISSUE_6_PROVIDER_RANGE_DESIGN.md` and `var/robots_intel.db`.
+
+**Fixed during the build and the audit (2026-12-08), inside the dashboard only:**
+- "Needs you" now runs bounded queries (a `row_number()` window) instead of loading every failed
+  origin.
+- A dead `SqlStatistics.run_ids()` was removed.
+- Each "Needs you" status now carries a plain-language cause.
+- The run page now explains the "failed" tally.
+- The Results "bots blocked" column is now correct for `full_disallow` (5xx) and `unknown`
+  origins. It used to read "none blocked".
+
+**Verified by:**
+
+| Check | Result |
+|---|---|
+| `uv run pytest` (full) | **3593 passed, 0 failed, 3 skipped**, 92 deselected |
+| Dashboard tests: `test_dashboard.py`, `test_dashboard_pages.py`, `test_dashboard_htmx.py`, `test_dashboard_insights.py` | 77 passed |
+| `uv run pytest -m browser tests/e2e/test_dashboard_browser.py` (Chromium, with HTMX and without JavaScript) | 2 passed |
+| `uv run pytest -m nocrawl` | 627 passed, 2 skipped |
+| `uv run pytest -m "nocrawl and browser"` | 23 passed, 21 skipped (Camoufox: `spawn UNKNOWN`, issue 19) |
+| `ruff check`, `ruff format --check` | clean, 336 files |
+| `mypy --strict src tests scripts benchmarks migrations` | no issues, 281 files |
+| `lint-imports` | 4 contracts kept |
+| `scripts/export_openapi.py --check` | up to date |
+| `alembic heads` / `current` / `check` on `var/dashboard_test.db` | `65f9f365e9b2` (head); no new upgrade operations |
+| `bandit -c pyproject.toml -r src` | 0 issues |
+| Live run through the dashboard forms: four local fixtures (a robots.txt on 8081, then challenge, 404 and 500 from `tests/fixtures/server.py`) | success, challenge_detected, not_found, server_error. **Each fixture logged only `GET /robots.txt`** |
+| Every sidebar page, run, exports, status fragment, filters and `/readyz` on the running server | 200; bad filters 422; bad cursors 400; no 5xx |
+| All 15 tabs and their fragments, panel and close | 200; the close fragment carries the CSP |
+| All four exports of the new run (JSON, CSV ZIP, XLSX, TXT) | created (303) and downloaded (200) |
+| Playwright screenshots of every page (1440 × 900, plus Overview at 820 × 1000) | 19 files in `var/screenshots/dashboard/` (git-ignored); 24 responses, 0 × 5xx, 0 console errors |
+
+Coverage was not re-measured for this change: `pytest --cov` was not run.
+
+**Running configuration used for the checks:**
+- `uvicorn robots_intel.interfaces.api.app:create_app --factory` on `127.0.0.1:8000`;
+- `ROBOTS_INTEL__DATABASE__URL=sqlite+aiosqlite:///./var/dashboard_test.db`, the isolated test
+  database;
+- `ROBOTS_INTEL__RETRIEVAL__ALLOW_PRIVATE_ADDRESSES=true` for the loopback fixtures only;
+- no API key, so authentication is off;
+- the fixtures were `python -m http.server` on 127.0.0.1:8081 serving one robots.txt, and three
+  `FixtureServer`s on ephemeral loopback ports;
+- `var/robots_intel.db` was not opened.
+
+**Limitations:** see `docs/LIMITATIONS.md` §2.37.
+- Bot policies counts only parsed origins.
+- A 404 counts as "failed" in a run's tally (intentional; open issue 45).
+- Bots cannot be chosen per analysis.
+- The summary queries are not benchmarked.
+- Checks were made in Chromium only.
+- No live website was contacted.
 
 ---
 
@@ -2362,7 +2961,10 @@ and has no caller yet.
    with `faulthandler`; cause unknown. Not seen in any normal gate run. Recorded so it is not
    forgotten; if a normal run ever hangs, run with `-p faulthandler -o faulthandler_timeout=120`.
 
-38. **The queued path does not run discovery of additional origins or history** (ADR 0021,
+38. ~~**The queued path does not run discovery of additional origins or history**~~ **Resolved
+   2026-12-10 (ADR 0029, uncommitted):** the run records its discovery and history options;
+   input jobs run them and queue additional origins one hop only. Proof in the 2026-12-10
+   Stage 11 section. Original text: (ADR 0021,
    `docs/LIMITATIONS.md` §2.24). Stage 9b decides how a queued run asks for them.
    **Stage 9b decision (user, decision 1):** it cannot ask; such a run is refused with 422 naming
    each option. Still open: implementing them on the queued path.
@@ -2432,7 +3034,8 @@ and has no caller yet.
    `docs/LIMITATIONS.md` §2.30, not changed. It needs its own approval.
    **Stage 10 closure (2026-12-08): still OPEN, not fixed.** It is not a Stage 10 criterion. It is
    a Stage 11 release blocker (§13 item 16: "no … caches"), and the first proposed Stage 11 task.
-42. **curl_cffi reports a small gzipped robots.txt as `oversize`** (found in Stage 10 P5,
+42. ~~**curl_cffi reports a small gzipped robots.txt as `oversize`**~~ **RESOLVED 2026-12-11
+   (uncommitted)**; see "Stage 11 — final end-to-end completion". Original text: (found in Stage 10 P5,
    2026-12-07; open, **not fixed**: a production change needing approval). Evidence: the adapter
    benchmark's `gzipped` scenario, 20/20 measured fetches `oversize` with HTTP 200 and validity
    `valid_robots`, while HTTP and Playwright report `success`
@@ -2478,7 +3081,51 @@ and has no caller yet.
    `NOT_YET` still lists R-10. The default suite has failed since `6e39b46`. **Proposed fix:**
    remove the R-10 entry from `NOT_YET` (and the sentence about it in that file's docstring),
    a test-only change; then re-run the full suite.
-
+45. **A 404 counts as "failed" in a run's tally** (found 2026-12-08 in the dashboard audit; a
+   **design question, not a defect**; nothing changed). Evidence: a run of four local fixtures
+   (robots.txt, challenge, 404, 500) reports "1 completed, 3 failed" and ends
+   `completed_with_failures`. Cause: `application/use_cases/queued_run.py` `FinishRunWhenDone`
+   is deliberate. Its docstring says a run is `COMPLETED` "only when every input origin's rules
+   were read", and it sets the final counts from `_SUCCEEDED` (`success`, `redirected_success`).
+   A 404 has no rules to read, so it lands in `failed`. Its policy is still right
+   (`full_allow`). **Option, needs approval:** keep the state rule, but count `not_found` as
+   completed in `set_counts`, with a regression test first (one 404 origin gives
+   `completed_count == 1` and still `completed_with_failures`). Until a decision, the dashboard's
+   run page explains how the tally is counted (`docs/LIMITATIONS.md` §2.37).
+46. ~~**The loopback-only rule is not applied to the address the server actually binds**~~
+   **Resolved 2026-12-10 (Option A, approved by the user; uncommitted).** Requests from a
+   non-loopback TCP peer are refused with 403 unless `allow_remote_bind` and a key are set.
+   `robots-intel serve` binds only the validated setting, with uvicorn's proxy headers off.
+   Proof is in the 2026-12-10 Stage 11 section. Original text: (found
+   2026-12-10 while writing `docs/api/GUIDE.md`; open, **not fixed**: a security-boundary change
+   that needs the user's review first). `config.py` `ServerSettings._remote_bind_needs_a_key`
+   validates the `server.host` *setting*; nothing in `src/` reads it to bind, and the documented
+   start command is uvicorn, whose own `--host` flag decides the socket. The middleware enforces
+   the key only when one is configured and never looks at the client address. Evidence (in
+   process, no socket opened): with no key and default settings, a request from `192.168.1.77` to
+   a server bound to `0.0.0.0` answered **200** on `GET /api/v1/runs`. Uvicorn's default and the
+   `tasks.ps1`/`Makefile` commands bind `127.0.0.1`, so exposure needs an explicit non-loopback
+   `--host`. **Proposal, not implemented:** `docs/ISSUE_46_REMOTE_BIND_PROPOSAL.md` (a client-address
+   guard in `RequestContextMiddleware` that refuses remote requests unless `allow_remote_bind` and
+   a key are set, plus a `robots-intel serve` command that binds the validated setting; tests
+   written first). Recorded in `docs/LIMITATIONS.md` §2.38 and `docs/api/GUIDE.md` §2.
+47. ~~**A committed document carries the user's Windows profile path**~~ **RESOLVED 2026-12-11
+   (uncommitted)**: the 5 occurrences in `docs/REVIEW_GATES_6_7_8.md` were redacted to
+   `C:\Users\<user>\`, and no tracked file names the profile now (`docs/RELEASE_DOCUMENT_INVENTORY.md`).
+   Original text: (Stage 11 release-audit
+   finding F1, 2026-12-08, first recorded here 2026-12-10; open). `git grep` finds it 5 times in
+   `docs/REVIEW_GATES_6_7_8.md`, and nowhere else in tracked files. It would ship in the sdist and
+   the release ZIP. Not a secret, but personal. **Decision needed:** redact the path in that
+   document (it is a review record, and historical records are otherwise never rewritten), or ship
+   it as it is. No change made.
+48. **Which session documents ship in the release is undecided.** **2026-12-11: the inventory and
+   a proposed classification are in `docs/RELEASE_DOCUMENT_INVENTORY.md`; the decision is still the
+   owner's, so this stays OPEN.** Original text: (Stage 11 release-audit finding
+   F3, 2026-12-08, first recorded here 2026-12-10; open). `HANDOFF.md`, `CLAUDE.md`,
+   `docs/CONTINUATION_PROMPT.md`, `docs/SESSION_RESUME_CHECKPOINT.md` and the session checkpoint
+   would go into the sdist and the ZIP. **Decision needed** before S11-8 (the release ZIP). The
+   audit's F2 (untracked files leak into a *local* sdist, so release builds must come from a clean
+   clone) is already recorded under "Stage 11 — Issue 41", "What stays open".
 ---
 
 ## Notes for future sessions
@@ -2490,3 +3137,30 @@ and has no caller yet.
 - `backups/` is read-only by design. To make a new snapshot, re-run
   `scripts/backup_project.py`; it writes a new timestamped directory and ZIP rather than
   touching an existing one.
+
+## Final audit — our crawler's User-Agent match (ADR 0035), 2026-12-11, uncommitted
+
+- **Change.** Our configured User-Agent is matched against the file, and the result is stored
+  beside the retrieval status, never in place of it.
+  - Domain: `domain/robots/identity.py`.
+  - Storage: migration `c4d2e8f1a6b3` (11 nullable columns).
+  - API: `OriginOut.retrieval_outcome` and `.agent`; `AnalysisOut.own_agent`.
+  - Dashboard: Results and Run gain User-Agent match, Allow, Disallow, Sitemaps and Details;
+    the Overview tab gains an "Our crawler" section.
+- **Evidence:**
+  - `tests/unit/test_own_agent_identity.py`: 32 passed.
+  - `tests/integration/test_agent_match_status.py`: 9 passed. Eight loopback cases plus the
+    owner's Googlebot/Bingbot example; each server saw only `/robots.txt`.
+  - Full `pytest --cov`: 3941 passed, 3 skipped, coverage 94.48%; parser gate 98.08%.
+  - `-m nocrawl`: 651 passed, 2 skipped.
+  - Real `-m "camoufox or (nocrawl and browser)"`: 53 passed, 0 skipped; no pre-existing
+    screenshot changed.
+  - Static checks clean: ruff, format, `mypy --strict` (307 files), import contracts 4/4,
+    bandit; OpenAPI current; alembic up/down/up on a scratch DB.
+- **Live check.** On the restarted review dashboard (127.0.0.1), the example file served from
+  loopback shows: retrieved, 200, No match, Allow 0 / 0, Disallow 0 / 2, Sitemaps 1; the
+  explanation is shown; the server log shows only `/robots.txt`. `review.db` was migrated
+  after a byte-identical copy was saved as `review.db.pre-adr0035-2026-12-11`.
+- **Also fixed:** `scripts/export_openapi.py` now writes LF on Windows (it wrote CRLF).
+- **Open:** export and CLI report do not carry the summary; older origins show "not
+  recorded" until reanalysed (LIMITATIONS §2.47).

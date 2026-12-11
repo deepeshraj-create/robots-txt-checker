@@ -43,7 +43,7 @@ To see the application answer:
 
 ### The project path contains spaces
 
-`<workspace>` has a space in it. Unquoted paths break
+The project lives under a folder whose path has a space in it (for example `D:\Work Area\project`). Unquoted paths break
 silently, which is why:
 
 - no code shells out to copy or move files;
@@ -152,7 +152,7 @@ records honestly whether they were ever exercised here.
 | `migrate` | `alembic upgrade head` |
 | `revision "msg"` | autogenerate a migration |
 | `smoke` | build the app and call `/healthz`, `/readyz`, `/metrics` |
-| `serve` | uvicorn on 127.0.0.1:8000, reload on |
+| `serve` | `robots-intel serve --reload`: `server.host`:`server.port` (127.0.0.1:8000), reload on |
 | `audit` | `pip-audit` over the lockfile, then `bandit` over `src` |
 | `clean` | caches and local database files |
 

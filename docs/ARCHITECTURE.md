@@ -378,6 +378,13 @@ body bytes capped at **512 KiB** with a `truncated` flag, content type, declared
 charset, a timing breakdown (DNS, connect, TLS, TTFB, total), resolved IPs, TLS details (version,
 cipher, certificate subject/issuer/SAN/expiry), an error class, and a validation result.
 
+The cap applies to the **decoded** body. A declared `Content-Length` is compared with the bytes
+read only when the response carries no `Content-Encoding`, because the declared length then
+counts the encoded bytes. A body that cannot be decoded (bad gzip, a coding header on plain
+bytes) is `INVALID_CONTENT`, not `CONNECTION_FAILURE`, so it never escalates the ladder: the
+server did answer. `evidence.undecodable` holds the rule for the http and curl_cffi rungs
+(issue 42, 2026-12-11).
+
 Raw evidence is immutable and content-addressed. A browser adapter must route every request through
 interception and **abort** anything that is not the target robots.txt — favicons, sub-resources and
 preconnects included. The legacy Edge adapter already did this (`subresourceGuard: () => false` plus
@@ -449,6 +456,11 @@ concurrency defaults to 2. Every I/O has a timeout, and shutdown drains or relea
 | In-flight dedup | one fetch per origin, shared by concurrent callers |
 | User-Agent | honest and identifying, configurable but validated as non-browser-like ([ADR 0003](adr/0003-user-agent-and-adapter-profile-policy.md)) |
 | Cookies | never kept, never replayed |
+| Proxy | none: ambient `HTTP(S)_PROXY`/`ALL_PROXY` ignored by every client ([ADR 0033](adr/0033-cloudflare-compatibility-own-defects-only.md)) |
+| Challenge | `cf-mitigated: challenge` is `challenge_detected` at any status, and stops ([ADR 0033](adr/0033-cloudflare-compatibility-own-defects-only.md)) |
+| Browser builds | never downloaded or deleted; explicit `executable_path`; launch timeout and post-failure wait; opt-in diagnostics files, never rotated ([ADR 0034](adr/0034-browser-rung-capabilities.md)) |
+| Local paths | redacted from `GET /api/v1/adapters` reasons; shown only on the loopback dashboard |
+| Test evidence | dashboard E2E screenshots go to a new `var/screenshots/e2e-<time>-<id>/` per session, never over an earlier capture |
 
 SSRF: resolve DNS once, connect to the resolved IP (pinning), re-check at every redirect hop against
 private, loopback, link-local, CGNAT, multicast, reserved, IPv6 ULA and cloud-metadata ranges,
@@ -459,7 +471,9 @@ including IPv4-mapped IPv6 and decimal/octal literal forms.
 structlog JSON lines carrying `run_id`, `origin_id`, `attempt_id`, `correlation_id`. Prometheus-format
 `/metrics`: per adapter — attempts, successes, latency histogram, failure classes; per provider —
 detections. `/healthz` is liveness; `/readyz` checks the database, that migrations are at head, and
-that the job worker is alive.
+that the job worker is alive. Each attempt logs `retrieval_answered` or `retrieval_failed` with the
+adapter **and** the User-Agent; an answer adds its HTTP status, content type, `cf-ray` and
+`cf-mitigated` (ADR 0033).
 
 ## 12. Testing topology
 

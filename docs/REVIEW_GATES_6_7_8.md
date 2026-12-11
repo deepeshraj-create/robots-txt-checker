@@ -1,5 +1,8 @@
 # Review — Gates 6, 7 and 8, the Camoufox launch failure, open issues 28–33
 
+> Release note (2026-12-11, open issue 47): the Windows profile name in the paths below was
+> replaced with `<user>`. Nothing else in this review record was changed.
+
 - **Date:** 2026-12-06. **Reviewed tree:** commit `f5c0493` (Stage 8 complete), plus the one
   intentional uncommitted review-checkpoint note in `docs/PROGRESS.md`. **Final pre-Stage 9
   verification (§7–§11):** re-run on commit `11139ca` (the issue 35 fix), same day.

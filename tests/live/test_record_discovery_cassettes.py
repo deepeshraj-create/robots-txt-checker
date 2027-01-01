@@ -25,7 +25,6 @@ import httpx
 import pytest
 
 from robots_intel.application.ports.sources import DiscoveryResult
-from robots_intel.config import Settings
 from robots_intel.domain.origins.models import Origin
 from robots_intel.infrastructure.discovery.client import EvidenceClient
 from robots_intel.infrastructure.discovery.sources import (
@@ -33,6 +32,7 @@ from robots_intel.infrastructure.discovery.sources import (
     CommonCrawlIndexSource,
 )
 from robots_intel.infrastructure.system import SystemClock
+from tests.conftest import OPERATOR_SETTINGS
 from tests.fixtures.cassettes import CASSETTES, RecordingTransport
 
 pytestmark = pytest.mark.live
@@ -43,10 +43,16 @@ PAUSE_SECONDS = 20.0
 """Between attempts, and between requests to one service: polite, and enough for a gateway to recover."""
 
 
+def _user_agent() -> str:
+    """This machine's configured identity. ``Settings()`` is only the defaults inside a test."""
+    assert OPERATOR_SETTINGS is not None, "the project's settings could not be read"
+    return OPERATOR_SETTINGS.retrieval.user_agent
+
+
 def _client(recorder: RecordingTransport) -> EvidenceClient:
     return EvidenceClient(
         clock=SystemClock(),
-        user_agent=Settings().retrieval.user_agent,
+        user_agent=_user_agent(),
         timeout_seconds=90.0,
         transport=recorder,
     )

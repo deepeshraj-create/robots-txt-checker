@@ -30,12 +30,12 @@ import httpx
 import pytest
 
 from robots_intel.application.ports.sources import HistorySource, SnapshotResult
-from robots_intel.config import Settings
 from robots_intel.domain.origins.models import Origin
 from robots_intel.infrastructure.discovery.client import EvidenceClient
 from robots_intel.infrastructure.history.requests import check_archive_request
 from robots_intel.infrastructure.history.sources import CommonCrawlHistorySource, WaybackHistorySource
 from robots_intel.infrastructure.system import SystemClock
+from tests.conftest import OPERATOR_SETTINGS
 from tests.fixtures.cassettes import CASSETTES, RecordingTransport
 
 pytestmark = pytest.mark.live
@@ -45,10 +45,16 @@ PAUSE_SECONDS = 20.0
 LIMIT = 3
 
 
+def _user_agent() -> str:
+    """This machine's configured identity. ``Settings()`` is only the defaults inside a test."""
+    assert OPERATOR_SETTINGS is not None, "the project's settings could not be read"
+    return OPERATOR_SETTINGS.retrieval.user_agent
+
+
 def _client(recorder: RecordingTransport) -> EvidenceClient:
     return EvidenceClient(
         clock=SystemClock(),
-        user_agent=Settings().retrieval.user_agent,
+        user_agent=_user_agent(),
         timeout_seconds=120.0,
         transport=recorder,
         check=check_archive_request,

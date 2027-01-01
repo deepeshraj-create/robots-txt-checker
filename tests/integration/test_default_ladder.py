@@ -28,17 +28,18 @@ from robots_intel.application.use_cases.retrieve_robots import AdapterLadder, La
 from robots_intel.application.use_cases.run_control import RunRequest
 from robots_intel.config import DatabaseSettings, RetrievalSettings, Settings
 from robots_intel.domain.errors import SsrfBlockedError
-from robots_intel.domain.status import AdapterName, RetrievalStatus
+from robots_intel.domain.status import AdapterName, RetrievalStatus, may_escalate
 from robots_intel.infrastructure.network.policy import RobotsOnlyPolicy
 from robots_intel.infrastructure.network.ssrf import SsrfGuard
 from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.infrastructure.retrieval.browser import BrowserRetrievalAdapter
+from robots_intel.infrastructure.retrieval.camoufox import camoufox_availability
 from robots_intel.infrastructure.system import SystemClock
 from robots_intel.interfaces import composition
 from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.cli.main import EXIT_INCOMPLETE, main
 from robots_intel.interfaces.composition import Container, build_container
-from tests.conftest import EXTRA_RUNG_SWITCHES, configured_camoufox_executable
+from tests.conftest import configured_camoufox_executable
 from tests.fixtures.broken import HEALTHY, BrokenServer, Reply, head
 from tests.integration.rungs import TEST_UA, request_for
 from tests.integration.test_browser_error_isolation import (
@@ -61,15 +62,6 @@ HTTP, CURL, CHROMIUM, CAMOUFOX = (
 ALL_FOUR = (HTTP, CURL, CHROMIUM, CAMOUFOX)
 NO_ANSWER = Reply()
 SILENT = Reply(hold=True)
-
-
-@pytest.fixture(autouse=True)
-def nothing_configured(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """No switch in the environment and no ``.env``, whatever this machine has."""
-    for name in (*EXTRA_RUNG_SWITCHES, f"{PREFIX}RETRIEVAL__CAMOUFOX_PUBLIC_HOSTS"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv(f"{PREFIX}RETRIEVAL__BROWSER_ALLOWED_HOSTS", raising=False)
-    monkeypatch.chdir(tmp_path)
 
 
 class Unlaunchable(StubEngine):
@@ -479,7 +471,12 @@ async def test_the_dashboard_says_what_this_server_will_do(
 async def test_a_real_browser_gets_its_turn_when_the_earlier_methods_got_no_answer(
     tmp_path: Path, failures: int, winner: AdapterName
 ) -> None:
-    """Each earlier method is dropped without an answer; the next one is asked for the same file."""
+    """Each earlier method is dropped without an answer; the next one is asked for the same file.
+
+    Skipped when the browser is not installed, or when nobody has said where it is and the
+    package's own location will not start. A Camoufox this machine is configured to use, and that
+    is on disk, has to launch: passing that over would hide exactly what this test is for.
+    """
     executable = configured_camoufox_executable()
     settings = default_settings(tmp_path, timeout_seconds=5.0, camoufox_executable=executable)
     with BrokenServer((*[NO_ANSWER] * failures, HEALTHY)) as server:
@@ -489,8 +486,15 @@ async def test_a_real_browser_gets_its_turn_when_the_earlier_methods_got_no_answ
             )
     reasons = {skip.adapter: skip.reason for skip in outcome.skipped}
     if winner in reasons:
+        if winner is CAMOUFOX and executable and camoufox_availability(executable=executable).usable:
+            pytest.fail(f"the configured Camoufox did not launch: {reasons[winner]}")
         pytest.skip(f"{winner.value} will not launch on this host: {reasons[winner]}")
+    assert outcome.skipped == ()
     assert [a.adapter for a in outcome.attempts] == list(ALL_FOUR[: failures + 1])
+    assert all(may_escalate(a.status) for a in outcome.attempts[:-1])
+    assert outcome.chosen is outcome.attempts[-1]
+    assert outcome.chosen.adapter is winner
+    assert winner.value in outcome.chosen.profile, "the real browser's profile, not a stand-in's"
     assert outcome.status is RetrievalStatus.SUCCESS
     assert server.paths == ["/robots.txt"] * (failures + 1)
     assert set(server.user_agents) == {TEST_UA}

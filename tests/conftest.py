@@ -8,13 +8,17 @@ batch ``ALTER`` behaviour actually happens.
 
 from __future__ import annotations
 
+import io
+import os
+import sys
 import threading
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final
+from typing import Final, TextIO, cast
 
 import pytest
+import structlog
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from robots_intel.config import DatabaseSettings, RetrievalSettings, Settings
@@ -224,18 +228,77 @@ def fixture_server() -> Iterator[FixtureServer]:
         yield server
 
 
-def configured_camoufox_executable() -> str | None:
-    """``retrieval.camoufox_executable`` from the environment, for the launch tests.
+PROJECT_ROOT: Final = Path(__file__).resolve().parents[1]
+SETTINGS_PREFIX: Final = "ROBOTS_INTEL__"
 
-    The launch tests build their own settings, so they would never see the
-    operator's path; this reads it the way the application does (``Settings``,
-    the one reader of the environment). ``None`` when unset or unreadable, and
-    the launch then uses the camoufox package's default location.
-    """
+
+def operator_settings(env_file: Path) -> Settings | None:
+    """This machine's own settings: ``env_file`` plus the environment. ``None`` if unreadable."""
     try:
-        return Settings(environment="ci").retrieval.camoufox_executable
+        return Settings(_env_file=env_file, environment="ci")  # type: ignore[call-arg]
     except ValueError:
         return None
+
+
+OPERATOR_SETTINGS: Final = operator_settings(PROJECT_ROOT / ".env")
+"""Read once, here, before ``only_the_settings_a_test_sets`` hides them from every test.
+
+From the project folder, wherever pytest was started. Two kinds of test may ask for them, and both
+do it by this name: one that launches this machine's real browser, and the opt-in ``live`` ones.
+"""
+
+
+def configured_camoufox_executable() -> str | None:
+    """Where this machine's Camoufox is, for the launch tests. ``None``: the package's own location.
+
+    Passed on explicitly by each test, so no test depends on the folder it runs in.
+    """
+    return OPERATOR_SETTINGS.retrieval.camoufox_executable if OPERATOR_SETTINGS is not None else None
+
+
+@pytest.fixture(scope="session", autouse=True)
+def only_the_settings_a_test_sets() -> Iterator[None]:
+    """No test reads the project's ``.env`` or a ``ROBOTS_INTEL__`` variable it did not set itself.
+
+    Without this, ``Settings()`` means "the defaults" on one machine and "whatever the operator
+    configured" on the next. Session-wide so that module-scoped fixtures are covered too. A test
+    that wants a variable sets it with ``monkeypatch``, which takes it away again afterwards.
+    """
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(Settings.model_config, "env_file", None)
+        for name in [name for name in os.environ if name.upper().startswith(SETTINGS_PREFIX)]:
+            patch.delenv(name)
+        yield
+
+
+class _CurrentStderr(io.TextIOBase):
+    """Whatever ``sys.stderr`` is at the moment of writing."""
+
+    def write(self, text: str) -> int:
+        return sys.stderr.write(text)
+
+    def flush(self) -> None:
+        sys.stderr.flush()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def logs_go_to_the_running_test() -> Iterator[None]:
+    """A logger set up by one test never writes to that test's closed output stream.
+
+    Building the application configures structlog for the whole process, on the ``sys.stderr`` of
+    the moment, and module loggers keep it. Under pytest that stream belongs to one test and is
+    closed after it, so the next test to log failed with "I/O operation on closed file", and which
+    test that was depended on the order they ran in.
+    """
+    original = structlog.PrintLoggerFactory
+
+    def factory(file: TextIO | None = None) -> structlog.PrintLoggerFactory:
+        del file  # the stream of whichever test configured logging
+        return original(file=cast("TextIO", _CurrentStderr()))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(structlog, "PrintLoggerFactory", factory)
+        yield
 
 
 EXTRA_RUNG_SWITCHES: Final = tuple(

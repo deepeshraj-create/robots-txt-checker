@@ -43,7 +43,7 @@ from robots_intel.infrastructure.retrieval.camoufox import (
 )
 from robots_intel.infrastructure.retrieval.evidence import ExecutionBuilder
 from robots_intel.interfaces.composition import build_container
-from tests.conftest import FakeClock
+from tests.conftest import FakeClock, configured_camoufox_executable, operator_settings
 from tests.unit.test_escalation import FakeAdapter
 
 LOOPBACK = "http://127.0.0.1:50123"
@@ -377,11 +377,61 @@ def test_an_absolute_camoufox_binary_path_is_accepted(path: str) -> None:
     assert settings.retrieval.camoufox_executable == path
 
 
-def test_a_blank_camoufox_path_means_the_package_default() -> None:
-    assert (
-        Settings(retrieval=RetrievalSettings(camoufox_executable="  ")).retrieval.camoufox_executable is None
+@pytest.mark.parametrize("blank", ["", "   "])
+async def test_a_blank_camoufox_path_means_the_package_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, blank: str
+) -> None:
+    """Blank is the same as not set, all the way to the build that would be launched.
+
+    Blank by the variable an operator would use, over a ``.env`` that names another build, so the
+    answer cannot come from the machine the test runs on. Nothing is launched.
+    """
+    multiversion = pytest.importorskip("camoufox.multiversion", reason="the 'camoufox' extra is missing")
+    variable = "ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_EXECUTABLE"
+    installed = tmp_path / "package" / "camoufox.exe"
+    installed.parent.mkdir()
+    installed.write_bytes(b"MZ")
+    monkeypatch.setattr(multiversion, "get_active_path", lambda: installed.parent)
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"{variable}={(tmp_path / 'other' / 'camoufox.exe').as_posix()}\n", encoding="utf-8")
+    monkeypatch.setenv(variable, blank)
+
+    settings = Settings(_env_file=env_file)  # type: ignore[call-arg]
+    assert settings.retrieval.camoufox_executable is None
+
+    _, camoufox = build_container(settings).browser_adapters()
+    availability = await camoufox.availability()
+    assert availability.browser_path == str(installed)
+    assert Settings(retrieval=RetrievalSettings(camoufox_executable=blank)).retrieval == RetrievalSettings()
+
+
+def test_a_project_env_file_does_not_reach_a_test(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """``tests/conftest.py`` ``only_the_settings_a_test_sets``, from a folder whose ``.env`` is wrong
+    in every way: a path that would launch something else, and a key that would refuse to load."""
+    (tmp_path / ".env").write_text(
+        "ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_EXECUTABLE=/elsewhere/camoufox\nROBOTS_INTEL__NO_SUCH_KEY=1\n",
+        encoding="utf-8",
     )
-    assert Settings().retrieval.camoufox_executable is None
+    monkeypatch.chdir(tmp_path)
+    assert Settings() == Settings(_env_file=None)  # type: ignore[call-arg]
+    assert Settings().retrieval == RetrievalSettings()
+
+
+def test_the_launch_tests_get_this_machines_camoufox_from_any_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The path is the operator's, read from a named file and never from the working directory."""
+    named = tmp_path / "project.env"
+    named.write_text(
+        "ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_EXECUTABLE=/opt/camoufox/camoufox\n", encoding="utf-8"
+    )
+    before = configured_camoufox_executable()
+    monkeypatch.chdir(tmp_path)
+    found = operator_settings(named)
+    assert found is not None
+    assert found.retrieval.camoufox_executable == "/opt/camoufox/camoufox"
+    assert configured_camoufox_executable() == before
+    assert operator_settings(tmp_path / "absent.env") == Settings(environment="ci")
 
 
 @pytest.mark.parametrize(

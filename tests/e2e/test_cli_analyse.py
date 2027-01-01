@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from robots_intel.config import DatabaseSettings
+from robots_intel.config import DatabaseSettings, Settings
 from robots_intel.infrastructure.persistence.engine import create_engine
 from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.interfaces.cli.main import (
@@ -28,11 +28,12 @@ from robots_intel.interfaces.cli.main import (
     build_parser,
     main,
 )
+from tests.conftest import EXTRA_RUNG_SWITCHES
 from tests.fixtures.server import FixtureServer
 
 
 @pytest.fixture(autouse=True)
-def cli_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def cli_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, http_only_environment: None) -> None:
     """Configure the CLI the way an operator would: through the environment.
 
     ``config.py`` is the only module that reads it, so this is the honest way
@@ -283,14 +284,20 @@ def test_version_prints_the_version_and_the_user_agent(
 # --------------------------------------------------------------------------- #
 
 
-def test_only_the_http_rung_is_enabled_by_default(
-    migrated_database: Path, fixture_server: FixtureServer, tmp_path: Path
+def test_all_four_rungs_are_on_by_default_and_the_first_answer_ends_the_walk(
+    migrated_database: Path,
+    fixture_server: FixtureServer,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Every rung past the first is off until a deployment asks for it.
+    """With nothing set and no ``--adapter``, every rung is allowed and only the first is needed.
 
-    Two of them are browsers and all three are optional dependencies, so a
-    minimal install has to work. The report says which adapter answered.
+    Nothing is listed as skipped either: a rung the walk never reached was not passed over.
     """
+    for name in EXTRA_RUNG_SWITCHES:
+        monkeypatch.delenv(name)
+    retrieval = Settings().retrieval
+    assert (retrieval.enable_curl_cffi, retrieval.enable_playwright, retrieval.enable_camoufox) == (True,) * 3
     report = tmp_path / "default.json"
     code = main(["analyse", fixture_server.origin, "--output", str(report)])
 
@@ -305,7 +312,7 @@ def test_only_the_http_rung_is_enabled_by_default(
 def test_an_extra_rung_is_enabled_for_one_run_by_a_flag(
     migrated_database: Path, fixture_server: FixtureServer, tmp_path: Path
 ) -> None:
-    """``--adapter curl_cffi`` adds the rung without touching the environment.
+    """``--adapter curl_cffi`` chooses the rung without touching the environment.
 
     It does not get *used* here — the first rung succeeds, and the ladder stops
     on a success — which is the point: enabling a rung is not the same as
@@ -372,8 +379,8 @@ def test_the_adapters_command_reports_every_rung_including_the_disabled_ones(
 ) -> None:
     """The question it answers is "would this work if I turned it on".
 
-    On a default configuration the extra rungs are off, so a command that
-    printed only the enabled ones would print one line about HTTP — and
+    The extra rungs are off in this test's environment, and a command that
+    printed only the enabled ones would print one line about HTTP — so
     "Camoufox is not installed" would be indistinguishable from "Camoufox was
     never asked".
     """
@@ -382,7 +389,7 @@ def test_the_adapters_command_reports_every_rung_including_the_disabled_ones(
 
     for name in EXTRA_ADAPTERS:
         assert f"{name}: " in out, name
-        assert f"pass --adapter {name} to enable it" in out, name
+        assert f"pass --adapter {name} to use it for one run" in out, name
 
 
 def test_the_adapter_flag_only_accepts_the_rungs_that_exist() -> None:

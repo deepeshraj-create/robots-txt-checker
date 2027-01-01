@@ -146,6 +146,8 @@ class ResponseObservation:
     lossily decoded excerpt for marker matching. A size claim has to come from
     the adapter that counted the bytes, not from the excerpt.
     """
+    interrupted: bool = False
+    """A 2xx whose body never finished arriving (ADR 0036): there is a status, and no document."""
 
     def header(self, name: str) -> str | None:
         """The first value of a header, or ``None``.

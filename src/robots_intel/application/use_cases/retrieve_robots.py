@@ -38,7 +38,7 @@ from robots_intel.application.ports.retrieval import (
     RetrievalAdapter,
     RobotsFetchRequest,
 )
-from robots_intel.domain.errors import AdapterSkippedError, AdapterUnavailableError
+from robots_intel.domain.errors import AdapterLaunchError, AdapterSkippedError, AdapterUnavailableError
 from robots_intel.domain.status import (
     REFUSAL_STATUSES,
     AdapterName,
@@ -122,9 +122,13 @@ class AdapterLadder:
                 # Raised after ``availability()`` said yes: a browser that
                 # passes every install check and then fails to start. Recorded
                 # as a skip, and remembered, so a run of many origins does not
-                # retry a browser that cannot launch once per origin.
+                # retry a browser that cannot launch once per origin. A launch
+                # failure is remembered by the adapter instead, for the
+                # configured time: remembering it here too would retire the rung
+                # until the process restarts.
                 unusable = SkippedAdapter(adapter=adapter.name, reason=error.reason)
-                self._checked[adapter.name] = unusable
+                if not isinstance(error, AdapterLaunchError):
+                    self._checked[adapter.name] = unusable
                 skipped.append(unusable)
                 continue
             attempts.append(execution)

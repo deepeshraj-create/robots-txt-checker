@@ -55,21 +55,36 @@ class RetrievalSettings(BaseModel):
     allow_private_addresses: bool = False
     """Local fixture servers only. Never enable on a shared deployment."""
 
-    enable_curl_cffi: bool = False
-    enable_playwright: bool = False
-    enable_camoufox: bool = False
+    enable_curl_cffi: bool = True
+    enable_playwright: bool = True
+    enable_camoufox: bool = True
+    """Every rung is on by default (ADR 0036), tried in the fixed order http, curl_cffi, playwright,
+    camoufox. On means *allowed*, not *required*: a rung whose package or browser is missing, or
+    that will not start, is skipped with its reason. None is ever used to get past a refusal."""
     curl_cffi_profile: str = "chrome124"
     """The single fixed impersonation profile. Never rotated; see ADR 0003."""
 
     browser_concurrency: Annotated[int, Field(ge=1, le=8)] = 2
     global_concurrency: Annotated[int, Field(ge=1, le=128)] = 8
     browser_allowed_hosts: tuple[str, ...] = ()
-    """The operator's record of hosts whose owners approved browser access (CF-28).
+    """The only hosts a browser rung may serve, when any are named (CF-28).
 
-    Entries are ``host`` or ``host:port``, never URLs. Empty: the Playwright
-    rung may serve any host, and the Camoufox rung only loopback. Non-empty:
-    both browser rungs serve only these hosts (and loopback), and a redirect
-    may not carry a browser off them. Never taken from a request. ADR 0013.
+    Entries are ``host`` or ``host:port``, never URLs. Empty: no restriction by
+    name, so Playwright may serve any public host, and so may Camoufox while
+    ``camoufox_public_hosts`` is on. Non-empty: both browser rungs serve only
+    these hosts (and loopback), and a redirect may not carry a browser off
+    them. Never taken from a request. ADR 0013, ADR 0036.
+
+    This is a choice of names, not the private-network protection: the SSRF
+    guard judges every address on every rung and hop, whatever is listed here.
+    """
+    camoufox_public_hosts: bool = True
+    """With ``browser_allowed_hosts`` empty, may Camoufox try any public host? (ADR 0036)
+
+    On: Camoufox gets its turn on the same ``/robots.txt`` after the earlier
+    rungs got no answer. Off: it serves loopback only until hosts are listed,
+    which was the rule of ADR 0013. Either way private and internal addresses
+    stay refused by the SSRF guard.
     """
 
     browser_headless: bool = True
@@ -131,6 +146,13 @@ class RetrievalSettings(BaseModel):
     def browser_allow_list(self) -> frozenset[str] | None:
         """The list for the Playwright rung: ``None`` when none is configured."""
         return frozenset(self.browser_allowed_hosts) or None
+
+    @property
+    def camoufox_allow_list(self) -> frozenset[str] | None:
+        """The list for the Camoufox rung: ``None`` is any public host, empty is loopback only."""
+        if self.browser_allowed_hosts or not self.camoufox_public_hosts:
+            return frozenset(self.browser_allowed_hosts)
+        return None
 
     @field_validator("user_agent")
     @classmethod
@@ -432,10 +454,11 @@ class Settings(BaseSettings):
                 f"{', '.join(unbuilt)} is on, and is not implemented yet (ADR 0016: no key and no "
                 "provider chosen): it does nothing in this version."
             )
-        if self.retrieval.enable_camoufox and not self.retrieval.browser_allowed_hosts:
+        if self.retrieval.enable_camoufox and self.retrieval.camoufox_allow_list == frozenset():
             warnings.append(
-                "retrieval.enable_camoufox is on with no retrieval.browser_allowed_hosts: "
-                "the Camoufox rung will serve loopback only and skip every real origin."
+                "retrieval.enable_camoufox is on, but retrieval.camoufox_public_hosts is off and "
+                "retrieval.browser_allowed_hosts is empty: the Camoufox rung will serve loopback "
+                "only and skip every real origin."
             )
         return tuple(warnings)
 

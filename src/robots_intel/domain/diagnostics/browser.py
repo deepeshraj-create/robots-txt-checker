@@ -228,7 +228,8 @@ _REMEDIATION: Final[dict[BrowserOutcome, str]] = {
         "This is a fault in the browser, not an answer from the origin."
     ),
     BrowserOutcome.HOST_NOT_ALLOWED: (
-        "Add the host to retrieval.browser_allowed_hosts only if its owner has approved browser access. "
+        "retrieval.browser_allowed_hosts limits the browser rungs to the hosts it names. Add this host only "
+        "if the operator wants a browser to be used for it. "
         "No request was made."
     ),
     BrowserOutcome.TIMEOUT: "Retry later at the normal interval. Do not shorten the interval to compensate.",

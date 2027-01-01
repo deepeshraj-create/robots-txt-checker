@@ -52,7 +52,9 @@ stored and parsed, not what was transferred.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import re
 import secrets
 import time
 from collections.abc import Callable, Mapping
@@ -75,6 +77,7 @@ from robots_intel.domain.diagnostics.browser import (
     host_allowed,
 )
 from robots_intel.domain.errors import (
+    AdapterLaunchError,
     AdapterSkippedError,
     AdapterUnavailableError,
     BrowserCrashedError,
@@ -101,6 +104,8 @@ from robots_intel.infrastructure.retrieval.evidence import (
     confirmed_challenge,
     detect_challenge,
     digest_body,
+    error_text,
+    needs_whole_body,
     redact_header_pairs,
     retry_after_seconds,
 )
@@ -129,8 +134,9 @@ __all__ = [
 
 _logger = get_logger(__name__)
 
-ADAPTER_VERSION: Final = "1.1.0"
-"""1.1.0: every hop is sent with our User-Agent forced in (open issue 35)."""
+ADAPTER_VERSION: Final = "1.2.0"
+"""1.1.0: every hop is sent with our User-Agent forced in (open issue 35). 1.2.0: an answer whose
+body was interrupted keeps its status and headers, and no error outlives its own attempt (ADR 0036)."""
 _IMPORT_HINT: Final = (
     "install the 'browser' extra and the browser: uv sync --extra browser; uv run playwright install chromium"
 )
@@ -154,6 +160,14 @@ presents itself — the profile stays Chromium's default (ADR 0003).
 DIAGNOSTIC_STEP_SECONDS: Final = 5.0
 """The most any one diagnostic step (screenshot, title, text length) may take. A diagnostic that
 hangs must never hold the attempt, its browser slot or its context open (ADR 0034)."""
+
+
+NAVIGATION_GRACE_SECONDS: Final = 5.0
+"""How much longer than the request the navigation around it may take (ADR 0036).
+
+The request ends at ``timeout_seconds`` and is the evidence. The navigation only carries it, so its
+clock must never run out first: when the two were equal they raced, and the loser's error was
+reported to whichever site was fetched next."""
 
 
 async def playwright_availability(
@@ -369,9 +383,15 @@ class BrowserRetrievalAdapter:
     """The operator's browser allow-list (CF-28). ``None`` means no list: any host.
 
     Loopback is always allowed (``host_allowed``). Camoufox may not run without
-    a list — an empty one confines it to loopback — because it is the rung that
-    presents a generated identity (CF-29, ADR 0013).
+    a list by accident, because it is the rung that presents a generated
+    identity (CF-29, ADR 0013): an empty list confines it to loopback, and no
+    list at all is accepted only together with ``any_public_host``.
     """
+    any_public_host: bool = False
+    """``retrieval.camoufox_public_hosts``: the operator's word that Camoufox needs no list
+    (ADR 0036). It lifts the restriction by *name* only. The SSRF guard still refuses every
+    private, loopback, link-local and metadata address, and ``_Leash._check_peer`` checks the
+    address actually reached."""
     browser_slots: asyncio.Semaphore | None = None
     """Shared by every browser rung: at most ``retrieval.browser_concurrency`` browser
     fetches at once across the process (Stage 9a, ADR 0021). ``None``: unbounded,
@@ -397,10 +417,10 @@ class BrowserRetrievalAdapter:
 
     def __post_init__(self) -> None:
         self.name = self.engine.adapter
-        if self.name is AdapterName.CAMOUFOX and self.allowed_hosts is None:
+        if self.name is AdapterName.CAMOUFOX and self.allowed_hosts is None and not self.any_public_host:
             msg = (
-                "the Camoufox rung needs an explicit host allow-list; pass an empty one "
-                "to confine it to loopback (CF-29)"
+                "the Camoufox rung needs an explicit host allow-list, or any_public_host; pass an "
+                "empty list to confine it to loopback (CF-29, ADR 0036)"
             )
             raise ConfigurationError(msg)
 
@@ -486,13 +506,14 @@ class BrowserRetrievalAdapter:
             # Chromium ``net::`` code in the message. Importing the concrete type
             # at module scope would break a minimal install, and the
             # classification is what the evidence needs either way.
-            if classify_browser_failure(f"{type(error).__name__}: {error}") is BrowserOutcome.BROWSER_CRASHED:
+            text = error_text(error)
+            if classify_browser_failure(f"{type(error).__name__}: {text}") is BrowserOutcome.BROWSER_CRASHED:
                 # A dead browser is not a connection failure at the origin, and
                 # reporting it as one would escalate on our own fault (CF-27).
                 raise BrowserCrashedError(
                     str(self.name),
                     reason=f"the browser crashed mid-attempt; the origin may have received the request "
-                    f"({type(error).__name__}: {str(error)[:160]})",
+                    f"({type(error).__name__}: {text[:160]})",
                 ) from error
             return self._refused(builder, _status_for_error(error), error, guard)
 
@@ -515,7 +536,7 @@ class BrowserRetrievalAdapter:
             # waited for or started for a host the operator did not approve.
             raise HostNotAllowedError(
                 str(self.name),
-                reason=f"{host} is not on retrieval.browser_allowed_hosts; nothing was requested",
+                reason=self._not_allowed(host),
             )
         self._refuse_recent_launch_failure()
         builder.note_addresses(approve_host(guard, host, port))
@@ -534,7 +555,7 @@ class BrowserRetrievalAdapter:
             # request log contradicted.
             detail = self._with_hint(f"{type(error).__name__}: {error}")
             self._launch_failure = (self.monotonic(), detail)
-            raise AdapterUnavailableError(str(self.name), reason=detail) from error
+            raise AdapterLaunchError(str(self.name), reason=detail) from error
         self._launch_failure = None
         context = await self._new_context(browser, request)
         leash = _Leash(
@@ -548,21 +569,20 @@ class BrowserRetrievalAdapter:
             timeout_ms=request.timeout_seconds * 1000,
             user_agent=request.user_agent,
         )
-        # Installed on the context before any page exists: a route added after a
-        # page could miss that page's first requests.
-        await context.route("**/*", leash.handle)
-
         try:
+            # Installed on the context before any page exists: a route added after a
+            # page could miss that page's first requests.
+            await context.route("**/*", leash.handle)
             page = await context.new_page()
             try:
                 await page.goto(
                     request.resource.url,
                     wait_until="load",
-                    timeout=request.timeout_seconds * 1000,
+                    timeout=(request.timeout_seconds + NAVIGATION_GRACE_SECONDS) * 1000,
                 )
             except Exception as error:
-                # The refusal that aborted the route is the real reason, so it
-                # wins; abort() is all a route handler can do with one.
+                # What aborted the route is the real reason, so it wins; abort()
+                # is all a route handler can do with one.
                 if leash.refusal is not None:
                     raise leash.refusal from error
                 # A body the renderer will not render becomes a download, and a
@@ -593,7 +613,7 @@ class BrowserRetrievalAdapter:
                 )
             return execution
         finally:
-            await context.close()
+            await self._close_context(context)
 
     def _finish(
         self,
@@ -606,12 +626,13 @@ class BrowserRetrievalAdapter:
         headers = redact_header_pairs(captured.header_pairs)
         body = digest_body(
             captured.content[: request.max_bytes],
-            truncated=len(captured.content) > request.max_bytes,
+            truncated=captured.interrupted is not None or len(captured.content) > request.max_bytes,
             declared_length=len(captured.content),
         )
         lowered = {name.lower(): value for name, value in captured.header_pairs}
         classification = classify_content(body.content, lowered.get("content-type"))
         challenge = detect_challenge(headers, body.content)
+        transport = captured.interrupted
         status = classify_outcome(
             captured.status,
             classification,
@@ -620,6 +641,17 @@ class BrowserRetrievalAdapter:
             confirmed=confirmed_challenge(headers),
             redirected=bool(builder.hops),
         )
+        if transport is not None and needs_whole_body(status, captured.status, classification):
+            return builder.refused(
+                self.clock.now(),
+                _status_for_error(transport),
+                transport,
+                addresses=approved_addresses(guard),
+                http_status=captured.status,
+                headers=headers,
+                final_url=captured.url,
+                ttfb_ms=captured.ttfb_ms,
+            )
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
             retry_after = retry_after_seconds(lowered.get("retry-after"), now=self.clock.now())
             if retry_after is not None:
@@ -637,9 +669,29 @@ class BrowserRetrievalAdapter:
             ttfb_ms=captured.ttfb_ms,
             challenge_detail=challenge,
             addresses=approved_addresses(guard),
+            interrupted=transport,
         )
 
     # -- the pieces -------------------------------------------------------- #
+
+    def _not_allowed(self, host: str) -> str:
+        if self.allowed_hosts:
+            return f"{host} is not on retrieval.browser_allowed_hosts; nothing was requested"
+        return (
+            f"{host} is not on retrieval.browser_allowed_hosts, which is empty, and "
+            "retrieval.camoufox_public_hosts is off; nothing was requested"
+        )
+
+    async def _close_context(self, context: BrowserContext) -> None:
+        """Close one attempt's context. A failure to close never replaces the attempt's result."""
+        try:
+            await context.close()
+        except Exception as error:
+            _logger.warning(
+                "browser_context_close_failed",
+                adapter=self.name.value,
+                detail=f"{type(error).__name__}: {error_text(error)}"[:300],
+            )
 
     def _refuse_recent_launch_failure(self) -> None:
         """Report a recent launch failure again instead of starting the browser again."""
@@ -649,7 +701,7 @@ class BrowserRetrievalAdapter:
         waited = self.monotonic() - failed_at
         if waited >= self.launch_retry_seconds:
             return
-        raise AdapterUnavailableError(
+        raise AdapterLaunchError(
             str(self.name),
             reason=(
                 f"the launch failed {waited:.0f} s ago and is not retried until "
@@ -776,6 +828,43 @@ class _Captured:
     header_pairs: tuple[tuple[str, str], ...]
     content: bytes
     ttfb_ms: float
+    interrupted: Exception | None = None
+    """What cut the body short. ``content`` is then empty: Playwright hands over all of it or none."""
+
+
+_ANSWER_LINE: Final = re.compile(r"^\s*- \u2190 (\d{3})\b")
+_HEADER_LINE: Final = re.compile(r"^\s*- ([^\s:]+): ?(.*)$")
+
+
+def answer_in_call_log(error: BaseException) -> tuple[int, tuple[tuple[str, str], ...]] | None:
+    """The status and headers that had arrived when ``route.fetch`` failed, or ``None``.
+
+    ``route.fetch`` buffers the whole body, so a body that is dropped or stalls costs the whole
+    response: an exception is all that comes back. Its call log is the one place Playwright still
+    says what had arrived (``- <- 403 Forbidden``, then one line per header), and without it a 403
+    would be read as a connection failure and escalated past. Header values cannot hold a newline,
+    so a server cannot write a line of its own here. ``None`` when no answer line is there: nothing
+    arrived. ``tests/integration/test_interrupted_answers.py`` fails if Playwright changes the format.
+    """
+    lines = str(error).partition("\nCall log:")[2].splitlines()
+    for index, line in enumerate(lines):
+        answer = _ANSWER_LINE.match(line)
+        if answer is None:
+            continue
+        found = (_HEADER_LINE.match(rest) for rest in lines[index + 1 :])
+        return int(answer[1]), tuple((header[1], header[2]) for header in found if header is not None)
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Answer:
+    """What one hop's request brought back."""
+
+    status: int
+    pairs: tuple[tuple[str, str], ...]
+    response: APIResponse | None
+    """``None`` when the body was interrupted, and ``interrupted`` says by what."""
+    interrupted: Exception | None = None
 
 
 @dataclass
@@ -787,9 +876,12 @@ class _Leash:
     instance (``_impl_to_api_mapping.wrap_handler``), so a slotted handler
     fails with ``AttributeError`` on the first intercepted request.
 
-    ``refusal`` is how a guard's exception gets out. Playwright swallows
-    whatever a route handler raises, so the handler aborts the route and leaves
-    the reason here for ``_attempt`` to re-raise.
+    ``refusal`` is how an exception gets out, a guard's or the request's own. A
+    route handler must not raise: Playwright keeps what it raises and throws it
+    from the next call made on the same connection, which with one browser for
+    many sites is the **next site's** attempt (ADR 0036). So nothing leaves
+    ``handle``: it aborts the route and leaves the reason here, on an object
+    that belongs to this one attempt, for ``_attempt`` to re-raise.
     """
 
     policy: RetrievalPolicy
@@ -810,33 +902,37 @@ class _Leash:
         honest_request_headers({}, self.user_agent)
 
     async def handle(self, route: Route) -> None:
-        url = route.request.url
-        if url != self.target or self.captured is not None:
-            # The page's own idea: a favicon, a stylesheet, a beacon, a
-            # challenge script. The policy is asked anyway, so its refusal log
-            # names it too, and then it is aborted.
-            self.policy.allows_subresource(url)
-            self.builder.note_aborted(url)
-            await route.abort()
-            return
-
+        """Serve one intercepted request. Never raises: see ``refusal``."""
+        target = route.request.url == self.target and self.captured is None
         try:
-            response = await self._retrieve(route)
-        except (
-            HostResolutionError,
-            OutOfScopeUrlError,
-            SsrfBlockedError,
-            TooManyRedirectsError,
-        ) as error:
-            self.refusal = error
+            if target:
+                await self._serve(route)
+            else:
+                # The page's own idea: a favicon, a stylesheet, a beacon, a
+                # challenge script. The policy is asked anyway, so its refusal log
+                # names it too, and then it is aborted.
+                self.policy.allows_subresource(route.request.url)
+                self.builder.note_aborted(route.request.url)
+                await route.abort()
+        except Exception as error:
+            if target and self.captured is None:
+                self.refusal = error
+            # Already aborted, already fulfilled, or the page is gone: each means
+            # there is nothing left to answer.
+            with contextlib.suppress(Exception):
+                await route.abort()
+
+    async def _serve(self, route: Route) -> None:
+        response = await self._retrieve(route)
+        if response is None:
+            # Nothing to render. The evidence is in hand, as it is for a download.
             await route.abort()
             return
-
         # Handed to the renderer only so the page can be asked what else it
         # wants. The evidence above is already final.
         await route.fulfill(response=response)
 
-    async def _retrieve(self, route: Route) -> APIResponse:
+    async def _retrieve(self, route: Route) -> APIResponse | None:
         """The hop loop, one request at a time, each approved before it is made.
 
         ``max_redirects=0`` is the whole point: the browser's own redirect
@@ -844,40 +940,72 @@ class _Leash:
         requests nobody checked.
         """
         current = self.target
+        deadline = time.perf_counter() + self.timeout_ms / 1000
         for hop in range(self.max_redirects + 1):
             started = time.perf_counter()
-            response = await route.fetch(
-                url=current,
-                headers=honest_request_headers(route.request.headers, self.user_agent),
-                max_redirects=0,
-                timeout=self.timeout_ms,
-            )
-            pairs = tuple((entry["name"], entry["value"]) for entry in response.headers_array)
-            lowered = {name.lower(): value for name, value in pairs}
+            answer = await self._request(route, current, timeout_ms=(deadline - started) * 1000)
+            lowered = {name.lower(): value for name, value in answer.pairs}
             location = lowered.get("location")
             elapsed_ms = (time.perf_counter() - started) * 1000
 
-            if response.status in REDIRECT_STATUSES and location:
+            if answer.status in REDIRECT_STATUSES and location:
                 current = await self._approve_hop(
                     hop=hop,
                     current=current,
                     location=location,
-                    status=response.status,
-                    pairs=pairs,
+                    status=answer.status,
+                    pairs=answer.pairs,
                     elapsed_ms=elapsed_ms,
                 )
                 continue
 
             self.captured = _Captured(
                 url=current,
-                status=response.status,
-                header_pairs=pairs,
-                content=await response.body(),
+                status=answer.status,
+                header_pairs=answer.pairs,
+                content=await answer.response.body() if answer.response is not None else b"",
                 ttfb_ms=elapsed_ms,
+                interrupted=answer.interrupted,
             )
-            return response
+            return answer.response
 
         raise TooManyRedirectsError(current, self.max_redirects + 1, self.max_redirects)
+
+    async def _request(self, route: Route, url: str, *, timeout_ms: float) -> _Answer:
+        """One request. An answer whose body never finished arriving is still an answer."""
+        try:
+            response = await route.fetch(
+                url=url,
+                headers=honest_request_headers(route.request.headers, self.user_agent),
+                max_redirects=0,
+                # Playwright reads 0 as "no limit", so a spent deadline still asks for 1 ms.
+                timeout=max(1, round(timeout_ms)),
+            )
+        except Exception as error:
+            arrived = answer_in_call_log(error)
+            if arrived is None:
+                raise
+            status, pairs = arrived
+            return _Answer(status=status, pairs=pairs, response=None, interrupted=error)
+        await self._check_peer(response)
+        pairs = tuple((entry["name"], entry["value"]) for entry in response.headers_array)
+        return _Answer(status=response.status, pairs=pairs, response=response)
+
+    async def _check_peer(self, response: APIResponse) -> None:
+        """The address the request really reached must pass the guard too (ADR 0036).
+
+        A browser rung cannot be pinned: Playwright resolves the name again, after the guard
+        approved it, and a name that now answers with a private address would be reached (DNS
+        rebinding). This judges the address actually connected to, by the same rules, and a
+        refused one's answer is discarded unread. It is not required to be one of the approved
+        addresses, because a CDN may well answer the second lookup with another public one.
+
+        Playwright reports no address for the first request to an IP literal; there is no name to
+        rebind then, and the literal itself was checked.
+        """
+        peer = await response.server_addr()
+        if peer is not None:
+            self.builder.note_addresses(self.guard.check_literal(peer["ipAddress"]))
 
     async def _approve_hop(
         self,
@@ -923,12 +1051,13 @@ def _status_for_error(error: Exception) -> RetrievalStatus:
     unrecognised is ``CONNECTION_FAILURE``, because inventing a more specific
     diagnosis than the evidence supports is the worse failure.
     """
-    message = str(error)
+    message = error_text(error)
     lowered = message.lower()
     if "timeout" in lowered or "timed out" in lowered:
         return RetrievalStatus.TIMEOUT
     if "ERR_NAME_NOT_RESOLVED" in message or "ERR_NAME_RESOLUTION_FAILED" in message:
         return RetrievalStatus.DNS_FAILURE
-    if "ERR_CERT" in message or "ERR_SSL" in message:
+    if "ERR_CERT" in message or "ERR_SSL" in message or "certificate" in lowered:
+        # ``route.fetch`` reports a bad certificate in Node's words, not Chromium's.
         return RetrievalStatus.TLS_FAILURE
     return RetrievalStatus.CONNECTION_FAILURE

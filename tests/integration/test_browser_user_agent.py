@@ -91,6 +91,9 @@ class _Response:
         default_factory=lambda: [{"name": "content-type", "value": "text/plain"}]
     )
 
+    async def server_addr(self) -> None:
+        """Playwright reports none for some answers; the check is tested elsewhere."""
+
     async def body(self) -> bytes:
         return b"User-agent: *\nDisallow:\n"
 

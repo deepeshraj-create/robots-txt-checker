@@ -165,6 +165,19 @@ def status_findings(response: ResponseObservation) -> tuple[Finding, ...]:
     timing = f" in {response.elapsed_ms:.0f} ms" if response.elapsed_ms is not None else ""
     size = f", {response.body_bytes} bytes" if response.body_bytes is not None else ""
     evidence = f"{response.source}: HTTP {status}{timing}{size}"
+    if response.interrupted:
+        return (
+            _status(
+                "http_answer_interrupted",
+                severity=Severity.WARNING,
+                summary=(
+                    f"HTTP {status} arrived, but its body was cut off or never finished. "
+                    "No complete robots.txt was read, and the partial one is not used."
+                ),
+                evidence=evidence,
+                remediation="Retry later with bounded backoff, at most the configured retry budget.",
+            ),
+        )
     return (_refusal(status, evidence) or _outcome(status, evidence),)
 
 

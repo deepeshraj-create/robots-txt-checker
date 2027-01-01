@@ -260,7 +260,7 @@ The body is `urls` (1 to 50,000 entries), an optional `note` and optional `optio
 | `parser_profile` | `rfc9309` | Accepted: `rfc9309`, `google`, `bing`, `yandex`, `legacy_1994` |
 | `probe_paths` | `["/"]` | Accepted: paths checked against the rules; never requested |
 | `ignore_cache` | `false` | Accepted (the queued path never reuses an earlier retrieval) |
-| `adapters` | `null` | Retrieval methods for this run, tried in this order (`http`, `curl_cffi`, `playwright`, `camoufox`). `null` uses the configured ladder. A later method is tried only when the earlier one got no answer (timeout, connection or TLS failure), never after a challenge or a refusal. The run records the list (`RunOut.adapters`); a method that could not run for an origin is in `OriginOut.skipped_adapters` with its reason (ADR 0029) |
+| `adapters` | `null` | Retrieval methods for this run, tried in this order (`http`, `curl_cffi`, `playwright`, `camoufox`). `null` uses the configured ladder, which has all four unless one is turned off (ADR 0036). A later method is tried only when the earlier one got no answer (timeout, connection or TLS failure), never after a challenge or a refusal. The run records the list (`RunOut.adapters`); a method that could not run for an origin is in `OriginOut.skipped_adapters` with its reason (ADR 0029) |
 | `discover_hosts` | `false` | Hosts named in each input's robots.txt (`Host:`, `Sitemap:`, redirects) are analysed as additional origins, one hop only |
 | `include_http_variant`, `include_www_variant` | `false` | Also analyse the `http://` or `www.` variant of each input |
 | `include_history` | `false` | Archived copies of each input's robots.txt, from the archives' own servers |

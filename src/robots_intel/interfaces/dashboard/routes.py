@@ -310,9 +310,13 @@ async def overview(request: Request, cursor: Annotated[str | None, Query(max_len
 
 
 def _defaults(container: Container) -> dict[str, Any]:
+    retrieval = container.settings.retrieval
     return {
         "profiles": [p.value for p in ParserProfile],
         "configured": [a.value for a in container.configured_adapters()],
+        "browser_hosts": retrieval.browser_allowed_hosts,
+        "camoufox_public": retrieval.camoufox_public_hosts,
+        "private_allowed": retrieval.allow_private_addresses,
         "max_rows": container.settings.analysis.max_input_rows,
         "max_bytes": container.settings.analysis.max_upload_bytes,
         "kept": None,

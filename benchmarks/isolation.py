@@ -168,6 +168,11 @@ def check_benchmark_settings(settings: Settings) -> None:
         raise BenchmarkConfigurationError("the benchmark refuses to run: " + "; ".join(problems))
 
 
+HTTP_ONLY: Final = RetrievalSettings(enable_curl_cffi=False, enable_playwright=False, enable_camoufox=False)
+"""What a benchmark measures unless it says otherwise. Spelled out since ADR 0036 turned every rung on
+by default: the recorded performance figures are of the HTTP rung alone, and stay comparable."""
+
+
 def benchmark_settings(
     *,
     database_url: str,
@@ -175,7 +180,7 @@ def benchmark_settings(
     retrieval: RetrievalSettings | None = None,
     run_worker: bool = False,
 ) -> Settings:
-    """Settings for a benchmark run: production defaults, every group given explicitly.
+    """Settings for a benchmark run: production defaults but ``HTTP_ONLY``, every group explicit.
 
     No ``.env`` file is read. Politeness (one request per second per host,
     ``global_concurrency``) is the default unless ``retrieval`` says otherwise,
@@ -185,7 +190,7 @@ def benchmark_settings(
     settings = Settings(
         _env_file=None,  # type: ignore[call-arg]
         environment="local",
-        retrieval=retrieval or RetrievalSettings(),
+        retrieval=retrieval or HTTP_ONLY,
         database=DatabaseSettings(url=database_url),
         server=ServerSettings(run_worker=run_worker),
         discovery=DiscoverySettings(),

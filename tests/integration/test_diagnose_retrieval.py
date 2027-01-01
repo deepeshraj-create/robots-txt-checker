@@ -116,6 +116,22 @@ async def test_cf_45_the_probe_never_runs_after_an_answer(status: RetrievalStatu
     assert "uninvited traffic" in dict(result.diagnosis.skipped)["probe"]
 
 
+async def test_an_interrupted_answer_is_not_described_as_served_or_as_no_answer() -> None:
+    """ADR 0036: a 200 whose body was cut off used to read as both at once."""
+    cut = attempt(
+        RetrievalStatus.CONNECTION_FAILURE,
+        200,
+        "HTTP 200 arrived, then its body was interrupted: peer closed",
+    )
+    result = await DiagnoseRetrieval(clock=FakeClock())(resource(), (cut,), status=cut.status)
+    diagnosis = result.diagnosis
+    codes = {finding.code for finding in diagnosis.findings}
+    assert "http_answer_interrupted" in codes
+    assert "http_answered" not in codes
+    assert not any(code.startswith("network_") for code in codes)
+    assert not any("No HTTP answer" in finding.summary for finding in diagnosis.findings)
+
+
 async def test_cf_45_a_missing_or_disabled_probe_is_recorded_as_skipped() -> None:
     status = RetrievalStatus.TIMEOUT
     unconfigured = await DiagnoseRetrieval(clock=FakeClock())(

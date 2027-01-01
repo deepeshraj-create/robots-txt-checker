@@ -962,7 +962,7 @@ async def run_ladder(samples: Sequence[Sample], work: Path) -> list[LadderResult
         settings = benchmark_settings(
             database_url=f"sqlite+aiosqlite:///{(work / 'p4.sqlite3').as_posix()}",
             export_dir=(work / "exports").as_posix(),
-            retrieval=RetrievalSettings(enable_curl_cffi=True, enable_playwright=True),
+            retrieval=RetrievalSettings(enable_curl_cffi=True, enable_playwright=True, enable_camoufox=False),
         )
         container = build_benchmark_container(settings, manifest)
         try:

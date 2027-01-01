@@ -32,6 +32,7 @@
       <dt>Redirects</dt><dd>at most {{ r.max_redirects }}, each SSRF-checked</dd>
       <dt>Politeness</dt><dd>{{ r.requests_per_second_per_host }} request/s per host</dd>
       <dt>Concurrency</dt><dd>{{ r.global_concurrency }} overall · {{ r.browser_concurrency }} browsers</dd>
+      <dt>Browser hosts</dt><dd id="browser-hosts">{% if r.browser_allowed_hosts %}only {% for host in r.browser_allowed_hosts %}<code>{{ host }}</code>{% if not loop.last %}, {% endif %}{% endfor %}{% elif r.camoufox_public_hosts %}any public host{% else %}Playwright: any public host · Camoufox: this machine only{% endif %} <span class="hint">(retrieval.browser_allowed_hosts, retrieval.camoufox_public_hosts)</span></dd>
       <dt>Private addresses</dt><dd>{{ "allowed (local testing only)" if r.allow_private_addresses else "refused" }}</dd>
     </dl>
   </section>

@@ -220,7 +220,7 @@ def test_cf_28_the_list_is_configured_as_hosts_and_never_as_urls() -> None:
 
 
 async def test_cf_28_the_container_gives_each_browser_rung_its_list(tmp_path: Path) -> None:
-    def ladder_for(hosts: list[str]) -> dict[AdapterName, frozenset[str] | None]:
+    def ladder_for(hosts: list[str], *, public: bool = True) -> dict[AdapterName, frozenset[str] | None]:
         settings = Settings.model_validate(
             {
                 "database": {"url": f"sqlite+aiosqlite:///{(tmp_path / 'c.db').as_posix()}"},
@@ -228,6 +228,7 @@ async def test_cf_28_the_container_gives_each_browser_rung_its_list(tmp_path: Pa
                     "enable_playwright": True,
                     "enable_camoufox": True,
                     "browser_allowed_hosts": hosts,
+                    "camoufox_public_hosts": public,
                 },
             }
         )
@@ -238,11 +239,13 @@ async def test_cf_28_the_container_gives_each_browser_rung_its_list(tmp_path: Pa
             if isinstance(rung, BrowserRetrievalAdapter)
         }
 
-    assert ladder_for([]) == {AdapterName.PLAYWRIGHT: None, AdapterName.CAMOUFOX: frozenset()}
-    assert ladder_for(["a.example"]) == {
-        AdapterName.PLAYWRIGHT: frozenset({"a.example"}),
-        AdapterName.CAMOUFOX: frozenset({"a.example"}),
-    }
+    assert ladder_for([]) == {AdapterName.PLAYWRIGHT: None, AdapterName.CAMOUFOX: None}
+    assert ladder_for([], public=False) == {AdapterName.PLAYWRIGHT: None, AdapterName.CAMOUFOX: frozenset()}
+    for public in (True, False):
+        assert ladder_for(["a.example"], public=public) == {
+            AdapterName.PLAYWRIGHT: frozenset({"a.example"}),
+            AdapterName.CAMOUFOX: frozenset({"a.example"}),
+        }
 
 
 # --------------------------------------------------------------------------- #
@@ -273,7 +276,8 @@ async def test_cf_27_the_ladder_does_not_escalate_on_our_own_crash_and_does_not_
 # CF-29
 
 
-def test_cf_29_camoufox_will_not_run_without_an_explicit_list() -> None:
+def test_cf_29_camoufox_will_not_run_on_any_host_by_accident() -> None:
+    """Code that forgets the list is refused; any public host has to be asked for (ADR 0036)."""
     with pytest.raises(ConfigurationError, match="explicit host allow-list"):
         adapter(StubEngine(adapter=AdapterName.CAMOUFOX), None)
 
@@ -284,11 +288,11 @@ async def test_cf_29_camoufox_with_an_empty_list_serves_loopback_only() -> None:
         await rung.fetch(request_for("https://example.test"))
 
 
-def test_cf_29_enabling_camoufox_without_a_list_warns_at_startup() -> None:
-    settings = Settings.model_validate({"retrieval": {"enable_camoufox": True}})
+def test_cf_29_camoufox_confined_to_loopback_warns_at_startup() -> None:
+    settings = Settings.model_validate({"retrieval": {"camoufox_public_hosts": False}})
     assert any("enable_camoufox" in warning for warning in settings.startup_warnings())
     listed = Settings.model_validate(
-        {"retrieval": {"enable_camoufox": True, "browser_allowed_hosts": ["a.example"]}}
+        {"retrieval": {"camoufox_public_hosts": False, "browser_allowed_hosts": ["a.example"]}}
     )
     assert not any("enable_camoufox" in warning for warning in listed.startup_warnings())
 

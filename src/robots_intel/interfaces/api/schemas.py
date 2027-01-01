@@ -95,7 +95,8 @@ class RunOptionsIn(ApiModel):
         default=None,
         description=(
             "Retrieval methods for this run, tried in this order; null uses the server's configured "
-            "ladder. A later method is tried only when the earlier one got no answer (timeout, "
+            "ladder: http, curl_cffi, playwright, camoufox, unless one is turned off (ADR 0036). "
+            "A later method is tried only when the earlier one got no answer (timeout, "
             "connection or TLS failure), never after a challenge or a refusal (ADR 0009, ADR 0029)."
         ),
     )

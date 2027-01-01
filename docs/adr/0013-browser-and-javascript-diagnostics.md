@@ -44,6 +44,9 @@ behind the leash of ADR 0009, so each capability is re-read in that light.
    `test_cf_28_the_ladder_records_the_refusal_as_a_skip_and_forgets_it`.
 
 4. **The allow-list is optional for Playwright and mandatory for Camoufox.**
+   *(Superseded in part by [ADR 0036](0036-four-methods-by-default-and-interrupted-answers.md),
+   2027-01-01: with no list, Camoufox may now try any public host unless
+   `retrieval.camoufox_public_hosts` is off. The original text is kept.)*
    `retrieval.browser_allowed_hosts` (`host` or `host:port`, never a URL; a URL
    is refused rather than widened to its host). Empty: Playwright may serve any
    host, Camoufox only loopback. Non-empty: both serve only the listed hosts.

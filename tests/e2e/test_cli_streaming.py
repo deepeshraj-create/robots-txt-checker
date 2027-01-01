@@ -36,7 +36,7 @@ from tests.fixtures.server import FixtureServer
 
 
 @pytest.fixture(autouse=True)
-def cli_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def cli_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, http_only_environment: None) -> None:
     """As ``test_cli_analyse.py``: configured through the environment, tables created."""
     database = tmp_path / "cli.db"
     monkeypatch.setenv("ROBOTS_INTEL__ENVIRONMENT", "ci")

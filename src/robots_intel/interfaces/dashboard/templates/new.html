@@ -47,7 +47,8 @@
     <ol id="retrieval-sequence" class="steps">
       {% for a in configured %}<li><code>{{ a }}</code></li>{% endfor %}
     </ol>
-    <p class="hint">A later method is tried only when the earlier one got no answer at all (timeout, connection or TLS failure). Other failures retain their existing handling, and a challenge or refusal stops at the method that met it &mdash; it is never bypassed. Browser-based retrieval fetches only the <code>/robots.txt</code> and blocks every other request; a method that cannot run for a host is shown as skipped, never as tried.</p>
+    <p class="hint">A later method is tried only when the earlier one got no answer at all (timeout, connection or TLS failure). Other failures retain their existing handling, and a challenge or refusal stops at the method that met it &mdash; it is never bypassed. Browser-based retrieval fetches only the <code>/robots.txt</code> and blocks every other request; a method that is not installed, will not start or may not serve a host is skipped, and the result shows why.</p>
+    <p class="hint" id="browser-hosts">{% if browser_hosts %}On this server the browser methods serve only the hosts listed in <code>retrieval.browser_allowed_hosts</code>.{% elif camoufox_public %}On this server the browser methods may try any public site.{% else %}On this server Camoufox is confined to this machine until hosts are listed in <code>retrieval.browser_allowed_hosts</code>.{% endif %} Private and internal addresses are always checked and refused{% if private_allowed %}, except that this server is set to allow them for local testing{% endif %}.</p>
   </fieldset>
   <button type="submit">Review</button>
 </form>

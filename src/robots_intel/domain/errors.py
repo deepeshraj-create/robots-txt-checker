@@ -12,6 +12,7 @@ errors are for inputs we reject, invariants we broke, and policy we enforce.
 from __future__ import annotations
 
 __all__ = [
+    "AdapterLaunchError",
     "AdapterSkippedError",
     "AdapterUnavailableError",
     "BareLabelInputError",
@@ -271,6 +272,15 @@ class AdapterUnavailableError(DomainError):
         super().__init__(f"Adapter {adapter!r} is unavailable: {reason}.", detail=reason)
         self.adapter = adapter
         self.reason = reason
+
+
+class AdapterLaunchError(AdapterUnavailableError):
+    """A browser that is installed did not start.
+
+    Apart from its parent for one reason: a missing install does not appear halfway through a run,
+    but a failed launch may be momentary. The adapter keeps the clock for this one
+    (``retrieval.browser_launch_retry_seconds``), so the ladder does not remember it as well.
+    """
 
 
 class AdapterSkippedError(DomainError):

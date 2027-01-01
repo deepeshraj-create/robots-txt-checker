@@ -47,7 +47,7 @@ from robots_intel.domain.diagnostics.orchestrator import Diagnosis, diagnose
 from robots_intel.domain.diagnostics.probe import ProbeEvidence
 from robots_intel.domain.diagnostics.recovery import Authorization, RecoveryPlan, plan_recovery
 from robots_intel.domain.origins.models import RobotsResourceRef
-from robots_intel.domain.status import AdapterName, RetrievalStatus
+from robots_intel.domain.status import ESCALATABLE_STATUSES, AdapterName, RetrievalStatus
 
 __all__ = [
     "BROWSER_ADAPTERS",
@@ -98,6 +98,7 @@ def _response(execution: AdapterExecution) -> ResponseObservation:
         error=error,
         redirect_hops=tuple(RedirectHop(hop.status, hop.location or "") for hop in execution.redirect_chain),
         elapsed_ms=execution.timing.total_ms,
+        interrupted=execution.http_status is not None and execution.status in ESCALATABLE_STATUSES,
         body_bytes=(body.declared_length or body.length) if body is not None else None,
     )
 

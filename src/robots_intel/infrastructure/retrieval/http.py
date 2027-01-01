@@ -71,6 +71,7 @@ from robots_intel.infrastructure.retrieval.evidence import (
     classify_outcome,
     confirmed_challenge,
     detect_challenge,
+    needs_whole_body,
     redact_header_pairs,
     retry_after_seconds,
     undecodable,
@@ -78,7 +79,8 @@ from robots_intel.infrastructure.retrieval.evidence import (
 
 __all__ = ["ADAPTER_VERSION", "HTTP_PROFILE", "HttpRetrievalAdapter"]
 
-ADAPTER_VERSION: Final = "1.1.0"
+ADAPTER_VERSION: Final = "1.2.0"
+"""1.2.0: an answer whose body was interrupted keeps its status and headers (ADR 0036)."""
 
 HTTP_PROFILE: Final = "httpx-default"
 """The single fixed client profile, named in the evidence of every attempt.
@@ -88,7 +90,6 @@ httpx's own TLS and HTTP/2 behaviour with an honest User-Agent (ADR 0003). An
 origin that treats this as a bot is correct to, and that is the point.
 """
 
-_CHUNK_BYTES: Final = 64 * 1024
 
 _logger = get_logger(__name__)
 
@@ -316,11 +317,14 @@ class HttpRetrievalAdapter:
         hop_started: float,
     ) -> AdapterExecution:
         ttfb_ms = (time.perf_counter() - hop_started) * 1000
-        body, decode_error = await _read_capped(response, request.max_bytes)
+        # Before the body: the peer is readable while the socket is open, and bytes from an
+        # address the guard never approved are not worth reading.
         self._verify_peer(guard, response, final)
+        body, decode_error, interrupted = await _read_capped(response, request.max_bytes)
 
+        headers = redact_header_pairs(response.headers.multi_items())
         classification = classify_content(body.content, response.headers.get("content-type"))
-        challenge = detect_challenge(redact_header_pairs(response.headers.multi_items()), body.content)
+        challenge = detect_challenge(headers, body.content)
         status = classify_outcome(
             response.status_code,
             classification,
@@ -331,6 +335,17 @@ class HttpRetrievalAdapter:
         )
         if decode_error:
             status = undecodable(status)
+        if interrupted is not None and needs_whole_body(status, response.status_code, classification):
+            return builder.refused(
+                self.clock.now(),
+                _status_for_transport_error(interrupted),
+                interrupted,
+                addresses=approved_addresses(guard),
+                http_status=response.status_code,
+                headers=headers,
+                final_url=str(final),
+                ttfb_ms=ttfb_ms,
+            )
         if status is RetrievalStatus.RATE_LIMITED and self.rate_limiter is not None:
             retry_after = retry_after_seconds(response.headers.get("retry-after"), now=self.clock.now())
             if retry_after is not None:
@@ -341,13 +356,14 @@ class HttpRetrievalAdapter:
             final_url=str(final),
             status=status,
             http_status=response.status_code,
-            headers=redact_header_pairs(response.headers.multi_items()),
+            headers=headers,
             body=body,
             classification=classification,
             tls=_tls_info(response),
             ttfb_ms=ttfb_ms,
             challenge_detail=challenge,
             addresses=approved_addresses(guard),
+            interrupted=interrupted,
         )
 
     # -- the pieces -------------------------------------------------------- #
@@ -439,13 +455,19 @@ def _status_for_transport_error(error: httpx.HTTPError) -> RetrievalStatus:
     return RetrievalStatus.CONNECTION_FAILURE
 
 
-async def _read_capped(response: httpx.Response, max_bytes: int) -> tuple[RawBody, bool]:
-    """Read at most ``max_bytes`` of the decoded body, and say whether decoding failed.
+async def _read_capped(
+    response: httpx.Response, max_bytes: int
+) -> tuple[RawBody, bool, httpx.TransportError | None]:
+    """Read at most ``max_bytes`` of the decoded body; say whether decoding failed or it was cut off.
 
     httpx decodes gzip/deflate as it streams, so the cap bounds the *decoded* size and a gzip
     bomb costs at most ``max_bytes``. A body that cannot be decoded (``httpx.DecodingError``)
     is reported to the caller rather than raised: the server answered, so it must not be read
-    as a connection failure that escalates (open issue 42, ``evidence.undecodable``).
+    as a connection failure that escalates (open issue 42, ``evidence.undecodable``). For the same
+    reason a body that is dropped, stalls or times out (``httpx.TransportError``) is returned
+    with what did arrive: raising it would throw away a 403 already received
+    (``evidence.needs_whole_body``). No ``chunk_size``: httpx would hold bytes back until a chunk
+    was full, and lose them when the body was cut off.
 
     Streamed rather than buffered: ``response.aread()`` on a server that
     answers ``/robots.txt`` with a gigabyte would buffer the gigabyte. One
@@ -456,8 +478,9 @@ async def _read_capped(response: httpx.Response, max_bytes: int) -> tuple[RawBod
     size = 0
     truncated = False
     decode_error = False
+    interrupted: httpx.TransportError | None = None
     try:
-        async for chunk in response.aiter_bytes(_CHUNK_BYTES):
+        async for chunk in response.aiter_bytes():
             if size + len(chunk) >= max_bytes:
                 chunks.append(chunk[: max_bytes - size])
                 truncated = size + len(chunk) > max_bytes
@@ -467,15 +490,17 @@ async def _read_capped(response: httpx.Response, max_bytes: int) -> tuple[RawBod
             size += len(chunk)
     except httpx.DecodingError:
         decode_error = True
+    except httpx.TransportError as error:
+        interrupted = error
     content = b"".join(chunks)
     declared = response.headers.get("content-length")
     body = RawBody(
         content=content,
         sha256=hashlib.sha256(content).hexdigest(),
-        truncated=truncated,
+        truncated=truncated or interrupted is not None,
         declared_length=int(declared) if declared and declared.isdigit() else None,
     )
-    return body, decode_error
+    return body, decode_error, interrupted
 
 
 def _tls_info(response: httpx.Response) -> TlsInfo | None:

@@ -55,6 +55,8 @@ __all__ = [
     "confirmed_challenge",
     "detect_challenge",
     "digest_body",
+    "error_text",
+    "needs_whole_body",
     "redact_cookie",
     "redact_header_pairs",
     "retry_after_seconds",
@@ -110,6 +112,15 @@ def digest_body(content: bytes, *, truncated: bool, declared_length: int | None)
         truncated=truncated,
         declared_length=declared_length,
     )
+
+
+def error_text(error: BaseException) -> str:
+    """The error's own message, without the call log Playwright appends to it.
+
+    The log lists every response header, cookie values included, so it must not reach stored
+    evidence. Nor may a failure be classified from it: ``keep-alive: timeout=5`` is not a timeout.
+    """
+    return str(error).partition("\nCall log:")[0].strip()
 
 
 @dataclass(slots=True)
@@ -190,27 +201,41 @@ class ExecutionBuilder:
         error: Exception,
         *,
         addresses: Iterable[str] = (),
+        http_status: int | None = None,
+        headers: tuple[tuple[str, str], ...] = (),
+        final_url: str | None = None,
+        ttfb_ms: float | None = None,
     ) -> AdapterExecution:
-        """A failure, recorded with the same fields a success would carry."""
+        """A failure, recorded with the same fields a success would carry.
+
+        ``http_status``, ``headers``, ``final_url`` and ``ttfb_ms`` are given when the status
+        line and headers did arrive and only the body was lost (``needs_whole_body``): they are
+        evidence, and dropping them would make the record say nothing answered. The partial body
+        is not kept, so nothing can later read it as the whole file.
+        """
+        detail = error_text(error)
+        if http_status is not None:
+            detail = f"HTTP {http_status} arrived, then its body was interrupted: {detail}"
         _logger.info(
             "retrieval_failed",
             adapter=str(self.adapter),
             user_agent=self.user_agent,
             status=str(status),
+            http_status=http_status,
             error_class=type(error).__name__,
         )
         return self.build(
             finished_at=finished_at,
-            final_url=self.hops[-1].url if self.hops else self.requested_url,
+            final_url=final_url or (self.hops[-1].url if self.hops else self.requested_url),
             status=status,
-            http_status=None,
-            headers=(),
+            http_status=http_status,
+            headers=headers,
             body=None,
             validation=None,
             tls=None,
-            ttfb_ms=None,
+            ttfb_ms=ttfb_ms,
             error_class=type(error).__name__,
-            error_detail=str(error),
+            error_detail=detail,
             addresses=addresses,
         )
 
@@ -229,7 +254,20 @@ class ExecutionBuilder:
         challenge_detail: str | None,
         detected_charset: str | None = None,
         addresses: Iterable[str] = (),
+        interrupted: Exception | None = None,
     ) -> AdapterExecution:
+        """An answer. ``interrupted`` is what cut its body short, when something did.
+
+        It is recorded as a validation note and not as ``error_detail``: the origin answered, and
+        an error there is read by the diagnosis as a request that got no answer at all.
+        """
+        notes = classification.notes
+        if interrupted is not None:
+            notes = (
+                f"the body was interrupted ({type(interrupted).__name__}: {error_text(interrupted)[:200]}); "
+                f"the status line and headers arrived and decide the result",
+                *notes,
+            )
         lowered = {name.lower(): value for name, value in headers}
         _logger.info(
             "retrieval_answered",
@@ -240,6 +278,7 @@ class ExecutionBuilder:
             content_type=classification.content_type,
             cf_ray=lowered.get("cf-ray"),
             cf_mitigated=lowered.get("cf-mitigated"),
+            body_interrupted=interrupted is not None,
         )
         return self.build(
             finished_at=finished_at,
@@ -254,7 +293,7 @@ class ExecutionBuilder:
                 declared_charset=classification.declared_charset,
                 detected_charset=detected_charset,
                 looks_like_html=classification.looks_like_html,
-                notes=classification.notes,
+                notes=notes,
             ),
             tls=tls,
             ttfb_ms=ttfb_ms,
@@ -362,6 +401,30 @@ def undecodable(status: RetrievalStatus) -> RetrievalStatus:
     because it is decided by the status line and headers, which did arrive.
     """
     return RetrievalStatus.INVALID_CONTENT if status in _ANSWER_STATUSES else status
+
+
+def needs_whole_body(
+    status: RetrievalStatus, http_status: int, classification: ContentClassification
+) -> bool:
+    """Does this outcome rest on a body that never finished arriving? (ADR 0036)
+
+    Asked only when a body was cut off, stalled or timed out after its status line and headers
+    had arrived. Almost every outcome is decided by those alone, and then it stands: a 403 is a
+    refusal, a 429 a rate limit, ``cf-mitigated: challenge`` a challenge and a 404 an absence,
+    however much of the page that came with it was lost. Reporting one of those as a connection
+    failure would escalate past a refusal, which ``may_escalate`` exists to prevent.
+
+    Only a 2xx needs its body, because the body is the file. Half a robots.txt is not one: its
+    missing half may hold the ``Disallow``. So it is the transport failure it was, which is not a
+    refusal. Markup is the exception, since no missing half turns an HTML page into a robots.txt.
+    """
+    if status in _ANSWER_STATUSES:
+        return True
+    return (
+        status is RetrievalStatus.INVALID_CONTENT
+        and SUCCESS_FLOOR <= http_status < REDIRECT_FLOOR
+        and not classification.looks_like_html
+    )
 
 
 def classify_outcome(  # noqa: PLR0911 - a flat status map, one return per outcome

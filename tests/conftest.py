@@ -238,6 +238,22 @@ def configured_camoufox_executable() -> str | None:
         return None
 
 
+EXTRA_RUNG_SWITCHES: Final = tuple(
+    f"ROBOTS_INTEL__RETRIEVAL__ENABLE_{name}" for name in ("CURL_CFFI", "PLAYWRIGHT", "CAMOUFOX")
+)
+
+
+@pytest.fixture
+def http_only_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The rungs above http off, for a test that configures the application through the environment.
+
+    They are on by default (ADR 0036), and a test that is not about them must not start a real
+    browser because its fixture server happened to answer slowly.
+    """
+    for name in EXTRA_RUNG_SWITCHES:
+        monkeypatch.setenv(name, "false")
+
+
 @pytest.fixture
 def local_settings(tmp_path: Path) -> Settings:
     """Settings aimed at a local fixture server.
@@ -247,6 +263,10 @@ def local_settings(tmp_path: Path) -> Settings:
     outside a test environment. The rate limit is raised so a test that makes
     several requests to one host does not spend a second per request proving
     politeness that ``tests/integration/test_rate_limiter.py`` proves directly.
+
+    Only the http rung is on, for the reason in ``http_only_environment``. What a
+    default installation does is proved in ``tests/integration/test_default_ladder.py``,
+    from ``Settings`` with nothing set.
     """
     return Settings(
         environment="ci",
@@ -255,6 +275,11 @@ def local_settings(tmp_path: Path) -> Settings:
             allow_private_addresses=True,
             requests_per_second_per_host=10.0,
             timeout_seconds=5.0,
+            enable_curl_cffi=False,
+            enable_playwright=False,
+            enable_camoufox=False,
+            # A test that asks for Camoufox by name never looks up a public host by accident.
+            camoufox_public_hosts=False,
         ),
     )
 

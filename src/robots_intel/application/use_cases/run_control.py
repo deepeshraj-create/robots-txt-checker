@@ -12,8 +12,8 @@ Two rules decided with the user before Stage 9b:
   ADR 0029 discovery, the http/www variants and history all run on the queued
   path, and a run may choose its retrieval methods and their order; what is
   still refused is an empty or repeated method list (a 422). Choosing a method
-  never changes what it may do: Camoufox with no ``browser_allowed_hosts`` is
-  confined to loopback, and escalation is ``may_escalate``'s alone.
+  never changes what it may do: a browser rung still serves only the hosts its
+  configuration allows, and escalation is ``may_escalate``'s alone.
 * **Validating or uploading never starts a run.** :class:`ValidateInputs` only
   plans; :class:`StartRun` is the one thing that enqueues work.
 """

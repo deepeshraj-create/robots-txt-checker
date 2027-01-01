@@ -47,10 +47,10 @@ from robots_intel.interfaces.composition import Container, build_container
 __all__ = ["build_parser", "main"]
 
 EXTRA_ADAPTERS: Final = ("curl_cffi", "playwright", "camoufox")
+"""The rungs above plain HTTP, each on unless the configuration turns it off (ADR 0036)."""
 VARIANTS: Final = ("http", "www", "port")
 SOURCES: Final = ("ct", "cc")
 ARCHIVES: Final = ("wayback", "cc")
-"""The rungs above plain HTTP, each off unless the configuration enables it."""
 
 EXIT_OK: Final = 0
 EXIT_INCOMPLETE: Final = 1
@@ -129,7 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="NAME",
         help=(
-            "enable an extra rung of the retrieval ladder. Repeatable. The ladder escalates "
+            "limit this run to http plus the rungs named here. Repeatable. Without it the run uses "
+            "the configured ladder: all four rungs, unless one is turned off. The ladder escalates "
             "only when the server gave no answer at all, and never after a refusal."
         ),
     )
@@ -299,7 +300,7 @@ def _version(settings: Settings) -> int:
 
 
 def _with_adapters(settings: Settings, names: Sequence[str] | None) -> Settings:
-    """``--adapter`` turns a rung on for this run only.
+    """``--adapter`` chooses the rungs above http for this run only, replacing the configured ones.
 
     A copy rather than a mutation: ``Settings`` is the one place the
     environment is read, and a command-line flag that edited it in place would
@@ -351,9 +352,7 @@ async def _adapters(settings: Settings, *, selftest: bool = False) -> int:
 
     Prints every rung the ladder knows, not only the ones this configuration
     enables, and says which are off. The question this answers is "would
-    Camoufox work if I turned it on", so reporting only what is already on
-    would answer a different one — and on a default configuration it would
-    print a single line about HTTP and nothing else.
+    Camoufox work here", so a rung somebody turned off is reported too.
 
     A browser rung is also *launched*, because this host is the reason that
     distinction exists: Camoufox's build is installed, passes every
@@ -375,7 +374,7 @@ async def _adapters(settings: Settings, *, selftest: bool = False) -> int:
             state = "usable" if availability.usable else "UNUSABLE"
             print(f"{adapter.name}: {state} ({availability.version or 'unknown version'})")
             if not enabled[adapter.name]:
-                print(f"  off in this configuration: pass --adapter {adapter.name} to enable it")
+                print(f"  off in this configuration: pass --adapter {adapter.name} to use it for one run")
             if availability.browser_path:
                 print(f"  browser: {availability.browser_path}")
             if availability.reason:

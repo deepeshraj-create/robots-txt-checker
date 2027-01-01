@@ -210,10 +210,11 @@ class Container:
     def retrieval_ladder(self) -> AdapterLadder:
         """The rungs this configuration enables, in escalation order.
 
-        Every rung past the first is off by default. Each is an optional
-        dependency and two of them are browsers, so a minimal install must
-        work, and a deployment that wants a browser has to say so. The order is
-        ``AdapterName``'s own: cheapest and plainest first.
+        All four by default (ADR 0036). Each past the first is an optional
+        dependency and two of them are browsers, so a minimal install still
+        works: the ladder skips a rung that is missing or will not start, and
+        records why. The order is ``AdapterName``'s own: cheapest and plainest
+        first.
 
         The adapters are built here rather than in ``AdapterLadder``, which
         owns none of them: the ladder decides when to take the next rung and
@@ -230,7 +231,7 @@ class Container:
         Any rung may be chosen, enabled in the configuration or not: the configuration only sets
         the default. What a rung may do is unchanged by choosing it: every request still passes
         the one policy, SSRF guard and rate limiter, a browser still aborts everything but the
-        robots.txt (Camoufox confined by ``browser_allowed_hosts``, loopback only when empty),
+        robots.txt and serves only the hosts its configuration allows (``camoufox_allow_list``),
         and the ladder still escalates only past a no-answer status (``may_escalate``).
         """
         if not names or len(set(names)) != len(names):
@@ -291,11 +292,12 @@ class Container:
             executable=retrieval.camoufox_executable,
             launch_timeout_seconds=retrieval.browser_launch_timeout_seconds,
         )
-        # Never ``None``: an empty list confines Camoufox to loopback (CF-29).
-        return self._browser_adapter(engine, frozenset(retrieval.browser_allowed_hosts))
+        # ``None`` (any public host) only when the operator's settings say so (CF-29, ADR 0036).
+        allowed = retrieval.camoufox_allow_list
+        return self._browser_adapter(engine, allowed, any_public_host=allowed is None)
 
     def _browser_adapter(
-        self, engine: BrowserEngine, allowed_hosts: frozenset[str] | None
+        self, engine: BrowserEngine, allowed_hosts: frozenset[str] | None, *, any_public_host: bool = False
     ) -> BrowserRetrievalAdapter:
         retrieval = self.settings.retrieval
         directory = retrieval.browser_diagnostics_dir
@@ -306,6 +308,7 @@ class Container:
             rate_limiter=self.rate_limiter,
             engine=engine,
             allowed_hosts=allowed_hosts,
+            any_public_host=any_public_host,
             browser_slots=self._browser_slots,
             launch_retry_seconds=retrieval.browser_launch_retry_seconds,
             diagnostics_dir=Path(directory) if directory else None,

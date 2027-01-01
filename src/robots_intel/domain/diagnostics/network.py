@@ -286,6 +286,10 @@ def diagnose_observed_errors(observation: Observation) -> tuple[Finding, ...]:
     """
     findings: list[Finding] = []
     for response in observation.responses:
+        if response.interrupted:
+            # An answer did arrive, so none of this module's explanations holds. The HTTP module
+            # says what happened (``http_answer_interrupted``).
+            continue
         _, found = diagnose_reported_error(response.error, source=response.source)
         findings.extend(found)
     if observation.reported_error is not None:

@@ -156,8 +156,10 @@ jobs:
       - name: pip-audit over the lockfile
         # Exported rather than run against the environment: pip-audit tries to
         # look this project up on PyPI, where it does not exist, and fails.
+        # --no-deps: the export already pins every package. Letting pip resolve it again
+        # would audit orjson, which uv.lock excludes and nothing installs (ADR 0037).
         run: |
           uv export --format requirements-txt --all-extras --no-emit-project --no-hashes -o requirements.audit.txt
-          uv run pip-audit --strict -r requirements.audit.txt
+          uv run pip-audit --strict --no-deps --disable-pip -r requirements.audit.txt
       - name: bandit
         run: uv run bandit -q -c pyproject.toml -r src

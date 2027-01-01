@@ -3232,3 +3232,18 @@ and has no caller yet.
   `-m nocrawl` 651 passed, 2 skipped; `-m camoufox` 77 passed, 0 skipped;
   `-m "browser and not camoufox"` 110 passed; settings and browser subset in reverse order 2474
   passed. The `live` tests were edited and collected, not run.
+
+## orjson replaced by the patched fork (ADR 0037), 2027-01-01, on `fix/orjson-security`
+
+- **Why.** `pip-audit` in CI reported four vulnerabilities in orjson 3.13.0, the newest release. None
+  has a fixed version. Only Camoufox and fpgen import it; our code never does.
+- **Change.** The `camoufox` extra requires `meteorjson[orjson]`, and `uv.lock` excludes orjson. No
+  other package changed version. The audit command in CI and `tasks.ps1` now checks exactly the
+  pinned list (`--no-deps --disable-pip`).
+- **Tests.** New `tests/integration/test_json_library.py`: the four bugs fail on orjson 3.13.0 and
+  pass with the fork.
+- **Evidence:** full suite 4104 passed, 3 skipped, coverage 94.80%, parser gate 98%; `-m nocrawl` 651
+  passed, 2 skipped; `-m camoufox` 77 passed; `-m "browser and not camoufox"` 110 passed. ruff,
+  format, `mypy --strict` (312 files), import contracts 4/4 and bandit clean; `pip-audit`: no known
+  vulnerabilities.
+- **Limits:** the fork is maintained until 31 May 2027 (LIMITATIONS §2.49).

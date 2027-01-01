@@ -1104,6 +1104,15 @@ What is still not covered:
   `browser_allowed_hosts` is filled in.
 - **An unreachable origin takes longer.** Four methods may each use `retrieval.timeout_seconds`.
 
+### 2.49 A temporary fork stands in for orjson (ADR 0037, 2027-01-01)
+
+- **`meteorjson` is maintained until 31 May 2027 only.** It replaces orjson, which has four unfixed
+  vulnerabilities. Before that date, move to a fixed orjson or to a Camoufox that does not need it.
+- **The fork has three medium advisories of its own without a release yet** (dataclasses, time zone
+  objects that raise, NumPy datetimes). Camoufox was not found to serialise any of them. Take
+  the next `meteorjson` release when it appears.
+- **Installing with plain pip brings orjson back.** Only uv reads the exclusion in `pyproject.toml`.
+
 ## 3. Known narrow behaviours worth knowing about
 
 ### 3.1 Encoding detection prefers the bytes over the declaration

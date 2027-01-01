@@ -32,7 +32,10 @@ dependencies = [
 # every adapter reports availability() and health() instead of failing at import time.
 curl = ["curl-cffi>=0.7"]
 playwright = ["playwright>=1.47"]
-camoufox = ["camoufox[geoip]>=0.4"]
+# camoufox and fpgen import orjson, which has unfixed memory-safety and key-confusion bugs
+# (PYSEC-2026-4403..4406). meteorjson is the patched fork; its "orjson" extra answers
+# `import orjson` with the fork. [tool.uv] below keeps orjson itself out. ADR 0037.
+camoufox = ["camoufox[geoip]>=0.4", "meteorjson[orjson]>=3.13,<4"]
 postgres = ["asyncpg>=0.29"]
 
 [project.scripts]
@@ -56,6 +59,10 @@ dev = [
     "httpx2>=2.18",           # starlette.testclient requires it; httpx alone is deprecated there
     "trustme>=1.2.1",     # real certificates for the TLS fixture matrix; ADR 0011, AUDIT R-09
 ]
+
+[tool.uv]
+# No fixed orjson release exists, so nothing may install it. Remove this with the fork; ADR 0037.
+exclude-dependencies = ["orjson"]
 
 [build-system]
 requires = ["hatchling"]

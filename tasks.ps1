@@ -162,7 +162,7 @@ switch ($Task.ToLowerInvariant()) {
         Invoke-Step 'pip-audit' {
             uv export --format requirements-txt --all-extras --no-emit-project --no-hashes `
                 -o requirements.audit.txt
-            uv run pip-audit --strict -r requirements.audit.txt
+            uv run pip-audit --strict --no-deps --disable-pip -r requirements.audit.txt
         }
         Invoke-Step 'bandit' { uv run bandit -q -c pyproject.toml -r src }
     }

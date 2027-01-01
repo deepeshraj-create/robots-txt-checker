@@ -273,6 +273,9 @@ the field names promise.
 
 Doing it properly needs a resolver library (`dnspython`) and so an ADR. Nothing
 claims the detail in the meantime, and no report shows those fields.
+`dnspython` had been declared as a dependency without any code using it; it was
+removed on 2026-12-12 (`docs/reports/CODEBASE_ORGANISATION_AND_CLEANUP_REPORT.md`).
+Adding it back is part of that future ADR.
 
 ### 2.13 No certificate has been seen on a live origin
 

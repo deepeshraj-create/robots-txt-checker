@@ -49,7 +49,6 @@ def _nullable(schema: dict[str, Any]) -> dict[str, Any]:
 
 STR: Final = {"type": "string"}
 INT: Final = {"type": "integer"}
-NUM: Final = {"type": "number"}
 BOOL: Final = {"type": "boolean"}
 OBJ: Final = {"type": "object"}
 

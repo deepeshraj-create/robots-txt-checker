@@ -3164,3 +3164,29 @@ and has no caller yet.
 - **Also fixed:** `scripts/export_openapi.py` now writes LF on Windows (it wrote CRLF).
 - **Open:** export and CLI report do not carry the summary; older origins show "not
   recorded" until reanalysed (LIMITATIONS §2.47).
+
+## Codebase organisation and cleanup, 2026-12-12, uncommitted
+
+- **Audit and decisions:** `docs/reports/CODEBASE_ORGANISATION_AND_CLEANUP_REPORT.md`. The
+  owner approved the subset below; issue 48 records and the parent-folder notes were left as
+  they are.
+- **Dependencies removed:** `dnspython` (main) and `pre-commit` (dev). Neither is imported,
+  directly or dynamically, nor used by CI, `tasks.ps1` or `Makefile`. `uv.lock` lost 8
+  packages: those two plus `cfgv`, `distlib`, `identify`, `nodeenv`, `python-discovery`,
+  `virtualenv`. No other version changed. `LIMITATIONS.md` §2.12 notes the removal.
+- **Unused symbols removed:**
+  - `RetrievalPolicyError`, with its unused `retrieval_policy_error` row in the API's
+    `DOMAIN_STATUS`;
+  - `STANDARD_KEYS`, `_OWNER`, `NO_PROVIDER`, `NUM`.
+- **Empty package removed:** `tests/regression/`. Test collection is unchanged: 3944 of 4042
+  collected.
+- **Documentation:** the `docs/ARCHITECTURE.md` test-layout diagram now places the CF and R
+  tests in `tests/unit` and `tests/integration`.
+- **Verified:**
+  - full `pytest --cov`: 3941 passed, 3 skipped, coverage 94.48%. The first run had one fuzz
+    timeout on `GET /api/v1/adapters?check_health=true`, under load. It passed 3 of 3 times
+    alone and in the second full run.
+  - `-m nocrawl`: 651 passed, 2 skipped.
+  - real `-m "camoufox or (nocrawl and browser)"`: 53 passed.
+  - ruff, format, `mypy --strict`, import contracts 4/4, bandit: clean. OpenAPI and report
+    schema current; `uv lock --check` passes; alembic up/down/up on a scratch DB.

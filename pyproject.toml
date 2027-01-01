@@ -23,7 +23,6 @@ dependencies = [
     "openpyxl>=3.1",
     "charset-normalizer>=3.3",
     "pyyaml>=6.0",
-    "dnspython>=2.6",
     "prometheus-client>=0.21",
     "cryptography>=51.0.1",   # X.509 parsing for the TLS probe; ADR 0011
 ]
@@ -52,7 +51,6 @@ dev = [
     "pip-audit>=2.7",
     "bandit>=1.7",
     "vulture>=2.11",
-    "pre-commit>=3.8",
     "types-pyyaml>=6.0",
     "protego>=0.3",            # differential testing of the parser/matcher only
     "httpx2>=2.18",           # starlette.testclient requires it; httpx alone is deprecated there

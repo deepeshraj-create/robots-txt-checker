@@ -66,7 +66,6 @@ DOMAIN_STATUS: dict[str, int] = {
     "ssrf_blocked": 403,
     "too_many_redirects": 502,
     "policy_violation": 403,
-    "retrieval_policy_error": 500,
     "configuration_error": 500,
     "adapter_unavailable": 503,
     "no_usable_adapter": 503,

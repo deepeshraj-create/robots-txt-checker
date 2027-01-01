@@ -98,10 +98,6 @@ def outcome_class(status: RetrievalStatus | None, *, captcha: bool = False) -> O
 
 
 _STOP: Final = "No automatic retry. Retrieval stopped for this origin; asking again changes nothing."
-_OWNER: Final = (
-    "Only the site owner can change this, for example by allowing this bot's documented "
-    "User-Agent in their security rules; record that configuration, do not work around it."
-)
 
 _TEXT: Final[dict[OutcomeClass, tuple[str, bool, str, bool]]] = {
     # outcome: (what happened, restriction, retry, owner action)

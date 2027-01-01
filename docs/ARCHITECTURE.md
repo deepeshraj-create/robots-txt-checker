@@ -484,7 +484,7 @@ graph TB
     u["tests/unit/<br/>normalisation · SSRF · classification<br/>parser · matcher · bots · reporting"]
     i["tests/integration/<br/>each adapter vs the fixture server<br/>DB + re-analysis · cassettes · API contracts"]
     e["tests/e2e/<br/>Playwright drives the dashboard<br/>and downloads every export"]
-    r["tests/regression/<br/>CF-01..CF-46 capability tests<br/>R-01..R-13 legacy-bug tests<br/>legacy fixture differential"]
+    r["CF-01..CF-46 capability tests and R-01..R-13 legacy-bug tests<br/>live beside the code they cover, mostly in<br/>tests/unit/ and tests/integration/ (each names its CF/R id)<br/>protego differential: tests/unit/test_protego_differential.py"]
     fx --> nc
     fx --> i
     fx --> e

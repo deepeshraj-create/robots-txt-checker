@@ -26,7 +26,6 @@ from robots_intel.domain.status import DirectiveClass, DirectiveStanding
 __all__ = [
     "DIRECTIVES",
     "MISSPELLINGS",
-    "STANDARD_KEYS",
     "DirectiveSpec",
     "canonical_key",
     "classify_key",
@@ -55,9 +54,6 @@ class DirectiveSpec:
 
 TRANSPOSITION_DIFFERENCES: Final = 2
 """Two differing positions is what a swap of adjacent characters looks like."""
-
-STANDARD_KEYS: Final = frozenset({"user-agent", "allow", "disallow"})
-"""RFC 9309 section 2.2. Everything else is an extension at best."""
 
 _SPECS: Final[tuple[DirectiveSpec, ...]] = (
     DirectiveSpec(

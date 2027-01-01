@@ -30,7 +30,6 @@ __all__ = [
     "ParserProfileError",
     "PolicyViolationError",
     "RefusedProposalError",
-    "RetrievalPolicyError",
     "RunStateConflictError",
     "SsrfBlockedError",
     "TooManyRedirectsError",
@@ -192,16 +191,6 @@ class TooManyRedirectsError(PolicyViolationError):
         self.url = url
         self.hops = hops
         self.limit = limit
-
-
-class RetrievalPolicyError(PolicyViolationError):
-    """An adapter was asked to do something the policy forbids.
-
-    A programming error rather than a data problem: for example asking an
-    adapter to escalate after a refusal, or to fetch a sub-resource.
-    """
-
-    code = "retrieval_policy_error"
 
 
 # --------------------------------------------------------------------------- #

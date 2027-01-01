@@ -49,7 +49,6 @@ ANSWERED_OK: Final = frozenset({RetrievalStatus.SUCCESS.value, RetrievalStatus.R
 NO_FILE: Final = frozenset({RetrievalStatus.NOT_FOUND.value})
 """The origin answered that there is no robots.txt: a result, not a failure."""
 CHALLENGE: Final = RetrievalStatus.CHALLENGE_DETECTED.value
-NO_PROVIDER: Final = frozenset({"none"})
 RESTRICTIVE: Final = (BotVerdict.FULLY_BLOCKED.value, BotVerdict.PARTIALLY_BLOCKED.value)
 ACTIVE_RUNS: Final = (RunState.PENDING.value, RunState.RUNNING.value)
 FINISHED_RUNS: Final = (RunState.COMPLETED.value, RunState.COMPLETED_WITH_FAILURES.value)

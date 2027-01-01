@@ -13,8 +13,9 @@ uv 0.10.6. **Linux and macOS are unverified.**
 - **Python 3.12** (`requires-python = "==3.12.*"`).
 - **uv** (the project is locked with `uv.lock`; plain `pip` is not supported).
 - **Git**, to obtain the source.
-- Optional, for the browser rungs: a Playwright Chromium and a Camoufox build. They are large
-  downloads and need network access. The platform never downloads or deletes a browser itself
+- For the two browser methods, which are on by default: a Playwright Chromium and a Camoufox
+  build. They are large downloads and need network access. Without them the tool works, and each
+  of those methods is skipped with its reason. The platform never downloads or deletes a browser itself
   (ADR 0034).
 
 ## 2. Install
@@ -50,7 +51,13 @@ uv run robots-intel adapters      # which of http, curl_cffi, playwright, camouf
 Optional browser installs (network): `uv run playwright install chromium`. A Camoufox build that
 was fetched inside the MSIX-packaged Claude desktop app launches only by its real path: set
 `ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_EXECUTABLE` (ADR 0031). A rung that cannot launch is reported as
-not usable; it is never silently skipped.
+not usable; it is never silently skipped. After a failed launch it is tried again once
+`ROBOTS_INTEL__RETRIEVAL__BROWSER_LAUNCH_RETRY_SECONDS` (300 by default) have passed.
+
+All four methods are on by default and are tried in that order (ADR 0036). Two settings narrow the
+browsers: `ROBOTS_INTEL__RETRIEVAL__BROWSER_ALLOWED_HOSTS` limits both to the sites it lists, and
+`ROBOTS_INTEL__RETRIEVAL__CAMOUFOX_PUBLIC_HOSTS=false` keeps Camoufox on this machine until sites
+are listed.
 
 ## 5. Start the dashboard
 

@@ -128,7 +128,8 @@ Chromium's equivalent redirect-hop test passes in
 the normal configuration. **In the normal configuration, inside the Claude desktop app, Camoufox
 still does not launch and every Camoufox test still skips** — that environment limitation is not
 fixed. Camoufox has never been enabled against a real website, and `retrieval.enable_camoufox`
-stays off until a normal-configuration or CI launch is recorded.
+stays off until a normal-configuration or CI launch is recorded. *(Superseded 2027-01-01: that
+launch was recorded on 2026-12-10, below, and every rung is on by default since ADR 0036.)*
 
 **Configured 2026-12-10 ([ADR 0031](adr/0031-camoufox-executable-path.md)).**
 `retrieval.camoufox_executable` names the binary's real path, and the engine passes it as
@@ -147,9 +148,9 @@ What is still true:
   deletes it. The durable fix is `uv run camoufox fetch` from an ordinary terminal, which
   downloads about 1.3 GB; that is the operator's decision. Playwright's Chromium is in the same
   store: the review start script sets `PLAYWRIGHT_BROWSERS_PATH` to it.
-- **Camoufox has never been run against a real website.** With
-  `retrieval.browser_allowed_hosts` empty it serves loopback only, and a real host is skipped
-  with that reason (§2.39).
+- **Camoufox has never been run against a real website.** Since ADR 0036 it is allowed to be:
+  it is on by default and may try any public host after the earlier methods got no answer
+  (§2.48). `retrieval.camoufox_public_hosts=false` keeps it on loopback until hosts are listed.
 
 ### 2.4 Playwright is proven on Chromium only
 
@@ -165,10 +166,12 @@ Three gaps, all consequences of fetching through Playwright's own network
 stack rather than ours (ADR 0009 §5):
 
 - **No DNS pin.** Chromium has no equivalent of `CURLOPT_RESOLVE`. The SSRF
-  guard approves the host before the request and cannot verify afterwards
-  which address was reached, so a DNS answer that changes in between is not
-  caught on this rung. The httpx and curl_cffi rungs verify the peer address
-  after the fact and do catch it.
+  guard approves the host before the request, and Playwright resolves the name
+  again. Since ADR 0036 the address actually reached is checked afterwards, and
+  an answer from a non-public one is discarded unread. That is later than on the
+  httpx and curl_cffi rungs: the request has already been sent. It is also
+  missing when the body was interrupted (Playwright then hands over no response
+  to ask) and for the first request to an IP literal, which was checked before.
 - **No TLS evidence.** `route.fetch` exposes no handshake detail, so the
   browser rungs report `tls=None` where the other two report a session
   summary.
@@ -938,7 +941,7 @@ What is still not covered:
 - **When every chosen method is skipped for an origin**, nothing is sent and no retrieval
   status is invented. The job fails once, not three times, and the run page lists the origin
   under "Origins with no stored result" with each method's reason. Example: Camoufox alone for
-  a real host with no allow-list. Such an origin has no row in the results or exports; it
+  a real host that is not on a non-empty `browser_allowed_hosts`. Such an origin has no row in the results or exports; it
   appears only in that list and in the run's failed count.
 
 ### 2.40 The egress-region check (ADR 0030, 2026-12-10, uncommitted)
@@ -1081,6 +1084,26 @@ What is still not covered:
   documented fallback lists, and none of those lists names our token. So, in practice, a
   match is our own name, `*`, or nothing.
 
+### 2.48 Four methods by default, and interrupted answers (ADR 0036, 2027-01-01, uncommitted)
+
+- **No real website was contacted.** Everything is proven on loopback fixtures and stubs. How often
+  a real origin cuts a refusal short, and how often a later method then succeeds, is unmeasured.
+- **Camoufox needs its real path on this host.** With `retrieval.camoufox_executable` set,
+  `pytest -m camoufox` gave 77 passed, 0 skipped (2027-01-01), run from inside the Claude desktop
+  app. Without it the launch fails with `spawn UNKNOWN` and the method is skipped with that reason.
+- **Camoufox's own network identity is probably not what an origin sees.** Both browser methods
+  fetch through `route.fetch`, which is Playwright's own HTTP client, not the browser's. So the
+  fourth method may succeed no more often than the third. Seen in the code path, not measured.
+- **An interrupted answer on the browser rungs is read from Playwright's call log**, which is not a
+  stable interface. A future Playwright could change it; the tests would fail, and the effect would
+  be a technical failure instead of the real status.
+- **On those rungs the partial body is lost.** An interrupted challenge that is recognisable only
+  from its page text, with no `cf-mitigated` header, is then recorded by its status alone: a 403 is
+  still `access_denied` and stops, but a 200 is a technical failure and may escalate.
+- **A redirect to another host is checked by the address guard, not by any list,** unless
+  `browser_allowed_hosts` is filled in.
+- **An unreachable origin takes longer.** Four methods may each use `retrieval.timeout_seconds`.
+
 ## 3. Known narrow behaviours worth knowing about
 
 ### 3.1 Encoding detection prefers the bytes over the declaration
@@ -1126,6 +1149,10 @@ curl's still bounds the connect phase, and ours bounds the hop. The practical
 consequence is that a `TimeoutError` from that rung may come from either, and
 only the elapsed time distinguishes them. ADR 0009 §9.
 
+*Changed 2027-01-01 (ADR 0036):* `CurlOpt.TIMEOUT_MS` is now set as well and does bound the whole
+transfer, and curl reports the answer it had when time ran out. Ours fires two seconds later, as a
+backstop only.
+
 ### 3.6 A redirect chain can take up to five times the configured timeout
 
 The timeout is per hop on every rung, matching what `httpx` does for a single
@@ -1134,6 +1161,9 @@ responses can therefore spend five deadlines. Bounding the whole attempt
 instead would be a different and defensible choice; it is not what is
 implemented, and a per-origin wall-clock budget belongs with the Stage 9 job
 queue rather than inside an adapter.
+
+*Changed 2027-01-01 (ADR 0036):* this holds for http and curl_cffi only. The browser rungs now give
+the whole chain one timeout.
 
 ### 3.7 Discovery and history are off by default
 

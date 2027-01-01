@@ -3190,3 +3190,45 @@ and has no caller yet.
   - real `-m "camoufox or (nocrawl and browser)"`: 53 passed.
   - ruff, format, `mypy --strict`, import contracts 4/4, bandit: clean. OpenAPI and report
     schema current; `uv lock --check` passes; alembic up/down/up on a scratch DB.
+
+## Retrieval improvements (ADR 0036), 2027-01-01, uncommitted
+
+- **Bug A fixed.** A 403, 429, challenge or other answer keeps its status, headers and
+  `Retry-After` when its body is cut off, stalls or times out, on all four methods. Only an
+  interrupted 2xx stays a technical failure and may escalate.
+- **Bug B fixed.** One site's browser error no longer reaches the next site, for Playwright and
+  Camoufox. The route handler never raises.
+- **Defaults.** curl_cffi, Playwright and Camoufox are on. New setting
+  `retrieval.camoufox_public_hosts` (default `true`): with no host list, Camoufox may try any
+  public host. The SSRF guard, `may_escalate` and the order are unchanged.
+- **Found on the way and fixed:** a failed browser launch is retried after
+  `browser_launch_retry_seconds` (the ladder used to remember it for the life of the process); the
+  browser rungs check the address they reached; the diagnosis of a cut-off 200 no longer says both
+  "served the document" and "no answer arrived".
+- **Evidence (loopback only):**
+  - `pytest --cov --cov-fail-under=85`: 4092 passed, 3 skipped, coverage 94.80%; parser gate 98%.
+    Three dashboard wording cases were added to `test_default_ladder.py` after that run: 43 passed.
+  - `-m nocrawl`: 651 passed, 2 skipped.
+  - `-m browser`, without the dashboard file: 107 passed, 21 skipped (Camoufox without its path).
+  - `-m camoufox` with `retrieval.camoufox_executable` set: 77 passed, 0 skipped.
+  - `-m "browser and not camoufox" tests/e2e`: 3 passed; new screenshots directory
+    `var/screenshots/e2e-20270101T081620Z-14312-7f9867/`.
+  - ruff, format, `mypy --strict` (311 files), import contracts 4/4: clean. OpenAPI regenerated
+    (one description) and current.
+- **No migration, no dependency change, no commit.** Limits: `LIMITATIONS.md` §2.48.
+
+## Test isolation from `.env`, 2027-01-01, uncommitted
+
+- **Why.** A local `.env` naming the Camoufox build made one settings test fail and one Camoufox
+  test skip. Tests could read this machine's settings.
+- **Change (tests only).** `tests/conftest.py` hides `.env` and every `ROBOTS_INTEL__` variable from
+  all tests. The real-browser and `live` tests ask for this machine's settings by name
+  (`OPERATOR_SETTINGS`, `configured_camoufox_executable`), read from the project folder wherever
+  pytest starts. A configured Camoufox that is on disk and does not launch now fails the
+  fourth-method test instead of skipping it.
+- **Found in reverse order:** loggers kept the closed output stream of an earlier test, which failed
+  two tests in `test_browser_shutdown.py`. Fixed in `conftest.py`.
+- **Evidence, with only `.env` configured:** full suite 4098 passed, 3 skipped, coverage 94.80%;
+  `-m nocrawl` 651 passed, 2 skipped; `-m camoufox` 77 passed, 0 skipped;
+  `-m "browser and not camoufox"` 110 passed; settings and browser subset in reverse order 2474
+  passed. The `live` tests were edited and collected, not run.

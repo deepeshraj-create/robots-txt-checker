@@ -29,7 +29,10 @@ Data handling:       stored in <database>; reports kept for <period>
 
 1. **Before.**
    - Confirm the UA is not the placeholder: `/readyz` shows no placeholder warning.
-   - Set `retrieval.browser_allowed_hosts` to the approved browser hosts only.
+   - Set `retrieval.browser_allowed_hosts` to the approved browser hosts only. This step matters
+     more since ADR 0036: with the list empty, both browser methods may try any public host.
+   - Turn off every method that is not ticked (`retrieval.enable_<method>=false`): all are on by
+     default.
    - Use a separate database (`ROBOTS_INTEL__DATABASE__URL`), never `var/robots_intel.db`.
    - Keep `allow_private_addresses` off.
 2. **Dry check.** Run `uv run robots-intel adapters` and `uv run robots-intel egress`. Both are

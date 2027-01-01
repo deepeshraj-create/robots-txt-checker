@@ -399,6 +399,12 @@ handler**, and the bait homepage was served. So the handler runs the redirect ho
 `route.fetch(max_redirects=0)`, SSRF-checking each `Location`. Fetching that way costs the peer
 address, the TLS detail and the streaming cap, and Chromium cannot be DNS-pinned at all — all four
 limitations are stated in `docs/LIMITATIONS.md` §2.5 rather than worked around. ADR 0009 §3–§5.
+Since ADR 0036 the peer address is recovered from Playwright and checked after the request.
+
+**Interrupted answers (ADR 0036).** When the body is cut off, stalls or times out, the status line
+and headers that arrived still decide the result, so a refusal is never read as a connection
+failure and escalated past. Only a 2xx needs its whole body: interrupted, it is a technical failure,
+and its partial text is not stored. `evidence.needs_whole_body` holds the rule for every rung.
 
 ## 8. Persistence model
 

@@ -18,8 +18,8 @@ uv run alembic upgrade head          # create or upgrade the database
 uv run robots-intel adapters         # which retrieval rungs work on this machine
 ```
 
-Browser rungs need their browsers: `uv run playwright install chromium` (a large download;
-needs network access).
+Browser rungs are on by default and need their browsers: `uv run playwright install chromium` (a
+large download; needs network access). Without one, that rung is skipped with its reason.
 
 ## Everyday commands
 

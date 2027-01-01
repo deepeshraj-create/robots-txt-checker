@@ -127,7 +127,8 @@ you hit a TLS failure against an internal host, that is the thread to pull.
 
 ### Browser adapters
 
-Playwright and Camoufox are optional extras and download browser binaries:
+Playwright and Camoufox are on by default (ADR 0036), but each is an optional extra whose browser
+is a separate download. Until it is there, that method is skipped and the reason is recorded:
 
 ```powershell
 uv sync --extra playwright

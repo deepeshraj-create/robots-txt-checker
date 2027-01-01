@@ -112,6 +112,15 @@ through the browsers; that was refused as circumvention and is **not** implement
 stops and is reported, as the rule above requires. The ADR 0029 per-run override survives only as
 a legacy programmatic/API capability. [ADR 0032](docs/adr/0032-automatic-retrieval-no-manual-selection.md).
 
+All four rungs are **on by default**, everywhere a run can start. A refusal whose body is cut off or
+stalls is still a refusal: each adapter keeps the status and headers that arrived
+(`evidence.needs_whole_body`), and only an interrupted 2xx escalates. A Playwright route handler
+must **never raise**: Playwright throws what it raises into the next site's attempt. With no host
+list, both browser rungs may try any *public* host (`camoufox_public_hosts=false` confines Camoufox
+to loopback); the SSRF guard, not the list, is what keeps private networks out. Tests that are not
+about the extra rungs turn them off (`tests/conftest.py`).
+[ADR 0036](docs/adr/0036-four-methods-by-default-and-interrupted-answers.md).
+
 `cf-mitigated: challenge` makes an answer `CHALLENGE_DETECTED` at **any** status, so a
 challenged 404 is never read as "no robots.txt" (full allow) and a challenged 200 is never parsed.
 Both retrieval (`evidence.confirmed_challenge`) and the Master Agent read the header through the

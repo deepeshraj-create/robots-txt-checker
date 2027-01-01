@@ -47,7 +47,8 @@ Details: `docs/ARCHITECTURE.md` and the ADRs in `docs/adr/`.
 
 ## 3. Prerequisites
 
-Python 3.12 and uv. Optional: a Playwright Chromium and a Camoufox build for the browser rungs.
+Python 3.12 and uv. For the two browser methods, also a Playwright Chromium and a Camoufox build.
+Without them the tool still works: those methods are skipped and the reason is recorded.
 Verified on Windows 11 only; Linux and macOS are unverified. See `docs/SETUP.md`.
 
 ## 4. Installation
@@ -83,15 +84,21 @@ the configuration was refused. Every command is listed in `docs/COMMANDS.md`.
 
 ## 7. Retrieval adapter sequence
 
-Every run walks one fixed ladder: **http → curl_cffi → playwright → camoufox**. Only the enabled
-and usable rungs are used. The dashboard offers no method selection (ADR 0032).
+Every run walks one fixed ladder: **http → curl_cffi → playwright → camoufox**. All four are on by
+default and nothing has to be selected (ADR 0032, ADR 0036). The first method that gets an answer
+ends the sequence. A method that is not installed, or will not start, is skipped with its reason.
 
 The ladder escalates only when **no answer arrived**: `TIMEOUT`, `CONNECTION_FAILURE` or
 `TLS_FAILURE`. It stops on a challenge, a 403/401 refusal or a 429 rate limit. That rule is one
-pure function, `may_escalate` in `domain/status.py`, and no setting turns it off. Each rung uses one
+pure function, `may_escalate` in `domain/status.py`, and no setting turns it off. It holds even when
+the refusal arrives with its body cut off. Each rung uses one
 fixed, documented profile and an honest User-Agent. The browser rungs abort every request that is
 not the target robots.txt. Each attempt is recorded, with why it was invoked, its status, its
 timing and its evidence.
+
+To leave a method out, set `ROBOTS_INTEL__RETRIEVAL__ENABLE_<METHOD>=false`. To limit the two
+browser methods to named sites, list them in `ROBOTS_INTEL__RETRIEVAL__BROWSER_ALLOWED_HOSTS`. With
+no list they may try any public site. Private and internal addresses are refused for every method.
 
 ## 8. Upload workflow
 

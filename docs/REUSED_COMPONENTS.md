@@ -118,7 +118,7 @@ All listed with their tests in [ADR 0013](adr/0013-browser-and-javascript-diagno
 | Legacy behaviour | New behaviour | Where |
 |---|---|---|
 | a browser crash or launch failure is an outcome of the *visit*, and the manager falls back to the other adapter | a crash or an unapproved host is a per-request skipped rung, never an attempt with a status and never a reason to escalate | `domain/diagnostics/browser.py`, `domain/errors.py`, `application/use_cases/retrieve_robots.py` |
-| `BROWSER_ALLOWED_HOSTS` empty refuses every non-loopback host for every adapter, with an authorization reference per visit | empty: Playwright any host, Camoufox loopback only; non-empty: both only listed hosts; no per-visit reference, because a robots.txt fetch is not a handoff | `config.py`, `infrastructure/retrieval/browser.py` |
+| `BROWSER_ALLOWED_HOSTS` empty refuses every non-loopback host for every adapter, with an authorization reference per visit | empty: both any public host (Camoufox loopback only with `camoufox_public_hosts=false`, ADR 0036); non-empty: both only listed hosts; no per-visit reference, because a robots.txt fetch is not a handoff | `config.py`, `infrastructure/retrieval/browser.py` |
 | `FORBIDDEN_OPTIONS` deny-list, including `fingerprint` and `i_know_what_im_doing` | an allow-list of launch options; both of those are required, because one identity is pinned | `infrastructure/retrieval/camoufox.py` |
 | probe page reads `navigator.userAgent` and `navigator.platform` | reads no fingerprint surface | `infrastructure/retrieval/browser_selftest.py` |
 | a JavaScript-only page is answered with "render it in a browser for extraction" | `NOTHING_TO_RENDER`: rendered output would be site content, never a robots.txt | `domain/diagnostics/javascript.py` |

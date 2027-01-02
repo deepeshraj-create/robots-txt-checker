@@ -32,8 +32,6 @@ from robots_intel.interfaces.composition import Container
 
 pytest.importorskip("curl_cffi", reason="the 'curl' extra is not installed")
 
-pytestmark = pytest.mark.anyio
-
 ROBOTS = (
     b"User-agent: *\nDisallow: /private/\nAllow: /private/open\n\nSitemap: https://example.invalid/s.xml\n"
 )

@@ -60,7 +60,8 @@ def test_every_literal_form_is_parsed(text: str, expected: str) -> None:
     """All of these reach the same host. A string blocklist catches almost none."""
     parsed = parse_address(text)
     assert parsed is not None
-    assert str(parsed) == expected
+    # Compared as addresses: how an IPv4-mapped one is printed depends on the Python release.
+    assert parsed == ipaddress.ip_address(expected)
 
 
 @pytest.mark.parametrize(

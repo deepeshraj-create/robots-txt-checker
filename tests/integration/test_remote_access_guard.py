@@ -21,8 +21,6 @@ from robots_intel.interfaces.api.app import PROBLEM_RESPONSES, create_app
 from robots_intel.interfaces.api.middleware import client_is_local
 from robots_intel.interfaces.composition import Container
 
-pytestmark = pytest.mark.anyio
-
 KEY = "k3y-for-tests-only-" + "R4mT8vQx2Lp6Wn9Yc3Hd7Js1"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {KEY}"}
 REMOTE = ("192.168.1.77", 51515)

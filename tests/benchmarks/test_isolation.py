@@ -287,7 +287,6 @@ def _container(tmp_path: Path, manifest: FleetManifest = MANIFEST, **retrieval: 
     return build_benchmark_container(settings, manifest)
 
 
-@pytest.mark.anyio
 async def test_every_request_path_of_the_benchmark_container_gets_the_fixture_guard(tmp_path: Path) -> None:
     container = _container(tmp_path, enable_curl_cffi=True, enable_playwright=True, enable_camoufox=True)
     try:
@@ -421,7 +420,6 @@ def _check_outcomes(statuses: Mapping[str, str], fleet: Fleet) -> None:
     }
 
 
-@pytest.mark.anyio
 async def test_the_synchronous_path_reaches_only_manifest_pairs(
     fleet: Fleet, fleet_container: BenchmarkContainer
 ) -> None:
@@ -443,7 +441,6 @@ async def test_the_synchronous_path_reaches_only_manifest_pairs(
     _check_fleet_log(fleet)
 
 
-@pytest.mark.anyio
 async def test_the_queued_path_through_the_api_reaches_only_manifest_pairs(
     fleet: Fleet, fleet_container: BenchmarkContainer
 ) -> None:
@@ -469,7 +466,6 @@ async def test_the_queued_path_through_the_api_reaches_only_manifest_pairs(
     _check_fleet_log(fleet)
 
 
-@pytest.mark.anyio
 async def test_the_probe_reaches_a_manifest_pair_and_nothing_else(fleet: Fleet, tmp_path: Path) -> None:
     container = _container(tmp_path, manifest=fleet.manifest)
     try:

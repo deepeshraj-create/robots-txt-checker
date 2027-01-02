@@ -27,8 +27,6 @@ from robots_intel.interfaces.composition import Container
 from tests.fixtures import server as fixture_module
 from tests.fixtures.server import FixtureServer
 
-pytestmark = pytest.mark.anyio
-
 SCHEMA = json.loads(
     (Path(__file__).resolve().parents[2] / "docs" / "api" / "report.schema.json").read_text(encoding="utf-8")
 )

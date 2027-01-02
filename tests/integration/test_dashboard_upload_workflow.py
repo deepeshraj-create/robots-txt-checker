@@ -35,8 +35,6 @@ from tests.integration.test_dashboard import (
 
 __all__ = ["dash"]  # the fixture, imported so pytest finds it here
 
-pytestmark = pytest.mark.anyio
-
 
 async def upload(
     client: httpx.AsyncClient, name: str, data: bytes, content_type: str = "application/octet-stream"

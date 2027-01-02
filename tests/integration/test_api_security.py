@@ -18,8 +18,6 @@ from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.api.middleware import accept_request_id, dashboard_session_token
 from robots_intel.interfaces.composition import Container
 
-pytestmark = pytest.mark.anyio
-
 KEY = "k3y-for-tests-only-" + "q8Zr2xLm7Pw4Nv6Tb1Hs9Jd3"  # pragma: allowlist secret
 AUTH = {"Authorization": f"Bearer {KEY}"}
 

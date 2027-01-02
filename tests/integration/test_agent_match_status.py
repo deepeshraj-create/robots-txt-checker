@@ -35,8 +35,6 @@ from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.composition import Container
 from tests.integration.test_dashboard import drain, review, start, token
 
-pytestmark = pytest.mark.anyio
-
 OURS = "MasterAgentCrawler/3.0 (+https://example.invalid/master-agent-crawler)"
 
 GOOGLE_AND_BING = (

@@ -26,8 +26,6 @@ from tests.fixtures.server import FixtureServer
 from tests.integration.test_queued_run import _the_job
 from tests.unit.test_egress import DOWN, FakeInterfaces, FakeIp
 
-pytestmark = pytest.mark.anyio
-
 PROBLEM = "application/problem+json"
 
 

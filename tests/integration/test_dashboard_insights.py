@@ -22,8 +22,6 @@ from robots_intel.interfaces.composition import Container
 from tests.fixtures.server import FixtureServer
 from tests.integration.test_dashboard import assert_secured, drain, review, start, token
 
-pytestmark = pytest.mark.anyio
-
 PAGES = (
     "/dashboard",
     "/dashboard/new",

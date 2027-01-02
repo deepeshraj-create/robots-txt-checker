@@ -6,10 +6,12 @@ the real adapter only reads this machine's adapter list (Windows), never the net
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -114,6 +116,22 @@ def test_get_netadapter_json_is_parsed_whether_one_object_or_a_list() -> None:
 async def test_the_system_adapter_reads_this_machine_and_changes_nothing() -> None:
     found = await SystemNetworkInterfaces().tunnels()
     assert found is None or all(isinstance(t, TunnelInterface) for t in found)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Get-NetAdapter is Windows only")
+async def test_a_slow_adapter_command_is_ended_not_left_running(monkeypatch: pytest.MonkeyPatch) -> None:
+    """On a busy machine PowerShell outlived the timeout, and its open pipe failed a later test."""
+    started: list[asyncio.subprocess.Process] = []
+    start = asyncio.create_subprocess_exec
+
+    async def recorded(*args: str, **kwargs: Any) -> asyncio.subprocess.Process:
+        process = await start(*args, **kwargs)
+        started.append(process)
+        return process
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", recorded)
+    assert await SystemNetworkInterfaces(timeout_seconds=0.001).tunnels() is None
+    assert [process.returncode is not None for process in started] == [True]
 
 
 async def test_the_system_adapter_cannot_tell_without_a_shell(monkeypatch: pytest.MonkeyPatch) -> None:

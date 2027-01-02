@@ -3247,3 +3247,24 @@ and has no caller yet.
   format, `mypy --strict` (312 files), import contracts 4/4 and bandit clean; `pip-audit`: no known
   vulnerabilities.
 - **Limits:** the fork is maintained until 31 May 2027 (LIMITATIONS §2.49).
+
+## GitHub checks fixed, 2027-01-02, on `fix/github-ci-checks`
+
+Four jobs failed on GitHub for `97a10ab` and passed here. Five causes:
+
+- **Code, Windows:** when `Get-NetAdapter` ran out of time, its PowerShell process and pipe stayed
+  open, and a later test reported the pipe. `SystemNetworkInterfaces.tunnels` now ends the command.
+  New test in `test_egress.py`; it fails on the old code.
+- **Test setup, Linux:** the anyio and pytest-asyncio plugins both handled tests marked `anyio`. The
+  one listed last by the filesystem set up the fixtures, so on Linux they closed on another event
+  loop. The marks are gone and `-p no:anyio` keeps the second plugin off.
+- **Test, both systems:** newer Python 3.12 releases print `::ffff:7f00:1` as `::ffff:127.0.0.1`. The
+  test now compares addresses, not text. The SSRF guard was right and is unchanged.
+- **Typing, Linux:** mypy took everything after the `sys.platform` check as unreachable.
+- **Workflow:** the Camoufox job did not install Chromium, which its four-method test passes through.
+- **Evidence, with the plugins in the order Linux lists them, before the PowerShell change:** full
+  suite 4104 passed, 3 skipped, coverage 94.78%, parser gate passed; `-m nocrawl` 651 passed, 2
+  skipped; `-m camoufox` 77 passed; `-m "browser and not camoufox"` 110 passed. After it: the 331
+  tests of the egress check, dashboard, API and worker passed in both plugin orders, and `-m nocrawl`
+  passed again. `mypy --strict` is clean for both `--platform linux` and `win32`.
+- **Not proven here:** a run on Linux itself, or on Python 3.12.16. GitHub's own run does that.

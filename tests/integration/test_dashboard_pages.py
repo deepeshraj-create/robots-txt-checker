@@ -20,8 +20,6 @@ from tests.fixtures.server import FixtureServer
 from tests.integration.test_dashboard import drain, hidden, review, start, token
 from tests.integration.test_history_run import run_with_history
 
-pytestmark = pytest.mark.anyio
-
 DASHBOARD = Path(routes.__file__).resolve().parent
 TEMPLATES = sorted((DASHBOARD / "templates").rglob("*.html"))
 

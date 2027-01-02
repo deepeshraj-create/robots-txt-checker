@@ -106,6 +106,10 @@ jobs:
         # occasionally unavailable. If it fails, the tests below skip and say so.
         continue-on-error: true
         run: uv run python -m camoufox fetch
+      - name: Install Chromium
+        # Camoufox is the fourth method. The test that reaches it goes through the other three
+        # first, and Chromium is the third.
+        run: uv run playwright install --with-deps chromium
       - name: Camoufox availability and health, printed either way
         run: uv run robots-intel adapters
       - name: tests/nocrawl with Camoufox

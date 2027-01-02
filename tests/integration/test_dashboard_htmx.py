@@ -27,8 +27,6 @@ from robots_intel.interfaces.dashboard.views import TABS
 from tests.fixtures.server import FixtureServer
 from tests.integration.test_dashboard import assert_secured, drain, hidden, review, start, token
 
-pytestmark = pytest.mark.anyio
-
 PUBLISHED_SHA384 = "sha384-2OatzQy1H+Zd/IIrjr1TcuDGqLXeHhbooAyJY1KdQMKnr4LZ22k31GBLdYKHmVjg"
 """From htmx.org's installation docs for ``htmx.org@2.0.11/dist/htmx.min.js``.
 

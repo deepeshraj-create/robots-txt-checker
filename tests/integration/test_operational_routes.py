@@ -25,8 +25,6 @@ from robots_intel.infrastructure.persistence.tables import Base
 from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.composition import Container, build_container
 
-pytestmark = pytest.mark.anyio
-
 
 def container_for(engine: AsyncEngine, settings: Settings) -> Container:
     """A container around an engine a fixture already prepared."""

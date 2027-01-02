@@ -160,7 +160,10 @@ minversion = "8.0"
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-addopts = "-ra --strict-markers --strict-config"
+# anyio's pytest plugin is off. pytest-asyncio runs every async test; with both on, whichever plugin
+# the filesystem listed last set up the fixtures, so on Linux they ran on a different event loop from
+# the test and could not be closed. ``--strict-markers`` now refuses ``pytest.mark.anyio``.
+addopts = "-ra --strict-markers --strict-config -p no:anyio"
 markers = [
     "live: hits real public sites. Opt-in only, never in CI. Results must be labelled live and dated.",
     "browser: needs a Playwright browser installed.",

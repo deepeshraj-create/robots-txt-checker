@@ -25,8 +25,6 @@ from robots_intel.infrastructure.persistence.jobs import SqlJobQueue
 from robots_intel.infrastructure.persistence.unit_of_work import SqlUnitOfWork
 from tests.conftest import START, FakeClock
 
-pytestmark = pytest.mark.anyio
-
 RUN = "run_0001"
 
 

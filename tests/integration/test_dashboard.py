@@ -29,8 +29,6 @@ from robots_intel.interfaces.dashboard.views import TABS
 from tests.fixtures import server as fixture_module
 from tests.fixtures.server import FixtureServer
 
-pytestmark = pytest.mark.anyio
-
 KEY = "k3y-for-tests-only-" + "D7wQ2nRt5Yx8Lp3Kv6Zc1Mb4"  # pragma: allowlist secret
 HOSTILE = (
     b"User-agent: *\n"

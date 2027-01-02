@@ -21,8 +21,6 @@ from robots_intel.interfaces.api.app import create_app
 from robots_intel.interfaces.api.presenters import adapter_out, redact_local_paths
 from robots_intel.interfaces.composition import Container
 
-pytestmark = pytest.mark.anyio
-
 WINDOWS = (
     r"Error: spawn UNKNOWN - <launching> C:\Users\someone\AppData\Local\camoufox\camoufox.exe -no-remote"
 )

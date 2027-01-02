@@ -8,6 +8,7 @@ answer is ``None`` ("cannot tell"), which a required tunnel treats as not verifi
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import shutil
 import sys
@@ -46,7 +47,10 @@ class SystemNetworkInterfaces:
     timeout_seconds: float = 10.0
 
     async def tunnels(self) -> tuple[TunnelInterface, ...] | None:
-        if sys.platform != "win32":
+        # Through a variable: mypy evaluates ``sys.platform`` itself, and on Linux it would report
+        # everything below a direct comparison as unreachable instead of checking it.
+        platform: str = sys.platform
+        if platform != "win32":
             return None
         shell = shutil.which("powershell") or shutil.which("pwsh")
         if shell is None:
@@ -61,7 +65,15 @@ class SystemNetworkInterfaces:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-            out, _ = await asyncio.wait_for(process.communicate(), self.timeout_seconds)
+            try:
+                out, _ = await asyncio.wait_for(process.communicate(), self.timeout_seconds)
+            finally:
+                # Out of time or cancelled: end the command and read its pipe to the end, or both
+                # stay open after this call has given up on them.
+                if process.returncode is None:
+                    with contextlib.suppress(ProcessLookupError):
+                        process.kill()
+                    await process.communicate()
         except (OSError, TimeoutError):
             return None
         if process.returncode != 0:
